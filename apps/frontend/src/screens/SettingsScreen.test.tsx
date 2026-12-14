@@ -15,7 +15,7 @@ import SettingsScreen from "./SettingsScreen";
 
 jest.mock("@react-navigation/native", () => ({
   ...jest.requireActual("@react-navigation/native"),
-  useFocusEffect: jest.fn(),
+  useFocusEffect: (effect: () => void) => require("react").useEffect(effect, [effect]),
   useIsFocused: jest.fn()
 }));
 
@@ -80,6 +80,8 @@ describe("SettingsScreen", () => {
     await waitFor(() => {
       expect(getByText("Fitbit not connected")).toBeTruthy();
     });
+    expect(mockedGetFitbitStatus).toHaveBeenCalledTimes(1);
+    expect(mockedGetFitbitSettings).toHaveBeenCalledTimes(1);
     expect(getByText("Connect Fitbit")).toBeTruthy();
     expect(getByText("Disconnected")).toBeTruthy();
     expect(getByText("OAuth Configuration")).toBeTruthy();

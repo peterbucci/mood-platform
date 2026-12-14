@@ -42,19 +42,17 @@ const EMPTY_CONFIG_FORM: FitbitConfigurationFormValues = {
 type SecretFieldName = "clientSecret" | "webhookSecret";
 
 export default function SettingsScreen() {
-  const [enrolled, setEnrolled] = useState(false);
-  const [version, setVersion] = useState(0);
+  const [version, setVersion] = useState<number | null>(null);
   const onAccessChange = useCallback((available: boolean) => {
-    setEnrolled(available);
     // Drop previously loaded Fitbit settings and refresh with the replacement key.
-    setVersion((previous) => previous + 1);
+    setVersion((previous) => (available ? (previous ?? 0) + 1 : null));
   }, []);
 
   return (
     <View style={styles.container}>
       <Text style={styles.pageTitle}>Settings</Text>
       <OwnerAccessCard onAccessChange={onAccessChange} />
-      {enrolled ? <FitbitSettings key={version} /> : null}
+      {version !== null ? <FitbitSettings key={version} /> : null}
     </View>
   );
 }
@@ -147,9 +145,8 @@ function FitbitSettings() {
   }, [applyLoadedConfiguration]);
 
   useEffect(() => {
-    void loadStatus("initial");
     void loadConfiguration();
-  }, [loadConfiguration, loadStatus]);
+  }, [loadConfiguration]);
 
   useFocusEffect(
     useCallback(() => {

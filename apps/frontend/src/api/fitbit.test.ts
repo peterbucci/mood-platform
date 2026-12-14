@@ -20,6 +20,7 @@ function createMockResponse({ body, status }: MockResponseOptions): Response {
 
 describe("fitbit api module", () => {
   beforeEach(() => {
+    jest.clearAllMocks();
     process.env.EXPO_PUBLIC_API_BASE_URL = "https://api.example.test";
     global.fetch = jest.fn();
     jest.spyOn(Linking, "canOpenURL").mockResolvedValue(true);
