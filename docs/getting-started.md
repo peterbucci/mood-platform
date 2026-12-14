@@ -10,44 +10,43 @@ This guide covers the shared local-development setup for the Mood Platform monor
 
 ## First-Time Setup
 
-1. Copy the environment template.
-   - PowerShell: `Copy-Item .env.example .env`
-   - macOS/Linux: `cp .env.example .env`
-2. Install repository tooling.
-   - `pip install pre-commit`
-   - `npm install`
-   - `pre-commit install`
-3. Start local services.
-   - `docker compose up -d`
-4. Verify the repo.
-   - `make verify`
-   - fallback: `python scripts/verify.py`
+Use synthetic records in an isolated development environment. The Compose stack exposes development
+ports and has no named PostgreSQL data volume. Keep personal data on a separately protected database
+with a tested backup and restore procedure.
+
+1. From the repository root, copy `.env.example` to `.env` on a new checkout. Preserve any existing
+   private configuration. Use `Copy-Item .env.example .env` on PowerShell or `cp .env.example .env` on Unix.
+2. Install the root and mobile workspace packages with `npm ci`. In a Python virtual environment run
+   `python -m pip install -r apps/backend/requirements.txt pytest ruff pre-commit`. Run
+   `pre-commit install` to enable local hooks.
+3. Replace the placeholder `APP_SECRET_ENCRYPTION_KEY` in your private environment with a valid
+   Fernet key from `cryptography.fernet.Fernet.generate_key()`. Keep the same key across upgrades.
+   Never replace a key used for existing encrypted settings. Migration 000018 validates a supplied
+   key even on a fresh database. Use the same environment for any host-side Alembic commands.
+4. Set `API_HEALTH_URL=http://localhost:8000/health/ready` for verification. The checker also
+   requires `OWNER_API_KEY` and a host-accessible `DATABASE_URL`. Configure these privately.
+   Passing the checker does not establish access control. Follow [owner access](https://github.com/peterbucci/mood-platform/issues/50)
+   before using personal data.
+5. Set the public `EXPO_PUBLIC_API_BASE_URL` for the Expo process following the
+   [device examples](frontend/README.md). Use only public client configuration there.
 
 ## Local Development Stack
 
-Run the full stack:
+Start the dependencies, migrate inside the API image and then launch the services from the root.
 
-```bash
-docker compose up --build
+```sh
+docker compose up -d postgres redis
+docker compose build api worker
+docker compose run --rm api python -m alembic -c alembic.ini upgrade head
+docker compose up -d api worker
 ```
 
-Check readiness:
+Check readiness at `http://localhost:8000/health/ready`. Once ready,
+use `python scripts/verify.py` for local checks and `npm run --workspace apps/frontend start`
+for Expo. See [AGENTS.md](../AGENTS.md) for the separate test suites.
 
-```bash
-curl http://localhost:8000/health/ready
-```
-
-Stop services:
-
-```bash
-docker compose down
-```
-
-Reset services and volumes:
-
-```bash
-docker compose down -v
-```
+Use `docker compose stop` to pause the same containers and `docker compose start` to resume them.
+The reset commands below remove data. Use them only for disposable databases.
 
 ## Database And Migrations
 
@@ -88,7 +87,7 @@ If a migration fails:
 2. Verify `DATABASE_URL` points to the running database.
 3. Retry the migration command.
 
-Reset the local DB and reapply migrations:
+Only for a disposable database, remove the Compose volumes and reapply migrations after PostgreSQL is ready.
 
 ```bash
 docker compose down -v
@@ -104,7 +103,7 @@ Required for normal local runtime:
 - `EXPO_PUBLIC_API_BASE_URL`
 - `APP_SECRET_ENCRYPTION_KEY` for encrypted integration-secret storage
 
-Fitbit configuration is now managed through the app itself:
+The current settings screen covers the legacy Fitbit integration. Keep development on synthetic data.
 
 - Save OAuth credentials and webhook secrets from `Settings -> Fitbit Integration`
 - Old Fitbit credential env vars are no longer required for normal runtime operation

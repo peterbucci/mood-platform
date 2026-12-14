@@ -2,6 +2,11 @@
 
 Mood Platform is a self-hostable mobile app for tracking emotional check-ins and pairing them with Fitbit-derived daily signals. The project combines an Expo mobile client, a FastAPI backend, a PostgreSQL data model, and a fulfillment worker so mood capture, snapshot generation, and Fitbit sync all work together as one product.
 
+**V2 is in planning.** The [architecture guide](docs/architecture.md) describes the four-rating diary,
+independent wearable sync and prospective study. The product tour below shows the existing Fitbit
+workflow. Use synthetic data during development until [owner access](https://github.com/peterbucci/mood-platform/issues/50)
+and the new integration are in place.
+
 ## What The Product Does
 
 - Turns quick mood check-ins into a readable daily dashboard.
@@ -93,17 +98,16 @@ mood-platform/
 
 ## Run Locally
 
-1. Copy the environment template: `Copy-Item .env.example .env`
-2. Start the local stack: `docker compose up --build`
-3. Run migrations if needed: `python -m alembic -c apps/backend/alembic.ini upgrade head`
-4. Launch the Expo app: `npm run --workspace apps/frontend start`
-5. Save Fitbit credentials from `Settings -> Fitbit Integration` if you want to exercise OAuth and webhook flows locally
-
-More detailed setup notes live in [docs/getting-started.md](docs/getting-started.md).
+Follow [Getting Started](docs/getting-started.md) to configure a disposable development environment,
+apply the database migrations and start the API, worker and Expo client. The current integration
+screens document the legacy Fitbit flow. The [wearable migration](https://github.com/peterbucci/mood-platform/issues/119)
+tracks the planned Google Health integration.
 
 ## Documentation
 
 - [Documentation Index](docs/README.md)
+- [V2 architecture and cleanup priorities](docs/architecture.md)
+- [Development conventions and checks](AGENTS.md)
 - [Getting Started](docs/getting-started.md)
 - [Frontend Notes](docs/frontend/README.md)
 - [Backend Notes](docs/backend/README.md)
