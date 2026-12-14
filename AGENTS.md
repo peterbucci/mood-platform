@@ -1,8 +1,8 @@
 # Working on Mood Platform
 
 This guide applies to the whole repository. Read the issue and the relevant parts of the
-[architecture](docs/architecture.md) before changing behavior. The four-rating diary and prospective
-study are the V2 design. Much of the current product still uses Fitbit requests and categorical labels.
+[architecture](docs/architecture.md) before changing behavior. The four-rating diary coexists with legacy
+Fitbit requests and categorical labels. The prospective study is a draft pending feasibility.
 Keep that distinction explicit in code reviews, examples and documentation.
 
 ## Where changes belong
@@ -19,7 +19,7 @@ Keep that distinction explicit in code reviews, examples and documentation.
 - **Background jobs** — use the existing worker for scheduling and retries. Isolate provider I/O from
   pure transforms in `services/features/`. For V2, sync independently of diary writes. Compute each
   snapshot from stored, eligible readings. Saving an entry must work with the worker stopped.
-- **Study** — introduce `research/` with the corresponding stories. Keep instruments, protocols,
+- **Study** — use the [research index](research/README.md). Keep instruments, protocols,
   dataset definitions, evaluation and aggregate reports there. Consume versioned exports. Do not load
   training code from the API, mobile app or worker. See [the protocol issue](https://github.com/peterbucci/mood-platform/issues/136).
 
@@ -39,9 +39,9 @@ Keep that distinction explicit in code reviews, examples and documentation.
   fresh upgrade and an upgrade with synthetic legacy rows. Verify foreign keys, counts, replay,
   version identity and a safe downgrade. Refuse a lossy downgrade before changing data.
 - Never put credentials, private notes, diary records, identifiable exports or wearable payloads in
-  Git, logs, screenshots or CI artifacts. Use synthetic fixtures and isolated databases. The current
-  owner ID does not authenticate a caller. Complete [owner access](https://github.com/peterbucci/mood-platform/issues/50)
-  before using live personal data.
+  Git, logs, screenshots or CI artifacts. Use synthetic fixtures and isolated databases. Preserve
+  [owner authentication](docs/backend/owner-access.md) across all private HTTP routes. Scope each
+  query to the configured owner. Keep server credentials out of the public Expo environment.
 
 ## Coding conventions
 
@@ -80,7 +80,8 @@ npm run format:check
 ```
 
 The frontend lint script checks JS/JSX only. Run the TypeScript and Jest commands explicitly.
-Backend CI covers migration, a schema smoke check, backend Ruff and pytest. For documentation-only
+Mobile CI runs TypeScript, Jest and an Android bundle check. Backend CI covers migration,
+a schema smoke check, backend Ruff and pytest. For documentation-only
 changes check links, commands and formatting in the changed files.
 
 Add regression tests beside the behavior. Use `apps/backend/tests/test_*.py` for Python and colocated

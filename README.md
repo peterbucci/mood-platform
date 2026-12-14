@@ -1,15 +1,30 @@
 # Mood Platform
 
-Mood Platform is a self-hostable mobile app for tracking emotional check-ins and pairing them with Fitbit-derived daily signals. The project combines an Expo mobile client, a FastAPI backend, a PostgreSQL data model, and a fulfillment worker so mood capture, snapshot generation, and Fitbit sync all work together as one product.
+A self-hosted diary for recording how you feel and studying what a wearable can tell you
+about those ratings. The Expo app saves check-ins through FastAPI and PostgreSQL. It works
+without a watch, a provider account or a running background worker.
 
-**V2 is in planning.** The [architecture guide](docs/architecture.md) describes the four-rating diary,
-independent wearable sync and prospective study. The product tour below shows the existing Fitbit
-workflow. Use synthetic data during development until [owner access](https://github.com/peterbucci/mood-platform/issues/50)
-and the new integration are in place.
+## Try the diary
 
-## What The Product Does
+1. Follow [setup](docs/getting-started.md) with an isolated database. Upgrade the schema and
+   [configure owner access](docs/backend/owner-access.md). Older clients need the new bearer
+   credential before they can access private routes.
+2. Open **Diary**, choose **Open Settings**, verify the server address and enroll the device.
+3. Choose **Check in**. Rate pleasantness, activation, energy and stress from 1 to 7. A personal
+   entry can be partial. A prompt requires all four answers or an explicit skip.
+4. Choose **View entry** to inspect the saved observation, correct it or delete it. If a save
+   is interrupted, retry on the same screen. Keep the app open until the server confirms it.
 
-- Turns quick mood check-ins into a readable daily dashboard.
+The [measurement contract](apps/backend/diary.md) defines the fields and migration.
+The [study plan](research/README.md) is a draft. The two-week feasibility pilot and eight-week
+study have not run. Scheduled notifications, durable offline replay, live wearable enrichment
+for diary observations and model evaluation are tracked separately.
+
+## Legacy Fitbit workflow
+
+The dashboard and screenshots below show categorical labels and feature requests.
+Use **Diary** for the new four-rating observations.
+
 - Captures snapshot requests and turns them into feature records backed by Fitbit data.
 - Lets users review feature history, inspect a snapshot in detail, and update linked mood labels.
 - Gives the owner a managed Fitbit integration flow, including OAuth, webhook handling, and secure settings storage.
@@ -90,6 +105,7 @@ mood-platform/
 |- apps/
 |  |- frontend/   # Expo React Native client
 |  `- backend/    # FastAPI API, services, repositories, worker
+|- research/      # instrument, draft protocol and evaluation plan
 |- docs/          # organized product, setup, frontend, and backend docs
 |- scripts/       # repository helpers and verification scripts
 |- .env.example   # local environment template

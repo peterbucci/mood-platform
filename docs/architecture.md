@@ -5,8 +5,9 @@ deployment units. The design below separates saving a diary entry, collecting se
 a historical snapshot and evaluating models. Each can succeed or fail independently.
 
 See [AGENTS.md](../AGENTS.md) for conventions and checks. The [mobile notes](frontend/README.md)
-and [backend notes](backend/README.md) describe the existing product. Issue references below describe
-planned changes.
+and [backend notes](backend/README.md) describe the existing product. The
+[diary](../apps/backend/diary.md) and [owner access](backend/owner-access.md) are implemented.
+The live sensor pipeline and evaluation remain planned.
 
 ## Ownership and dependencies
 
@@ -24,7 +25,7 @@ protocols in adapters, and deterministic window calculations in feature function
 repositories. Use the existing app and worker processes until a measured scaling need justifies
 another service.
 
-## Three paths to implement
+## Three data paths
 
 ### 1. Record a check-in
 
@@ -77,7 +78,7 @@ Build the [dashboard](https://github.com/peterbucci/mood-platform/issues/133) fr
 over the requested local dates. Use a bounded number of queries. Fetch full sensor JSON only for
 detail. Show four independent trends with missingness and counts. Keep categorical history separate.
 
-Introduce `research/` with [#136](https://github.com/peterbucci/mood-platform/issues/136).
+The [draft research plan](../research/README.md) tracks [#136](https://github.com/peterbucci/mood-platform/issues/136).
 Keep the instrument in `questionnaires/`, the feasibility and prospective plans in `protocols/`,
 and only publishable aggregates in `results/`. The data dictionary defines export fields, time
 semantics and provenance. Export a private, versioned dataset keyed by stable event ID. Keep
@@ -97,8 +98,8 @@ and stress are secondary. An inconclusive result is valid.
 These observations describe [the reviewed revision](https://github.com/peterbucci/mood-platform/tree/e565a230505e25d924410febecb43e5617e06f6d).
 They are static findings. Measure runtime effects before claiming improvements.
 
-1. **Protect real data.** Complete [#50](https://github.com/peterbucci/mood-platform/issues/50)
-   before collecting personal records. Use a dedicated demo database. The current seed script
+1. **Protect real data.** Verify [owner access](backend/owner-access.md) and rotation before
+   collecting personal records. Use a dedicated demo database. The current seed script
    deletes matching records by default. Check backups and restore procedures before migration.
 2. **Unify feature logic.** All 22 top-level helpers in
    [shared.py](../apps/backend/app/services/features/shared.py) have private counterparts in
@@ -115,5 +116,5 @@ They are static findings. Measure runtime effects before claiming improvements.
    separately because a test still uses it. Confirm imports, type checks and screen tests before
    deletion. Keep the Docker entry shim, historical migrations, fixtures and linked screenshots.
 5. **Consolidate tests.** Fifteen backend test modules repeat the temporary database and Alembic
-   setup. Move common setup into pytest fixtures while preserving per-test isolation. Add explicit
-   mobile type and Jest checks to CI when extending its current backend-only workflow.
+   setup. Move common setup into pytest fixtures while preserving per-test isolation. The new
+   mobile workflow runs TypeScript, Jest and an Android bundle check.

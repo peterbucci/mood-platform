@@ -10,6 +10,8 @@ Implemented foundation:
 - React Navigation stack routing
 - Shared app layout with header, navigation, and page container
 - Core pages for:
+  - `/diary` (home) and `/diary/:id`
+  - `/capture/:promptId?`
   - `/dashboard`
   - `/requests`
   - `/features`
@@ -20,6 +22,21 @@ Implemented foundation:
   - `LoadingState`
   - `EmptyState`
   - `ErrorState`
+
+## Quick Capture
+
+**Check in** opens a focused screen from the header. The first rating or detail starts the
+observation. A failed submission keeps its UUID, answers and timestamps for a retry on that
+screen. A restart-safe offline queue is separate work (#124). No notification permission or
+wearable account is required. The prompt route accepts an existing prompt UUID for testing.
+Scheduling, delivery confirmation and clock evidence belong to #125. A supplied ID by itself
+does not prove that a prompt was scheduled.
+
+For a device smoke test, deny notifications, stop the worker and enroll using synthetic data.
+With VoiceOver or TalkBack, check that the dimension, value, anchor and selection state are
+spoken. With a keyboard, move through the four scales, activate an option, clear it and retry a
+failed save. Open the saved entry, correct one score and confirm deletion removes it from history.
+Check small displays and large text. These are manual checks beyond the Jest suite.
 
 ## Fitbit Connection Status And Settings
 
@@ -57,6 +74,7 @@ Implemented:
   - normalized API errors
 - Shared error helpers in `src/api/errors.ts`
 - Typed endpoint modules:
+  - `src/api/diary.ts`
   - `src/api/fitbit.ts`
   - `src/api/requests.ts`
   - `src/api/features.ts`

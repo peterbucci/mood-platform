@@ -50,6 +50,39 @@ of that event. Future dataset exports must track dependencies by entry ID and re
 for invalidations before reuse and purge affected private copies. The server cannot erase
 a previously downloaded file. No dataset exporter ships with this migration.
 
+## HTTP examples
+
+Use the [owner bearer header](../../docs/backend/owner-access.md) on every route. The following
+synthetic body for `POST /diary` deliberately leaves energy and stress unanswered.
+
+```json
+{
+  "questionnaire_version": "v1",
+  "client_event_id": "dc906439-9f08-46b4-b7e6-8e7e15751687",
+  "source": "personal",
+  "observed_at": "2026-07-07T10:00:00-04:00",
+  "answered_at": "2026-07-07T10:00:12-04:00",
+  "time_zone": "America/New_York",
+  "pleasantness": 6,
+  "activation": 3,
+  "emotions": ["Happy", "Tired"]
+}
+```
+
+| Operation | Response |
+| --- | --- |
+| POST `/diary` | 201 with the current observation. An identical retry returns its existing ID and timestamps, including after corrections. A conflicting or deleted client ID returns 409. |
+| GET `/diary?limit=20&offset=0` | An array of observations ordered by observation time and ID, newest first. Limit 1-100. |
+| GET `/diary/{id}` | The current observation. Missing or foreign IDs return 404. |
+| PATCH `/diary/{id}` | Send `{"expected_revision": 1, "stress": 2}`. Omitted fields stay unchanged. Use null to clear a nullable field. Stale revisions return 409. |
+| DELETE `/diary/{id}` | 204 after deleting the entry and its dependents. |
+| POST `/diary/prompts/{prompt_id}/skip` | 204 with no body, including retries. A conflicting answer or skip returns 409. |
+
+Invalid questionnaires, values and corrections return 422. The worker can process pending
+jobs through an injected extractor that receives only the owner and observation cutoff. The
+integration test uses synthetic inputs. No live diary extractor is configured until the stored
+measurement pipeline is available (#127 and #132). Pending jobs do not delay history or edits.
+
 ## Migration and rollback
 
 Use a verified backup and a disposable rehearsal database. Stop writers before a schema change.
