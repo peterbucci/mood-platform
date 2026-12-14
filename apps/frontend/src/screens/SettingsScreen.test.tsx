@@ -90,7 +90,7 @@ describe("SettingsScreen", () => {
   it("renders connected state when backend reports connected", async () => {
     mockedGetFitbitStatus.mockResolvedValue({
       connected: true,
-      expiresAt: "2026-03-12T10:00:00Z",
+      expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
       fitbitUserId: "fitbit-user-123",
       scopes: ["sleep", "heartrate"]
     });

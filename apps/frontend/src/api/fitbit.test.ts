@@ -23,7 +23,7 @@ describe("fitbit api module", () => {
     process.env.EXPO_PUBLIC_API_BASE_URL = "https://api.example.test";
     global.fetch = jest.fn();
     jest.spyOn(Linking, "canOpenURL").mockResolvedValue(true);
-    jest.spyOn(Linking, "openURL").mockResolvedValue();
+    jest.spyOn(Linking, "openURL").mockResolvedValue(undefined);
   });
 
   afterEach(() => {

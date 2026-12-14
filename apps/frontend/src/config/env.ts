@@ -28,4 +28,8 @@ function validateBaseUrl(rawValue: string | undefined): string {
 }
 
 // Metro only inlines public environment variables accessed with static dot notation.
-export const API_BASE_URL = validateBaseUrl(process.env.EXPO_PUBLIC_API_BASE_URL);
+// Jest injects the test URL after Babel has transformed the module.
+const server = process.env.NODE_ENV === "test"
+  ? process.env[API_BASE_URL_ENV_KEY]
+  : process.env.EXPO_PUBLIC_API_BASE_URL;
+export const API_BASE_URL = validateBaseUrl(server);
