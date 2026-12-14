@@ -1,15 +1,29 @@
 import { act, fireEvent, render, userEvent, waitFor } from "@testing-library/react-native";
 import { randomUUID } from "expo-crypto";
+import * as SecureStore from "expo-secure-store";
+import { AppState } from "react-native";
 
 import { apiPost } from "../api/client";
 import { createApiError } from "../api/errors";
+import { readOwnerKey } from "../api/ownerKey";
 import Header from "../components/layout/Header";
+import { PendingCheckInsProvider } from "../hooks/usePendingCheckIns";
 import { currentQuestionnaire } from "../utils/questionnaire";
 import QuickCapturePage from "./QuickCapturePage";
 
 const mockNavigate = jest.fn();
 jest.mock("../api/client");
-jest.mock("expo-crypto", () => ({ randomUUID: jest.fn() }));
+jest.mock("expo-crypto", () => ({
+  randomUUID: jest.fn(),
+  CryptoDigestAlgorithm: { SHA256: "sha256" },
+  digestStringAsync: async () => "b".repeat(64)
+}));
+jest.mock("../api/ownerKey", () => ({ readOwnerKey: jest.fn() }));
+jest.mock("expo-secure-store", () => ({
+  getItemAsync: jest.fn(),
+  setItemAsync: jest.fn(),
+  deleteItemAsync: jest.fn()
+}));
 jest.mock("@react-navigation/native", () => ({
   useFocusEffect: (effect: () => void) => require("react").useEffect(effect, [effect]),
   useNavigation: () => ({ navigate: mockNavigate })
@@ -20,15 +34,18 @@ const post = jest.mocked(apiPost);
 const clientId = "112af780-37fa-4124-b1ad-64a273d21a84";
 const promptId = "dc050094-4b53-4721-a665-0d5a8b8f9b0e";
 
-async function renderPage(id?: string) {
+async function renderPage(id?: string, nativeQueue = false) {
   const navigation = { push: jest.fn(), replace: jest.fn(), canGoBack: () => false };
   const route = {
     key: "capture",
     name: "QuickCapture" as const,
     params: id ? { promptId: id } : undefined
   };
+  const page = <QuickCapturePage route={route} navigation={navigation as never} />;
   return {
-    ...(await render(<QuickCapturePage route={route} navigation={navigation as never} />)),
+    ...(await render(
+      nativeQueue ? <PendingCheckInsProvider>{page}</PendingCheckInsProvider> : page
+    )),
     navigation
   };
 }
@@ -40,6 +57,49 @@ beforeEach(() => {
 
 afterEach(() => {
   jest.useRealTimers();
+});
+
+it("confirms protected local capture first and shows a sent receipt only after native sync", async () => {
+  jest.useFakeTimers();
+  const device = new Map<string, string>();
+  jest.mocked(readOwnerKey).mockResolvedValue("synthetic-access");
+  jest.mocked(SecureStore.getItemAsync).mockImplementation(async (key) => device.get(key) ?? null);
+  jest.mocked(SecureStore.setItemAsync).mockImplementation(async (key, value) => {
+    device.set(key, value);
+  });
+  jest.mocked(SecureStore.deleteItemAsync).mockImplementation(async (key) => {
+    device.delete(key);
+  });
+  const previous = AppState.currentState;
+  AppState.currentState = "active";
+  try {
+    post.mockRejectedValueOnce(new Error("Airplane mode")).mockResolvedValueOnce({
+      id: "received",
+      client_event_id: clientId
+    });
+    const screen = await renderPage(undefined, true);
+    await fireEvent.press(screen.getByLabelText("Energy, 4 of 7, Moderate energy"));
+    await fireEvent.press(screen.getByText("Save check-in"));
+    expect(screen.getByText(/Saved on this device/)).toBeTruthy();
+    expect(screen.queryByText("View entry")).toBeNull();
+    expect(device.size).toBeGreaterThan(0);
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(1);
+    });
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText("Saved to your diary")).toBeNull();
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(2_100);
+    });
+    expect(post.mock.calls[1][1]).toEqual(post.mock.calls[0][1]);
+    expect(screen.getByText("Saved to your diary")).toBeTruthy();
+    expect(device.size).toBe(0);
+    await fireEvent.press(screen.getByText("View entry"));
+    expect(screen.navigation.replace).toHaveBeenCalledWith("DiaryEntry", { id: "received" });
+    await screen.unmount();
+  } finally {
+    AppState.currentState = previous;
+  }
 });
 
 it("opens Quick Capture directly from the header", async () => {

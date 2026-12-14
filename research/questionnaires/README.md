@@ -27,8 +27,9 @@ Keep missing ratings null and deliberate responses of 4 intact. Legacy categorie
 Use `current` only when starting a new form. Retain the version, answers, event ID and
 times on retries. Corrections use the entry's original rules. Archived revisions inherit
 that version through the parent entry. The [diary API](../../apps/backend/diary.md)
-checks each definition against the digest pinned in PostgreSQL. Restart-safe storage
-of pending submissions is tracked in [#124](https://github.com/peterbucci/mood-platform/issues/124).
+checks each definition against the digest pinned in PostgreSQL. The
+[native queue](../../docs/frontend/README.md#offline-check-ins) preserves saved submissions
+across restarts, including the original version, timestamps and unanswered ratings.
 
 The [private rating export](../../apps/backend/diary.md#export-selected-ratings) includes
 the definition and digest for each version represented. Keep versions separate unless

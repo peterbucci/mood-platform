@@ -47,8 +47,9 @@ Explicit deletion must invalidate derived exports and prevent a late job from re
 - [#141](https://github.com/peterbucci/mood-platform/issues/141) shares the
   [questionnaire registry](../research/questionnaires/README.md) between Expo and the API.
   PostgreSQL pins the digest of each release and keeps all revisions bound to that instrument.
-  [#124](https://github.com/peterbucci/mood-platform/issues/124) retains the original instrument offline.
-  [#125](https://github.com/peterbucci/mood-platform/issues/125) owns prompt outcomes.
+- [#124](https://github.com/peterbucci/mood-platform/issues/124) stores [pending submissions](frontend/README.md#offline-check-ins)
+  in protected native storage. Foreground retries send the original payload with its stable
+  event ID. [#125](https://github.com/peterbucci/mood-platform/issues/125) owns prompt outcomes.
 
 ### 2. Sync readings and build snapshots
 

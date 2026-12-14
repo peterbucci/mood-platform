@@ -5,6 +5,7 @@ import secrets
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
+from unittest.mock import patch
 from uuid import UUID, uuid4
 
 import psycopg
@@ -257,6 +258,42 @@ def activate_synthetic_release(monkeypatch, database):
         )
     monkeypatch.setattr(questionnaires, "registry", registry)
     return registry
+
+
+def test_offline_prompt_lost_acknowledgement_replays_once_after_upgrade(
+    client: TestClient, migrated_diary_database: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    draft = check_in(
+        source="prompt",
+        prompt_id=str(uuid4()),
+        observed_at="2026-12-14T22:15:00-05:00",
+        answered_at="2026-12-15T03:15:09Z",
+    )
+    queued = json.dumps(draft)
+    activate_synthetic_release(monkeypatch, migrated_diary_database)
+
+    with patch("app.services.diary_service.datetime") as clock:
+        clock.now.return_value = datetime(2026, 12, 15, 14, tzinfo=UTC)
+        # The server commits, but the device loses the acknowledgement and restarts.
+        assert client.post("/diary", json=json.loads(queued)).status_code == 201
+        clock.now.return_value = datetime(2026, 12, 15, 15, tzinfo=UTC)
+        saved = client.post("/diary", json=json.loads(queued)).json()
+        assert client.post("/diary", json=json.loads(queued)).json() == saved
+
+    assert {key: saved[key] for key in draft} == draft | {"observed_at": "2026-12-15T03:15:00Z"}
+    assert saved["received_at"] == "2026-12-15T14:00:00Z"
+    assert saved["revision"] == 1
+    assert client.get("/diary").json() == [saved]
+    with psycopg.connect(migrated_diary_database) as conn:
+        assert conn.execute(
+            "SELECT entry_id, extractor_version, fulfilled_at FROM mood_snapshots"
+        ).fetchall() == [(UUID(saved["id"]), "test-extractor", None)]
+
+    assert client.delete("/diary/" + saved["id"]).status_code == 204
+    assert client.post("/diary", json=json.loads(queued)).status_code == 409
+    assert client.get("/diary").json() == []
+    with psycopg.connect(migrated_diary_database) as conn:
+        assert conn.execute("SELECT count(*) FROM mood_snapshots").fetchone() == (0,)
 
 
 def test_pending_draft_replay_and_corrections_use_original_release(

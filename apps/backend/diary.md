@@ -31,6 +31,12 @@ remains unknown. Retain late, offline and suspect-clock entries for the diary. E
 limits separately. Preserve the event ID, original times, source and instrument on every retry.
 Never infer a missing time from a server receipt or a scheduled reminder.
 
+The [native queue](../../docs/frontend/README.md#offline-check-ins) can deliver a submission
+after a restart or a questionnaire upgrade. A lost response can also cause the client to
+repeat a successful POST. Return the existing entry with its original `received_at` and keep
+one snapshot job per entry and extractor version. Removing a pending copy on the device stops
+future attempts. Removing an accepted entry requires a separate `DELETE /diary/{id}`.
+
 Each revision inherits the entry's immutable questionnaire ID. Replays and corrections use
 its original completion rules and choices. Reusing an event ID with a different registered
 version returns 409. A PATCH cannot change the version. If the API cannot verify a stored

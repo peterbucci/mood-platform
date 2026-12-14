@@ -5,6 +5,7 @@ import { verifyAndSaveOwnerKey } from "../../api/client";
 import { isApiError } from "../../api/errors";
 import { forgetOwnerKey, readOwnerKey } from "../../api/ownerKey";
 import { API_BASE_URL } from "../../config/env";
+import { usePendingCheckIns } from "../../hooks/usePendingCheckIns";
 import { colors, radius, spacing, typography } from "../../theme";
 import AppButton from "../ui/AppButton";
 import AppCard from "../ui/AppCard";
@@ -14,6 +15,7 @@ import SettingsSectionHeader from "./SettingsSectionHeader";
 type Props = { onAccessChange: (available: boolean) => void; onForget?: () => void };
 
 export default function OwnerAccessCard({ onAccessChange, onForget }: Props) {
+  const { accessChanged } = usePendingCheckIns();
   const [candidate, setCandidate] = useState("");
   const [enrolled, setEnrolled] = useState(false);
   const [busy, setBusy] = useState(true);
@@ -49,9 +51,12 @@ export default function OwnerAccessCard({ onAccessChange, onForget }: Props) {
     setNotice("");
     setCandidate("");
     try {
-      if (save) await verifyAndSaveOwnerKey(candidate);
-      else {
+      if (save) {
+        await verifyAndSaveOwnerKey(candidate);
+        accessChanged(true);
+      } else {
         await forgetOwnerKey();
+        accessChanged(false);
         onForget?.();
       }
       if (!mounted.current) return;
@@ -72,7 +77,7 @@ export default function OwnerAccessCard({ onAccessChange, onForget }: Props) {
       <SettingsSectionHeader title="Owner access" subtitle={API_BASE_URL} />
       <InfoText tone="helper">
         {enrolled
-          ? "A key is saved. Enter a replacement after rotating it on the server. Forgetting it closes open entries and clears unsaved drafts on this device."
+          ? "A key is saved. Enter a replacement after rotating it on the server. Forgetting it closes open entries and clears unsaved drafts on this device. Saved pending entries stay protected and sync when you reconnect."
           : "Enter the key from your private server to use your diary."}
         {Platform.OS === "web" ? " Web access lasts until you reload or close this tab." : ""}
       </InfoText>

@@ -123,6 +123,33 @@ Fitbit sync has ended. Keep existing history and the original encryption key. Go
 will require fresh consent when it becomes available. No wearable credentials are needed for
 the [synthetic replay tests](backend/README.md#test-with-synthetic-data).
 
+## Test offline capture on Android
+
+Use the [USB launcher](frontend/README.md#android-phone-over-usb) and the enrolled test device
+above. Airplane mode can leave USB forwarding active. Keep Metro running and the USB cable
+connected so Expo Go can reload the app after a restart.
+
+1. In a second terminal at the repository root, stop only the test API.
+
+   ```powershell
+   docker compose -p mood-platform-diary -f docker-compose.yml -f compose.diary.yml stop api
+   ```
+
+2. Turn on airplane mode. Save a check-in with only **Energy 4** selected. Confirm **Pending**
+   in **Diary**. A minute later, save another example. Choose **Delete** and **Delete copy**
+   on the card with the later time.
+3. Close Expo Go completely and reopen the same project while the API is stopped. Confirm only
+   the first example is pending. Turn off airplane mode and restart the test API.
+
+   ```powershell
+   docker compose -p mood-platform-diary -f docker-compose.yml -f compose.diary.yml start api
+   ```
+
+4. Keep the app open. Confirm the pending card becomes one **Sent** entry with the original
+   time, **Energy 4** and three unanswered ratings. Reopen **Diary** and check that neither
+   a duplicate nor the deleted example appears. See [offline check-ins](frontend/README.md#offline-check-ins)
+   for retry and access errors.
+
 ## More Documentation
 
 - [Frontend Notes](frontend/README.md)

@@ -3,6 +3,7 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { getDiary } from "../api/diary";
+import PendingCheckIns from "../components/diary/PendingCheckIns";
 import EmptyState from "../components/states/EmptyState";
 import ErrorState from "../components/states/ErrorState";
 import LoadingState from "../components/states/LoadingState";
@@ -11,6 +12,7 @@ import AppCard from "../components/ui/AppCard";
 import InfoText from "../components/ui/InfoText";
 import SectionHeader from "../components/ui/SectionHeader";
 import { useDiaryResource } from "../hooks/useDiaryResource";
+import { usePendingCheckIns } from "../hooks/usePendingCheckIns";
 import type { RootStackParamList } from "../router/AppRouter";
 import { colors, spacing, typography } from "../theme";
 import type { DiaryEntry } from "../types/diary";
@@ -35,13 +37,33 @@ function summary(entry: DiaryEntry) {
 
 export default function DiaryPage({ navigation }: Props) {
   const [offset, setOffset] = useState(0);
+  const { entries, storageError, syncVersion, retryEntry, deleteEntry } = usePendingCheckIns();
   const { data, failed, needsAccess, retry } = useDiaryResource(
-    useCallback((signal: AbortSignal) => getDiary(offset, pageSize + 1, signal), [offset])
+    useCallback(
+      (signal: AbortSignal) => getDiary(offset, pageSize + 1, signal),
+      [offset, syncVersion]
+    )
+  );
+  // A lost acknowledgment can leave a local copy of an entry already visible in history.
+  const history = data?.slice(0, pageSize);
+  const sent = new Set(history?.map((item) => item.client_event_id));
+  const pending = entries.filter(
+    (item) => !sent.has(item.eventId) || (item.status !== "pending" && item.status !== "sending")
   );
   return (
     <View style={styles.page}>
-      <SectionHeader title="Diary" subtitle="Your check-ins, newest first" />
-      {needsAccess ? (
+      <SectionHeader
+        title="Diary"
+        subtitle={
+          pending.length ? "Check-ins waiting to sync appear first" : "Your check-ins, newest first"
+        }
+      />
+      {storageError && (
+        <InfoText tone="danger">
+          Could not access pending check-ins. Unlock your device and reopen the app.
+        </InfoText>
+      )}
+      {needsAccess || pending.some((item) => item.status === "access") ? (
         <AppCard>
           <Text accessibilityRole="header" style={styles.date}>
             Connect your diary
@@ -51,17 +73,19 @@ export default function DiaryPage({ navigation }: Props) {
           </InfoText>
           <AppButton label="Open Settings" onPress={() => navigation.navigate("Settings")} />
         </AppCard>
-      ) : failed ? (
+      ) : null}
+      <PendingCheckIns entries={pending} retryEntry={retryEntry} deleteEntry={deleteEntry} />
+      {needsAccess ? null : failed ? (
         <>
-          <ErrorState message="Could not load your diary." />
+          <ErrorState message="Could not load sent entries." />
           <AppButton label="Retry" onPress={retry} />
         </>
-      ) : !data ? (
+      ) : !history ? (
         <LoadingState message="Loading your diary…" />
-      ) : data.length === 0 ? (
+      ) : history.length === 0 && (offset > 0 || (!pending.length && !storageError)) ? (
         <EmptyState message={offset ? "No older entries." : "Use Check in to start your diary."} />
       ) : (
-        data.slice(0, pageSize).map((item) => (
+        history.map((item) => (
           <Pressable
             key={item.id}
             accessibilityRole="button"
@@ -75,8 +99,8 @@ export default function DiaryPage({ navigation }: Props) {
                 {item.schema_version === 0
                   ? "Legacy entry"
                   : item.complete
-                    ? "Complete"
-                    : "Partial"}
+                    ? "Sent · Complete"
+                    : "Sent · Partial"}
                 {item.revision > 1 ? " · Edited" : ""}
               </InfoText>
             </AppCard>

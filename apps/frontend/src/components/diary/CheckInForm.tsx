@@ -5,6 +5,8 @@ import { StyleSheet, Text, View } from "react-native";
 
 import { correctEntry, saveEntry, skipPrompt } from "../../api/diary";
 import { isApiError } from "../../api/errors";
+import { usePendingCheckIns } from "../../hooks/usePendingCheckIns";
+import { QueueFull } from "../../offline/storage";
 import { colors, spacing, typography } from "../../theme";
 import type { Answers, DiaryEntry, Submission } from "../../types/diary";
 import { initialAnswers, type QuestionnaireDefinition } from "../../utils/questionnaire";
@@ -17,6 +19,7 @@ type Props = {
   entry?: DiaryEntry;
   promptId?: string;
   onSaved: (entry: DiaryEntry) => void;
+  onQueued?: (eventId: string) => void;
   onSkipped?: () => void;
   onCancel: () => void;
   onOpenSettings?: () => void;
@@ -29,10 +32,12 @@ export default function CheckInForm({
   entry,
   promptId,
   onSaved,
+  onQueued,
   onSkipped,
   onCancel,
   onOpenSettings
 }: Props) {
+  const { enqueue } = usePendingCheckIns();
   const [answers, setAnswers] = useState(() => initialAnswers(entry));
   const [busy, setBusy] = useState<Action | null>(null);
   const [retry, setRetry] = useState<Action | null>(null);
@@ -115,6 +120,11 @@ export default function CheckInForm({
             ? { source: "prompt" as const, prompt_id: promptId }
             : { source: "personal" as const, prompt_id: null })
         };
+        if (enqueue && onQueued) {
+          await enqueue(submission.current);
+          if (!signal.aborted) onQueued(submission.current.client_event_id);
+          return;
+        }
         saved = await saveEntry(submission.current, signal);
       }
       if (!signal.aborted) onSaved(saved);
@@ -130,6 +140,12 @@ export default function CheckInForm({
       } else if (isApiError(reason) && reason.status === 409) {
         setError(
           "This entry has changed or the prompt was answered. Check your diary before retrying."
+        );
+      } else if (enqueue && onQueued && action === "save") {
+        setError(
+          reason instanceof QueueFull
+            ? reason.message
+            : "Could not confirm protected storage. Unlock your device and retry."
         );
       } else {
         setError("Could not confirm your check-in. Your answers are still here. Retry to confirm.");
