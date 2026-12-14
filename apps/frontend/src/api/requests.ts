@@ -1,15 +1,14 @@
 import type {
-  CreateFeatureRequestInput,
-  CreateFeatureRequestResponse,
   DeleteRequestResponse,
   FeatureRequestRecord,
   PendingRequestCountResponse,
-  RequestListResponse
+  RequestListResponse,
+  RequestStatus
 } from "../types/requests";
-import { apiDelete, apiGet, apiPost } from "./client";
+import { apiDelete, apiGet } from "./client";
 import { createApiError } from "./errors";
 
-function parseRequestStatus(value: unknown): CreateFeatureRequestResponse["status"] | null {
+function parseRequestStatus(value: unknown): RequestStatus | null {
   if (value === "pending" || value === "fulfilled" || value === "canceled") {
     return value;
   }
@@ -78,29 +77,16 @@ function toRequestRecord(payload: unknown): FeatureRequestRecord | null {
   };
 }
 
-export async function createFeatureRequest(
-  input?: CreateFeatureRequestInput
-): Promise<CreateFeatureRequestResponse> {
-  const body =
-    input && Object.prototype.hasOwnProperty.call(input, "clientFeatures")
-      ? { clientFeatures: input.clientFeatures ?? null }
-      : undefined;
-  const payload = await apiPost<Partial<CreateFeatureRequestResponse>>("/features/request", body);
-
-  const status = parseRequestStatus(payload?.status);
-  if (!payload || typeof payload.requestId !== "string" || status === null) {
-    throw createApiError({ message: "Invalid create feature request payload." });
-  }
-
-  return {
-    requestId: payload.requestId,
-    status
-  };
-}
-
-export async function getRequests(limit = 20, offset = 0): Promise<FeatureRequestRecord[]> {
+export async function getRequests(
+  limit = 20,
+  offset = 0,
+  signal?: AbortSignal
+): Promise<FeatureRequestRecord[]> {
   const query = new URLSearchParams({ limit: String(limit), offset: String(offset) });
-  const queriedPayload = await apiGet<Partial<RequestListResponse>>(`/requests?${query.toString()}`);
+  const queriedPayload = await apiGet<Partial<RequestListResponse>>(
+    `/requests?${query.toString()}`,
+    { signal }
+  );
 
   if (!queriedPayload || !Array.isArray(queriedPayload.items)) {
     throw createApiError({ message: "Invalid request list payload." });
@@ -111,8 +97,10 @@ export async function getRequests(limit = 20, offset = 0): Promise<FeatureReques
     .filter((item): item is FeatureRequestRecord => item !== null);
 }
 
-export async function getPendingRequestCount(): Promise<number> {
-  const payload = await apiGet<Partial<PendingRequestCountResponse>>("/requests/pending/count");
+export async function getPendingRequestCount(signal?: AbortSignal): Promise<number> {
+  const payload = await apiGet<Partial<PendingRequestCountResponse>>("/requests/pending/count", {
+    signal
+  });
 
   if (!payload || typeof payload.pendingCount !== "number") {
     throw createApiError({ message: "Invalid pending request count payload." });

@@ -1,21 +1,41 @@
 # Mood Platform
 
-Mood Platform is a self-hostable mobile app for tracking emotional check-ins and pairing them with Fitbit-derived daily signals. The project combines an Expo mobile client, a FastAPI backend, a PostgreSQL data model, and a fulfillment worker so mood capture, snapshot generation, and Fitbit sync all work together as one product.
+A self-hosted diary for recording how you feel and studying what a wearable can tell you
+about those ratings. The Expo app saves check-ins through FastAPI and PostgreSQL. It works
+without a watch, a provider account or a running background worker.
 
-**V2 is in planning.** The [architecture guide](docs/architecture.md) describes the four-rating diary,
-independent wearable sync and prospective study. The product tour below shows the existing Fitbit
-workflow. Use synthetic data during development until [owner access](https://github.com/peterbucci/mood-platform/issues/50)
-and the new integration are in place.
+## Try the diary
 
-## What The Product Does
+1. Follow [setup](docs/getting-started.md) with an isolated database and synthetic data.
+   Upgrade the schema and [configure owner access](docs/backend/owner-access.md). Older
+   clients need the new bearer credential before they can access private routes.
+2. Open **Diary**, choose **Open Settings**, verify the server address and enroll the device.
+3. Choose **Check in**. Rate pleasantness, activation, energy and stress from 1 to 7. A personal
+   entry can be partial. A prompt requires all four answers or an explicit skip.
+4. Choose **View entry** to inspect the saved observation, correct it or delete it. If a save
+   is interrupted, retry on the same screen. Keep the app open until the server confirms it.
 
-- Turns quick mood check-ins into a readable daily dashboard.
-- Captures snapshot requests and turns them into feature records backed by Fitbit data.
-- Lets users review feature history, inspect a snapshot in detail, and update linked mood labels.
-- Gives the owner a managed Fitbit integration flow, including OAuth, webhook handling, and secure settings storage.
-- Keeps cleanup and data ownership explicit with transactional request, snapshot, and label deletion rules.
+The [measurement contract](apps/backend/diary.md) defines the fields and migration.
+The [study plan](research/README.md) is a draft. The two-week feasibility pilot and eight-week
+study have not run. Scheduled notifications, durable offline replay, live wearable enrichment
+for diary observations and model evaluation are tracked separately.
 
-## Product Tour
+## Wearable status and earlier records
+
+**Settings → Wearable sync** shows the local connection state. Fitbit sync has ended. Existing
+credentials cannot start a new connection. Google Health will require fresh consent when it
+becomes available. Check-ins and diary history work in every connection state.
+
+Use **Diary** for new four-rating observations. **Dashboard**, **Requests** and **Features**
+still show historical labels and snapshots. The app no longer creates or polls Fitbit requests.
+The [dashboard changes](https://github.com/peterbucci/mood-platform/issues/133),
+[navigation changes](https://github.com/peterbucci/mood-platform/issues/147) and
+[diary snapshot details](https://github.com/peterbucci/mood-platform/issues/148) are planned.
+
+## Historical screenshots
+
+These images document the previous release. The capture queue and Fitbit setup controls shown
+below are retired.
 
 <table>
   <tr>
@@ -72,16 +92,8 @@ and the new integration are in place.
 
 - Frontend: Expo, React Native, React Navigation, TypeScript
 - Backend: FastAPI, SQLAlchemy, PostgreSQL, Alembic
-- Background processing: request fulfillment worker and Fitbit webhook ingestion
-- Integrations: Fitbit OAuth, webhook subscriptions, feature pull orchestration
-- Security: owner-managed integration settings with encrypted secret storage
-
-## Why This Repo Is Interesting
-
-- It is a real full-stack product flow, not just isolated UI or API exercises.
-- The mobile app is organized around actual user workflows: dashboard, requests, feature history, detail views, labeling, and settings.
-- The backend handles non-trivial lifecycle concerns like OAuth, webhook validation, background fulfillment, transactional cascading deletes, and encrypted secret management.
-- The repository is set up to be self-hosted locally with Docker, migrations, and focused test coverage.
+- Background processing: separate worker with synthetic diary extraction in tests
+- Access: self-hosted owner authentication and native device key storage
 
 ## Repository Map
 
@@ -90,6 +102,7 @@ mood-platform/
 |- apps/
 |  |- frontend/   # Expo React Native client
 |  `- backend/    # FastAPI API, services, repositories, worker
+|- research/      # instrument, draft protocol and evaluation plan
 |- docs/          # organized product, setup, frontend, and backend docs
 |- scripts/       # repository helpers and verification scripts
 |- .env.example   # local environment template
@@ -99,8 +112,8 @@ mood-platform/
 ## Run Locally
 
 Follow [Getting Started](docs/getting-started.md) to configure a disposable development environment,
-apply the database migrations and start the API, worker and Expo client. The current integration
-screens document the legacy Fitbit flow. The [wearable migration](https://github.com/peterbucci/mood-platform/issues/119)
+apply the database migrations and start the API, worker and Expo client.
+The [wearable migration](https://github.com/peterbucci/mood-platform/issues/119)
 tracks the planned Google Health integration.
 
 ## Documentation

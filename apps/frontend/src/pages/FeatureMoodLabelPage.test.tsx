@@ -1,5 +1,4 @@
 import { fireEvent, render, waitFor } from "@testing-library/react-native";
-import { useIsFocused } from "@react-navigation/native";
 
 import { getFeatureById, setFeatureLabel } from "../api/features";
 import { createApiError } from "../api/errors";
@@ -8,14 +7,9 @@ import type { FeatureRecord } from "../types/features";
 import FeatureMoodLabelPage from "./FeatureMoodLabelPage";
 
 jest.mock("../api/features");
-jest.mock("@react-navigation/native", () => ({
-  ...jest.requireActual("@react-navigation/native"),
-  useIsFocused: jest.fn()
-}));
 
 const mockedGetFeatureById = jest.mocked(getFeatureById);
 const mockedSetFeatureLabel = jest.mocked(setFeatureLabel);
-const mockedUseIsFocused = jest.mocked(useIsFocused);
 
 const FEATURE_ID = "95776547-ffb2-400f-8320-b62d9f42d470";
 
@@ -42,7 +36,7 @@ const DETAIL_FEATURE: FeatureRecord = {
 function makeProps(id: string) {
   const navigation = {
     goBack: jest.fn(),
-    navigate: jest.fn()
+    popTo: jest.fn()
   } as never;
 
   return {
@@ -62,7 +56,6 @@ function makeProps(id: string) {
 describe("FeatureMoodLabelPage", () => {
   beforeEach(() => {
     jest.resetAllMocks();
-    mockedUseIsFocused.mockReturnValue(true);
   });
 
   it("loads snapshot context, updates the preview, and saves the label", async () => {
@@ -73,7 +66,9 @@ describe("FeatureMoodLabelPage", () => {
     });
 
     const props = makeProps(FEATURE_ID);
-    const { getAllByText, getByTestId, getByText } = render(<FeatureMoodLabelPage {...props} />);
+    const { getAllByText, getByTestId, getByText } = await render(
+      <FeatureMoodLabelPage {...props} />
+    );
 
     await waitFor(() => {
       expect(getByText("Update Mood Label")).toBeTruthy();
@@ -86,20 +81,20 @@ describe("FeatureMoodLabelPage", () => {
       expect(getByText("Save Label")).toBeTruthy();
     });
 
-    fireEvent.press(getByTestId("mood-category-option-stressed"));
-    fireEvent.press(getByTestId("mood-emotion-option-anxious"));
+    await fireEvent.press(getByTestId("mood-category-option-stressed"));
+    await fireEvent.press(getByTestId("mood-emotion-option-anxious"));
 
     await waitFor(() => {
       expect(getAllByText("Stressed").length).toBeGreaterThan(0);
       expect(getAllByText("Anxious").length).toBeGreaterThan(0);
     });
 
-    fireEvent.press(getByTestId("mood-save-button"));
+    await fireEvent.press(getByTestId("mood-save-button"));
 
     await waitFor(() => {
       expect(mockedSetFeatureLabel).toHaveBeenCalledWith(FEATURE_ID, "stressed", "Anxious");
-      expect((props.navigation as never as { navigate: jest.Mock }).navigate).toHaveBeenCalledTimes(1);
-      expect((props.navigation as never as { navigate: jest.Mock }).navigate).toHaveBeenCalledWith(
+      expect((props.navigation as never as { popTo: jest.Mock }).popTo).toHaveBeenCalledTimes(1);
+      expect((props.navigation as never as { popTo: jest.Mock }).popTo).toHaveBeenCalledWith(
         "FeatureDetail",
         expect.objectContaining({ id: FEATURE_ID, refreshAt: expect.any(Number) })
       );
@@ -110,13 +105,13 @@ describe("FeatureMoodLabelPage", () => {
     mockedGetFeatureById.mockResolvedValue(DETAIL_FEATURE);
 
     const props = makeProps(FEATURE_ID);
-    const { getByText } = render(<FeatureMoodLabelPage {...props} />);
+    const { getByText } = await render(<FeatureMoodLabelPage {...props} />);
 
     await waitFor(() => {
       expect(getByText("Cancel")).toBeTruthy();
     });
 
-    fireEvent.press(getByText("Cancel"));
+    await fireEvent.press(getByText("Cancel"));
 
     expect((props.navigation as never as { goBack: jest.Mock }).goBack).toHaveBeenCalledTimes(1);
   });
@@ -127,7 +122,7 @@ describe("FeatureMoodLabelPage", () => {
     );
 
     const props = makeProps("missing-feature");
-    const { getByText } = render(<FeatureMoodLabelPage {...props} />);
+    const { getByText } = await render(<FeatureMoodLabelPage {...props} />);
 
     await waitFor(() => {
       expect(getByText("Feature missing-feature was not found.")).toBeTruthy();
@@ -139,7 +134,7 @@ describe("FeatureMoodLabelPage", () => {
     mockedGetFeatureById.mockRejectedValue(new Error("Unable to load feature."));
 
     const props = makeProps(FEATURE_ID);
-    const { getByText } = render(<FeatureMoodLabelPage {...props} />);
+    const { getByText } = await render(<FeatureMoodLabelPage {...props} />);
 
     await waitFor(() => {
       expect(getByText("Something went wrong")).toBeTruthy();

@@ -10,7 +10,6 @@ from pathlib import Path
 
 import psycopg
 from app.db import session as db_session
-from app.main import app
 from app.services.encryption_service import build_encryption_service
 from fastapi.testclient import TestClient
 from psycopg import sql
@@ -26,7 +25,7 @@ WEBHOOK_URL = "/fitbit/webhook"
 TEST_ENCRYPTION_KEY = "Qv2K-KSS7eDYAf9H2JWzImrxNr7AWyP3w7k3TKTKuig="
 
 
-def test_webhook_valid_signature_returns_204(monkeypatch) -> None:
+def test_webhook_valid_signature_returns_204(legacy_app, monkeypatch) -> None:
     with _temporary_database() as database_url:
         _run_alembic_upgrade(database_url=database_url)
         _seed_fitbit_integration_settings(database_url=database_url, webhook_secret=WEBHOOK_SECRET)
@@ -40,7 +39,7 @@ def test_webhook_valid_signature_returns_204(monkeypatch) -> None:
         raw_body = b'[{"collectionType":"sleep","date":"2026-03-05","ownerId":"fitbit-user-1"}]'
         signature = _build_signature(secret=WEBHOOK_SECRET, raw_body=raw_body)
 
-        with TestClient(app) as client:
+        with TestClient(legacy_app) as client:
             response = client.post(
                 WEBHOOK_URL,
                 content=raw_body,
@@ -54,7 +53,7 @@ def test_webhook_valid_signature_returns_204(monkeypatch) -> None:
         db_session._session_factory.cache_clear()
 
 
-def test_webhook_returns_500_when_secret_not_configured(monkeypatch) -> None:
+def test_webhook_returns_500_when_secret_not_configured(legacy_app, monkeypatch) -> None:
     with _temporary_database() as database_url:
         _run_alembic_upgrade(database_url=database_url)
         _seed_fitbit_token(
@@ -66,7 +65,7 @@ def test_webhook_returns_500_when_secret_not_configured(monkeypatch) -> None:
 
         raw_body = b'[{"collectionType":"sleep","date":"2026-03-05","ownerId":"fitbit-user-1"}]'
 
-        with TestClient(app) as client:
+        with TestClient(legacy_app) as client:
             response = client.post(
                 WEBHOOK_URL,
                 content=raw_body,
@@ -81,7 +80,7 @@ def test_webhook_returns_500_when_secret_not_configured(monkeypatch) -> None:
         db_session._session_factory.cache_clear()
 
 
-def test_webhook_invalid_signature_returns_403(monkeypatch) -> None:
+def test_webhook_invalid_signature_returns_403(legacy_app, monkeypatch) -> None:
     with _temporary_database() as database_url:
         _run_alembic_upgrade(database_url=database_url)
         _seed_fitbit_integration_settings(database_url=database_url, webhook_secret=WEBHOOK_SECRET)
@@ -95,7 +94,7 @@ def test_webhook_invalid_signature_returns_403(monkeypatch) -> None:
         raw_body = b'[{"collectionType":"sleep","date":"2026-03-05","ownerId":"fitbit-user-1"}]'
         invalid_signature = "deadbeef"
 
-        with TestClient(app) as client:
+        with TestClient(legacy_app) as client:
             response = client.post(
                 WEBHOOK_URL,
                 content=raw_body,
@@ -110,7 +109,7 @@ def test_webhook_invalid_signature_returns_403(monkeypatch) -> None:
         db_session._session_factory.cache_clear()
 
 
-def test_webhook_missing_signature_returns_401(monkeypatch) -> None:
+def test_webhook_missing_signature_returns_401(legacy_app, monkeypatch) -> None:
     with _temporary_database() as database_url:
         _run_alembic_upgrade(database_url=database_url)
         _seed_fitbit_integration_settings(database_url=database_url, webhook_secret=WEBHOOK_SECRET)
@@ -123,7 +122,7 @@ def test_webhook_missing_signature_returns_401(monkeypatch) -> None:
 
         raw_body = b'[{"collectionType":"sleep","date":"2026-03-05","ownerId":"fitbit-user-1"}]'
 
-        with TestClient(app) as client:
+        with TestClient(legacy_app) as client:
             response = client.post(
                 WEBHOOK_URL,
                 content=raw_body,
@@ -135,7 +134,7 @@ def test_webhook_missing_signature_returns_401(monkeypatch) -> None:
         db_session._session_factory.cache_clear()
 
 
-def test_webhook_signature_uses_raw_body_bytes(monkeypatch) -> None:
+def test_webhook_signature_uses_raw_body_bytes(legacy_app, monkeypatch) -> None:
     with _temporary_database() as database_url:
         _run_alembic_upgrade(database_url=database_url)
         _seed_fitbit_integration_settings(database_url=database_url, webhook_secret=WEBHOOK_SECRET)
@@ -154,7 +153,7 @@ def test_webhook_signature_uses_raw_body_bytes(monkeypatch) -> None:
         )
         wrong_signature = _build_signature(secret=WEBHOOK_SECRET, raw_body=reserialized_body)
 
-        with TestClient(app) as client:
+        with TestClient(legacy_app) as client:
             response = client.post(
                 WEBHOOK_URL,
                 content=raw_body,
@@ -168,7 +167,7 @@ def test_webhook_signature_uses_raw_body_bytes(monkeypatch) -> None:
         db_session._session_factory.cache_clear()
 
 
-def test_webhook_duplicate_events_for_same_user_return_204(monkeypatch) -> None:
+def test_webhook_duplicate_events_for_same_user_return_204(legacy_app, monkeypatch) -> None:
     with _temporary_database() as database_url:
         _run_alembic_upgrade(database_url=database_url)
         _seed_fitbit_integration_settings(database_url=database_url, webhook_secret=WEBHOOK_SECRET)
@@ -182,7 +181,7 @@ def test_webhook_duplicate_events_for_same_user_return_204(monkeypatch) -> None:
         raw_body = b'[{"collectionType":"sleep","date":"2026-03-05","ownerId":"fitbit-user-1"}]'
         signature = _build_signature(secret=WEBHOOK_SECRET, raw_body=raw_body)
 
-        with TestClient(app) as client:
+        with TestClient(legacy_app) as client:
             first_response = client.post(
                 WEBHOOK_URL,
                 content=raw_body,

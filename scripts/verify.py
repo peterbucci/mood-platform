@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -29,7 +30,7 @@ DOTENV_PATH = ROOT_DIR / ".env"
 
 REQUIRED_ENV_VARS = {
     "OWNER_API_KEY": "Single-owner API key for protected backend routes.",
-    "API_HEALTH_URL": "HTTP endpoint for API health checks (example: http://localhost:8000/health).",
+    "API_HEALTH_URL": "Readiness endpoint (example http://localhost:8000/health/ready).",
     "DATABASE_URL": "PostgreSQL connection string used to confirm DB connectivity.",
 }
 
@@ -51,7 +52,7 @@ def redact_secrets(text: str) -> str:
     """
     Best-effort redaction for common secrets in logs:
     - Masks credentials embedded in URLs: scheme://user:pass@host -> scheme://***@host
-    - Masks DATABASE_URL value if it appears verbatim
+    - Masks OWNER_API_KEY and DATABASE_URL if they appear verbatim
     """
     if not text:
         return text
@@ -74,10 +75,10 @@ def redact_secrets(text: str) -> str:
             # no user:pass, stop trying for this occurrence
             break
 
-    # Mask explicit DATABASE_URL if present
-    db_url = os.environ.get("DATABASE_URL", "")
-    if db_url and db_url in out:
-        out = out.replace(db_url, "<DATABASE_URL_REDACTED>")
+    for name in ("OWNER_API_KEY", "DATABASE_URL"):
+        secret = os.environ.get(name, "")
+        if secret:
+            out = out.replace(secret, f"<{name}_REDACTED>")
 
     return out
 
@@ -128,6 +129,12 @@ def validate_required_env(required: dict[str, str]) -> tuple[bool, str]:
             missing.append((key, purpose))
 
     if not missing:
+        key = os.environ.get("OWNER_API_KEY", "")
+        if "OWNER_API_KEY" in required and (
+            key == "replace-with-strong-random-value"
+            or not re.fullmatch(r"[A-Za-z0-9_-]{32,128}", key)
+        ):
+            return False, "Invalid OWNER_API_KEY. See docs/backend/owner-access.md."
         return True, "All required environment variables are set."
 
     lines = ["Missing required environment variables:"]

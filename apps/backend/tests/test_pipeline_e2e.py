@@ -11,7 +11,8 @@ from pathlib import Path
 import psycopg
 from app.db import session as db_session
 from app.main import app
-from fastapi.testclient import TestClient
+from app.repositories.feature_request_repository import FeatureRequestRepository
+from owner_client import owner_client
 from psycopg import sql
 from sqlalchemy.engine import make_url
 
@@ -20,7 +21,7 @@ ALEMBIC_CONFIG = ROOT_DIR / "apps" / "backend" / "alembic.ini"
 CURRENT_USER_ID = "00000000-0000-0000-0000-00000000cc01"
 
 
-def test_feature_request_pipeline_e2e(monkeypatch) -> None:
+def test_archived_feature_history_after_retirement(monkeypatch) -> None:
     with _temporary_database() as database_url:
         _run_alembic_upgrade(database_url=database_url)
 
@@ -28,13 +29,15 @@ def test_feature_request_pipeline_e2e(monkeypatch) -> None:
         monkeypatch.setenv("OWNER_USER_ID", CURRENT_USER_ID)
         db_session._session_factory.cache_clear()
 
-        with TestClient(app) as client:
-            create_response = client.post("/features/request")
+        # Seed a historical request directly. The API must never enqueue another one.
+        with db_session._session_factory()() as session:
+            request_id, _ = FeatureRequestRepository(session).create_request(
+                user_id=CURRENT_USER_ID
+            )
 
-            assert create_response.status_code == 200
-            create_payload = create_response.json()
-            request_id = create_payload["requestId"]
-            assert create_payload["status"] == "pending"
+        with owner_client(app) as client:
+            assert client.post("/features/request").status_code == 410
+            assert client.get("/requests/pending/count").json() == {"pendingCount": 1}
 
             with psycopg.connect(database_url) as connection:
                 with connection.cursor() as cursor:
@@ -95,6 +98,9 @@ def test_feature_request_pipeline_e2e(monkeypatch) -> None:
             assert fulfilled_row[0] == "fulfilled"
             assert fulfilled_row[1] == feature_id
 
+            request = client.get(f"/requests/{request_id}").json()
+            assert request["status"] == "fulfilled"
+            assert request["featureId"] == feature_id
             feature_response = client.get(f"/features/{feature_id}")
 
         assert feature_response.status_code == 200

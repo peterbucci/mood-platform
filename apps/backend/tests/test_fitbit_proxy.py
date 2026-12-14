@@ -2,9 +2,8 @@ from __future__ import annotations
 
 import httpx
 from app.dependencies import get_fitbit_token_service
-from app.main import app
 from app.services.fitbit_api_client import FitbitApiClient
-from fastapi.testclient import TestClient
+from owner_client import owner_client
 
 
 class _DummyTokenService:
@@ -15,7 +14,7 @@ class _DummyTokenService:
         return None
 
 
-def test_fitbit_proxy_allows_supported_path_and_forwards_response(monkeypatch) -> None:
+def test_fitbit_proxy_allows_supported_path_and_forwards_response(legacy_app, monkeypatch) -> None:
     def _mock_fitbit_fetch(
         self,  # noqa: ARG001
         *,
@@ -33,28 +32,28 @@ def test_fitbit_proxy_allows_supported_path_and_forwards_response(monkeypatch) -
         return httpx.Response(status_code=200, json={"ok": True})
 
     monkeypatch.setattr(FitbitApiClient, "fitbit_fetch", _mock_fitbit_fetch)
-    app.dependency_overrides[get_fitbit_token_service] = lambda: _DummyTokenService()
+    legacy_app.dependency_overrides[get_fitbit_token_service] = lambda: _DummyTokenService()
     try:
-        with TestClient(app) as client:
+        with owner_client(legacy_app) as client:
             response = client.get(
                 "/fitbit/proxy",
                 params={"path": "/1/user/-/activities/date/2026-03-05.json"},
             )
     finally:
-        app.dependency_overrides.clear()
+        legacy_app.dependency_overrides.clear()
 
     assert response.status_code == 200
     assert response.json() == {"ok": True}
 
 
-def test_fitbit_proxy_rejects_disallowed_paths() -> None:
-    app.dependency_overrides[get_fitbit_token_service] = lambda: _DummyTokenService()
+def test_fitbit_proxy_rejects_disallowed_paths(legacy_app) -> None:
+    legacy_app.dependency_overrides[get_fitbit_token_service] = lambda: _DummyTokenService()
     try:
-        with TestClient(app) as client:
+        with owner_client(legacy_app) as client:
             blocked_response = client.get("/fitbit/proxy", params={"path": "/oauth2/token"})
             invalid_prefix_response = client.get("/fitbit/proxy", params={"path": "/2/user/-/foo"})
     finally:
-        app.dependency_overrides.clear()
+        legacy_app.dependency_overrides.clear()
 
     assert blocked_response.status_code == 400
     assert invalid_prefix_response.status_code == 400

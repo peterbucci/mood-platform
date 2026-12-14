@@ -14,7 +14,7 @@ from fastapi import (
 )
 from fastapi.responses import PlainTextResponse
 
-from app.dependencies import get_fitbit_runtime_settings, get_fitbit_webhook_ingestion_service
+from app.dependencies import get_fitbit_runtime_settings
 from app.services.fitbit_webhook_ingestion_service import FitbitWebhookIngestionService
 from app.services.fitbit_webhook_signature import FitbitWebhookSignatureVerifier
 from app.settings import Settings
@@ -22,6 +22,11 @@ from app.settings import Settings
 router = APIRouter(prefix="/fitbit", tags=["fitbit-webhook"])
 logger = logging.getLogger(__name__)
 FITBIT_SIGNATURE_HEADER = "X-Fitbit-Signature"
+
+
+def get_fitbit_webhook_ingestion_service() -> FitbitWebhookIngestionService:
+    """This historical router has no production job scheduler. Only tests inject ingestion."""
+    raise HTTPException(status_code=status.HTTP_410_GONE, detail="Fitbit integration has retired.")
 
 
 @router.get("/webhook", response_class=PlainTextResponse)

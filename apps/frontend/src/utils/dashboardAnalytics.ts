@@ -389,7 +389,7 @@ export function buildDashboardSummary(entries: DashboardEntry[], nowMs: number):
       entriesToday: 0,
       isToday: false,
       lastLogged: "No entries yet",
-      message: "Log your first mood to unlock a daily snapshot.",
+      message: "No labeled snapshots to summarize.",
       primaryEntry: null
     };
   }
@@ -400,8 +400,8 @@ export function buildDashboardSummary(entries: DashboardEntry[], nowMs: number):
     lastLogged: formatRelativeTime(primaryEntry.createdAt, nowMs),
     message:
       todayEntries.length > 0
-        ? "Latest check-in from today."
-        : "No entry logged today. Showing your latest mood.",
+        ? "Latest snapshot label from today."
+        : "Showing your most recent snapshot label.",
     primaryEntry
   };
 }
@@ -590,7 +590,7 @@ export function buildDashboardInsights(entries: DashboardEntry[], nowMs: number)
   }
 
   if (insights.length === 0) {
-    insights.push("Log moods across a few days to start surfacing patterns here.");
+    insights.push("There are too few labeled days to show a pattern.");
   }
 
   return insights.slice(0, 3);

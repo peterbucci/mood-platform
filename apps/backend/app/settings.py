@@ -21,6 +21,10 @@ DEFAULT_FITBIT_FORBIDDEN_CACHE_SECONDS = 3600
 DEFAULT_FITBIT_TIMEZONE_CACHE_TTL_SECONDS = 7 * 24 * 60 * 60
 
 
+class ProviderConfigurationError(RuntimeError):
+    """Provider action requires new configuration rather than a per-entry retry."""
+
+
 @dataclass(frozen=True)
 class Settings:
     FEATURE_EXTRACTOR_VERSION: str = DEFAULT_FEATURE_EXTRACTOR_VERSION

@@ -5,7 +5,7 @@ from datetime import datetime
 from decimal import Decimal
 
 import sqlalchemy as sa
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -399,6 +399,21 @@ class CalorieFeatures(FeatureSetMixin, Base):
     net_calories_kcal: Mapped[int | None] = mapped_column(sa.Integer)
 
 
+class QuestionnaireVersion(Base):
+    """Append-only release identities. The full definitions ship in registry.json."""
+
+    __tablename__ = "questionnaire_versions"
+    __table_args__ = (
+        sa.CheckConstraint("btrim(version) <> ''", name="ck_questionnaire_version_name"),
+        sa.CheckConstraint(
+            "definition_sha256 ~ '^[0-9a-f]{64}$'", name="ck_questionnaire_definition_sha256"
+        ),
+    )
+
+    version: Mapped[str] = mapped_column(sa.Text, primary_key=True)
+    definition_sha256: Mapped[str] = mapped_column(sa.Text)
+
+
 class MoodEntry(Base):
     __tablename__ = "mood_entries"
     __table_args__ = (
@@ -407,6 +422,40 @@ class MoodEntry(Base):
             name="ck_mood_entries_label_category_key",
         ),
         sa.Index("ix_mood_entries_user_entry_at_desc", "user_id", sa.text("entry_at DESC")),
+        sa.UniqueConstraint("user_id", "client_event_id", name="uq_mood_entries_user_event"),
+        sa.UniqueConstraint("user_id", "prompt_id", name="uq_mood_entries_user_prompt"),
+        *(
+            sa.CheckConstraint(f"{field} BETWEEN 1 AND 7", name=f"ck_mood_entries_{field}")
+            for field in ("pleasantness", "activation", "energy", "stress")
+        ),
+        sa.CheckConstraint(
+            "(revision = 1 AND revised_at IS NULL) OR (revision > 1 AND revised_at IS NOT NULL)",
+            name="ck_mood_entries_revision",
+        ),
+        # PostgreSQL accepts UNKNOWN in a CHECK. Require TRUE to reject missing metadata.
+        sa.CheckConstraint(
+            """
+            (
+                (schema_version = 0 AND label_category_key IS NOT NULL
+                    AND label_emotion IS NOT NULL AND revision = 1 AND cardinality(emotions) = 0
+                    AND num_nonnulls(questionnaire_version, client_event_id, time_zone, source,
+                        prompt_id, answered_at, clock_quality, pleasantness, activation, energy,
+                        stress, activity, social, location) = 0)
+                OR
+                (schema_version = 1 AND questionnaire_version IS NOT NULL
+                    AND client_event_id IS NOT NULL AND btrim(time_zone) <> ''
+                    AND clock_quality IN ('unknown', 'trusted', 'suspect')
+                    AND answered_at >= entry_at
+                    AND label_category_key IS NULL AND label_emotion IS NULL
+                    AND (
+                        (source IN ('personal', 'retrospective') AND prompt_id IS NULL)
+                        OR (source = 'prompt' AND prompt_id IS NOT NULL
+                            AND num_nonnulls(pleasantness, activation, energy, stress) = 4)
+                    ))
+            ) IS TRUE
+            """,
+            name="ck_mood_entries_contract",
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -421,9 +470,37 @@ class MoodEntry(Base):
         server_default=sa.text("now()"),
     )
     entry_at: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True), nullable=False)
-    label_category_key: Mapped[str] = mapped_column(sa.Text, nullable=False)
-    label_emotion: Mapped[str] = mapped_column(sa.Text, nullable=False)
+    label_category_key: Mapped[str | None] = mapped_column(sa.Text)
+    label_emotion: Mapped[str | None] = mapped_column(sa.Text)
     note: Mapped[str | None] = mapped_column(sa.Text)
+
+    # Schema 0 keeps the original categorical rows. Schema 1 reuses entry_at for
+    # observed_at and created_at for received_at without reconstructing legacy times.
+    schema_version: Mapped[int] = mapped_column(sa.SmallInteger, server_default=sa.text("0"))
+    questionnaire_version: Mapped[str | None] = mapped_column(
+        sa.Text,
+        sa.ForeignKey(
+            "questionnaire_versions.version",
+            name="fk_mood_entries_questionnaire_version",
+            ondelete="RESTRICT",
+        ),
+    )
+    client_event_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    time_zone: Mapped[str | None] = mapped_column(sa.Text)
+    source: Mapped[str | None] = mapped_column(sa.Text)
+    prompt_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    answered_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    clock_quality: Mapped[str | None] = mapped_column(sa.Text)
+    pleasantness: Mapped[int | None] = mapped_column(sa.SmallInteger)
+    activation: Mapped[int | None] = mapped_column(sa.SmallInteger)
+    energy: Mapped[int | None] = mapped_column(sa.SmallInteger)
+    stress: Mapped[int | None] = mapped_column(sa.SmallInteger)
+    emotions: Mapped[list[str]] = mapped_column(ARRAY(sa.Text), server_default=sa.text("'{}'"))
+    activity: Mapped[str | None] = mapped_column(sa.Text)
+    social: Mapped[str | None] = mapped_column(sa.Text)
+    location: Mapped[str | None] = mapped_column(sa.Text)
+    revision: Mapped[int] = mapped_column(sa.Integer, server_default=sa.text("1"))
+    revised_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
 
     personal_features_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
@@ -456,4 +533,65 @@ class MoodEntry(Base):
     calorie_features_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         sa.ForeignKey("calorie_features.id", ondelete="RESTRICT"),
+    )
+
+
+class MoodRevision(Base):
+    """Superseded answers. Immutable observation metadata stays on the entry."""
+
+    __tablename__ = "mood_revisions"
+    __table_args__ = (sa.CheckConstraint("revision > 0", name="ck_mood_revisions_positive"),)
+
+    entry_id: Mapped[uuid.UUID] = mapped_column(
+        sa.ForeignKey("mood_entries.id", ondelete="CASCADE"), primary_key=True
+    )
+    revision: Mapped[int] = mapped_column(sa.Integer, primary_key=True)
+    data: Mapped[dict[str, object]] = mapped_column(JSONB(none_as_null=True))
+    replaced_at: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True))
+
+
+class MoodSnapshot(Base):
+    """One pending or completed enrichment per diary entry and extractor version."""
+
+    __tablename__ = "mood_snapshots"
+    __table_args__ = (
+        sa.CheckConstraint(
+            "(data IS NULL) = (fulfilled_at IS NULL)", name="ck_mood_snapshots_fulfillment"
+        ),
+    )
+
+    entry_id: Mapped[uuid.UUID] = mapped_column(
+        sa.ForeignKey("mood_entries.id", ondelete="CASCADE"), primary_key=True
+    )
+    extractor_version: Mapped[str] = mapped_column(sa.Text, primary_key=True)
+    fulfilled_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    data: Mapped[dict[str, object] | None] = mapped_column(JSONB(none_as_null=True))
+
+
+class MoodDeletion(Base):
+    """Identifiers only, to suppress retries and invalidate exports after physical deletion."""
+
+    __tablename__ = "mood_deletions"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        sa.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    client_event_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    entry_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    deleted_at: Mapped[datetime] = mapped_column(
+        sa.DateTime(timezone=True), server_default=sa.text("now()")
+    )
+
+
+class PromptSkip(Base):
+    """A skipped prompt has no diary event or imputed response."""
+
+    __tablename__ = "prompt_skips"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        sa.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    prompt_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    skipped_at: Mapped[datetime] = mapped_column(
+        sa.DateTime(timezone=True), server_default=sa.text("now()")
     )

@@ -36,9 +36,8 @@ def list_requests(
 @router.get("/pending/count", response_model=PendingRequestCountResponse)
 def get_pending_request_count(
     feature_request_service: Annotated[FeatureRequestService, Depends(get_feature_request_service)],
-    user_id: str | None = Query(default=None, alias="userId"),
 ) -> PendingRequestCountResponse:
-    pending_count = feature_request_service.get_pending_request_count(user_id=user_id)
+    pending_count = feature_request_service.get_pending_request_count()
     return PendingRequestCountResponse(pendingCount=pending_count)
 
 

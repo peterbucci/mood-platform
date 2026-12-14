@@ -10,7 +10,7 @@ from pathlib import Path
 import psycopg
 from app.db import session as db_session
 from app.main import app
-from fastapi.testclient import TestClient
+from owner_client import owner_client
 from psycopg import sql
 from sqlalchemy.engine import make_url
 
@@ -25,7 +25,7 @@ def test_get_features_latest_returns_404_when_empty(monkeypatch) -> None:
         _run_alembic_upgrade(database_url=database_url)
         _configure_runtime_env(monkeypatch=monkeypatch, database_url=database_url)
 
-        with TestClient(app) as client:
+        with owner_client(app) as client:
             response = client.get("/features/latest")
 
         assert response.status_code == 404
@@ -39,7 +39,7 @@ def test_get_feature_by_id_returns_404_when_not_found(monkeypatch) -> None:
         _run_alembic_upgrade(database_url=database_url)
         _configure_runtime_env(monkeypatch=monkeypatch, database_url=database_url)
 
-        with TestClient(app) as client:
+        with owner_client(app) as client:
             response = client.get("/features/missing-feature-id")
 
         assert response.status_code == 404
@@ -56,7 +56,7 @@ def test_feature_read_endpoints_return_expected_payload_and_pagination(monkeypat
         _seed_features(database_url=database_url)
         _configure_runtime_env(monkeypatch=monkeypatch, database_url=database_url)
 
-        with TestClient(app) as client:
+        with owner_client(app) as client:
             latest_response = client.get("/features/latest")
             by_id_response = client.get("/features/22222222-2222-2222-2222-222222222222")
             list_page_1 = client.get("/features?limit=1&offset=0")
@@ -112,7 +112,7 @@ def test_feature_read_endpoints_include_latest_label_when_present(monkeypatch) -
         )
         _configure_runtime_env(monkeypatch=monkeypatch, database_url=database_url)
 
-        with TestClient(app) as client:
+        with owner_client(app) as client:
             response = client.get("/features/22222222-2222-2222-2222-222222222222")
 
         assert response.status_code == 200

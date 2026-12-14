@@ -1,4 +1,4 @@
-import { fireEvent, render, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, render, userEvent, waitFor } from "@testing-library/react-native";
 
 import MoodLabelEditor from "./MoodLabelEditor";
 
@@ -6,7 +6,7 @@ describe("MoodLabelEditor", () => {
   it("prefills the preview and selection when a label already exists", async () => {
     const onSaveLabel = jest.fn().mockResolvedValue(undefined);
 
-    const { getAllByText, getByTestId, getByText } = render(
+    const { getAllByText, getByTestId, getByText } = await render(
       <MoodLabelEditor
         initialLabel={{ category: "calm", emotion: "Relaxed" }}
         onSaveLabel={onSaveLabel}
@@ -25,7 +25,7 @@ describe("MoodLabelEditor", () => {
   it("shows an empty flow for an unlabeled feature", async () => {
     const onSaveLabel = jest.fn().mockResolvedValue(undefined);
 
-    const { getByText } = render(
+    const { getByText } = await render(
       <MoodLabelEditor initialLabel={undefined} onSaveLabel={onSaveLabel} />
     );
 
@@ -39,19 +39,19 @@ describe("MoodLabelEditor", () => {
   it("updates emotion options and the live preview when category changes", async () => {
     const onSaveLabel = jest.fn().mockResolvedValue(undefined);
 
-    const { getAllByText, getByTestId, getByText, queryByTestId } = render(
+    const { getAllByText, getByTestId, getByText, queryByTestId } = await render(
       <MoodLabelEditor initialLabel={undefined} onSaveLabel={onSaveLabel} />
     );
 
-    fireEvent.press(getByTestId("mood-category-option-calm"));
+    await fireEvent.press(getByTestId("mood-category-option-calm"));
 
     await waitFor(() => {
       expect(getByTestId("mood-emotion-option-peaceful")).toBeTruthy();
       expect(getByText("This is the label that will be saved to the snapshot.")).toBeTruthy();
     });
 
-    fireEvent.press(getByTestId("mood-category-option-stressed"));
-    fireEvent.press(getByTestId("mood-emotion-option-anxious"));
+    await fireEvent.press(getByTestId("mood-category-option-stressed"));
+    await fireEvent.press(getByTestId("mood-emotion-option-anxious"));
 
     await waitFor(() => {
       expect(getAllByText("Anxious").length).toBeGreaterThan(0);
@@ -62,12 +62,12 @@ describe("MoodLabelEditor", () => {
   it("saves a valid mood label", async () => {
     const onSaveLabel = jest.fn().mockResolvedValue(undefined);
 
-    const { getByTestId } = render(
+    const { getByTestId } = await render(
       <MoodLabelEditor initialLabel={undefined} onSaveLabel={onSaveLabel} />
     );
 
-    fireEvent.press(getByTestId("mood-category-option-energized"));
-    fireEvent.press(getByTestId("mood-save-button"));
+    await fireEvent.press(getByTestId("mood-category-option-energized"));
+    await fireEvent.press(getByTestId("mood-save-button"));
 
     await waitFor(() => {
       expect(onSaveLabel).toHaveBeenCalledWith("energized", "Happy");
@@ -83,18 +83,21 @@ describe("MoodLabelEditor", () => {
         })
     );
 
-    const { getByTestId } = render(
+    const { getByTestId } = await render(
       <MoodLabelEditor initialLabel={undefined} onSaveLabel={onSaveLabel} />
     );
 
-    fireEvent.press(getByTestId("mood-category-option-calm"));
-    fireEvent.press(getByTestId("mood-save-button"));
-    fireEvent.press(getByTestId("mood-save-button"));
+    await fireEvent.press(getByTestId("mood-category-option-calm"));
+    await userEvent.press(getByTestId("mood-save-button"));
+    expect(getByTestId("mood-save-button")).toBeDisabled();
+    await fireEvent.press(getByTestId("mood-save-button"));
 
     expect(onSaveLabel).toHaveBeenCalledTimes(1);
 
     expect(resolveSave).toBeDefined();
-    resolveSave?.();
+    await act(async () => {
+      resolveSave?.();
+    });
 
     await waitFor(() => {
       expect(onSaveLabel).toHaveBeenCalledTimes(1);
@@ -104,12 +107,12 @@ describe("MoodLabelEditor", () => {
   it("shows a user-friendly error when save fails", async () => {
     const onSaveLabel = jest.fn().mockRejectedValue(new Error("Save rejected by backend."));
 
-    const { getByTestId, getByText } = render(
+    const { getByTestId, getByText } = await render(
       <MoodLabelEditor initialLabel={undefined} onSaveLabel={onSaveLabel} />
     );
 
-    fireEvent.press(getByTestId("mood-category-option-tired"));
-    fireEvent.press(getByTestId("mood-save-button"));
+    await fireEvent.press(getByTestId("mood-category-option-tired"));
+    await fireEvent.press(getByTestId("mood-save-button"));
 
     await waitFor(() => {
       expect(getByText("Save rejected by backend.")).toBeTruthy();

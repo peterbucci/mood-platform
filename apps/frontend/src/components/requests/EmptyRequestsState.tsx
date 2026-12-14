@@ -5,9 +5,9 @@ import { colors, spacing, typography } from "../../theme";
 export default function EmptyRequestsState() {
   return (
     <View style={styles.container}>
-      <Text style={styles.title}>No recent captures yet</Text>
+      <Text style={styles.title}>No previous requests</Text>
       <Text style={styles.subtitle}>
-        Log how you feel and capture a new feature snapshot. Your recent activity will show up here.
+        Use Check in to record how you feel. Your entries appear in Diary.
       </Text>
     </View>
   );

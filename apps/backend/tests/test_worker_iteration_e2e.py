@@ -10,7 +10,8 @@ from typing import Any
 
 import psycopg
 from app.db.session import to_sqlalchemy_database_url
-from app.services.request_fulfillment_service import FitbitClientProtocol
+from app.repositories.feature_request_repository import FeatureRequestRepository
+from app.services.request_fulfillment_service import FitbitClientProtocol, RequestFulfillmentService
 from app.worker import process_pending_once
 from psycopg import sql
 from sqlalchemy import create_engine
@@ -39,7 +40,7 @@ class StubFitbitClient(FitbitClientProtocol):
         return {"steps": {"count": 3210}}
 
 
-def test_worker_single_iteration_fulfills_pending_request() -> None:
+def test_worker_preserves_pending_history_and_allows_isolated_replay(monkeypatch) -> None:
     user_id = "00000000-0000-0000-0000-00000000ff01"
     request_id = "req_worker_e2e_1"
 
@@ -52,17 +53,24 @@ def test_worker_single_iteration_fulfills_pending_request() -> None:
         )
 
         session_factory = _session_factory(database_url)
-        processed_count = process_pending_once(
-            session_factory=session_factory,
-            fitbit_client=StubFitbitClient(),
-            user_batch_size=100,
-            request_batch_size=100,
-            lock_owner_id="worker-e2e",
-            lock_ttl_seconds=30.0,
-            lock_prefix="fulfillment_lock",
-        )
+        monkeypatch.setenv("FITBIT_CLIENT_ID", "old-client")
+        monkeypatch.setenv("FITBIT_STATIC_PAYLOAD", '{"steps": 42}')
+        assert process_pending_once(session_factory=session_factory) == 0
+        with psycopg.connect(database_url) as connection:
+            row = connection.execute(
+                'SELECT status, "featureId" FROM requests WHERE id = %s', (request_id,)
+            ).fetchone()
+            assert row == ("pending", None)
+            assert connection.execute("SELECT count(*) FROM features").fetchone() == (0,)
 
-        assert processed_count == 1
+        # Exercise legacy transformation directly with an explicit test fixture.
+        # No production worker dispatches this operation.
+        with session_factory() as session:
+            service = RequestFulfillmentService(
+                repository=FeatureRequestRepository(session=session),
+                fitbit_client=StubFitbitClient(),
+            )
+            assert service.process_pending_requests_for_user(user_id=user_id).fulfilled == 1
 
         with psycopg.connect(database_url) as connection:
             with connection.cursor() as cursor:

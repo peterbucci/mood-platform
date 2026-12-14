@@ -5,8 +5,8 @@ import { colors, spacing, typography } from "../../theme";
 export default function EmptyFeaturesState() {
   return (
     <View style={styles.container}>
-      <Text style={styles.title}>No feature captures yet</Text>
-      <Text style={styles.subtitle}>Log an emotion to generate your first capture.</Text>
+      <Text style={styles.title}>No previous snapshots</Text>
+      <Text style={styles.subtitle}>You can find your check-ins in Diary.</Text>
     </View>
   );
 }

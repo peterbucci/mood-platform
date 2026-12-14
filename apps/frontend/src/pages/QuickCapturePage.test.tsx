@@ -1,0 +1,174 @@
+import { act, fireEvent, render, userEvent, waitFor } from "@testing-library/react-native";
+import { randomUUID } from "expo-crypto";
+
+import { apiPost } from "../api/client";
+import { createApiError } from "../api/errors";
+import Header from "../components/layout/Header";
+import { currentQuestionnaire } from "../utils/questionnaire";
+import QuickCapturePage from "./QuickCapturePage";
+
+const mockNavigate = jest.fn();
+jest.mock("../api/client");
+jest.mock("expo-crypto", () => ({ randomUUID: jest.fn() }));
+jest.mock("@react-navigation/native", () => ({
+  useFocusEffect: (effect: () => void) => require("react").useEffect(effect, [effect]),
+  useNavigation: () => ({ navigate: mockNavigate })
+}));
+jest.mock("react-native-safe-area-context", () => ({ SafeAreaView: require("react-native").View }));
+
+const post = jest.mocked(apiPost);
+const clientId = "112af780-37fa-4124-b1ad-64a273d21a84";
+const promptId = "dc050094-4b53-4721-a665-0d5a8b8f9b0e";
+
+async function renderPage(id?: string) {
+  const navigation = { push: jest.fn(), replace: jest.fn(), canGoBack: () => false };
+  const route = {
+    key: "capture",
+    name: "QuickCapture" as const,
+    params: id ? { promptId: id } : undefined
+  };
+  return {
+    ...(await render(<QuickCapturePage route={route} navigation={navigation as never} />)),
+    navigation
+  };
+}
+
+beforeEach(() => {
+  jest.resetAllMocks();
+  jest.mocked(randomUUID).mockReturnValue(clientId);
+});
+
+afterEach(() => {
+  jest.useRealTimers();
+});
+
+it("opens Quick Capture directly from the header", async () => {
+  const screen = await render(<Header />);
+  await fireEvent.press(screen.getByText("Check in"));
+  expect(mockNavigate).toHaveBeenCalledWith("QuickCapture");
+});
+
+it("exposes all 28 focusable radio options, with no defaults or wearable setup", async () => {
+  const screen = await renderPage();
+  expect(screen.queryByLabelText("Notes")).toBeNull();
+  expect(screen.getByText("0 of 4 answered")).toBeTruthy();
+  for (const { title, question, anchors } of currentQuestionnaire().questions) {
+    expect(screen.getByText(question)).toBeTruthy();
+    for (const i of [0, 3, 6]) expect(screen.getByText(anchors[i])).toBeTruthy();
+    anchors.forEach((anchor, i) => {
+      const choice = screen.getByRole("radio", { name: `${title}, ${i + 1} of 7, ${anchor}` });
+      expect(choice).not.toBeChecked();
+      expect(choice).toHaveProp("focusable", true);
+    });
+  }
+  expect(screen.getByRole("button", { name: "Save check-in" })).toBeDisabled();
+  expect(post).not.toHaveBeenCalled();
+});
+
+it("starts at the first choice, retains the exact payload on retry and links to the saved entry", async () => {
+  jest.useFakeTimers();
+  jest.setSystemTime(new Date("2026-05-03T08:00:00Z"));
+  post.mockRejectedValueOnce(new Error("Connection lost")).mockResolvedValueOnce({ id: "saved" });
+  const screen = await renderPage();
+  jest.setSystemTime(new Date("2026-05-03T08:05:00Z"));
+  const label = "Energy, 4 of 7, Moderate energy";
+  await fireEvent.press(screen.getByLabelText(label));
+  expect(screen.getByLabelText(label)).toBeChecked();
+  await fireEvent.press(screen.getByLabelText("Optional details"));
+  await fireEvent.press(screen.getByLabelText("Emotions, Happy"));
+  await fireEvent.press(screen.getByLabelText("Emotions, Tired"));
+  await fireEvent.press(screen.getByLabelText("Activity, rest"));
+  await fireEvent.changeText(screen.getByLabelText("Notes"), "Synthetic entry");
+  jest.setSystemTime(new Date("2026-05-03T08:05:12Z"));
+  await fireEvent.press(screen.getByText("Save check-in"));
+  expect(post).toHaveBeenCalledWith(
+    "/diary",
+    {
+      questionnaire_version: "v1",
+      client_event_id: clientId,
+      source: "personal",
+      prompt_id: null,
+      observed_at: "2026-05-03T08:05:00.000Z",
+      answered_at: "2026-05-03T08:05:12.000Z",
+      time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      pleasantness: null,
+      activation: null,
+      energy: 4,
+      stress: null,
+      emotions: ["Happy", "Tired"],
+      note: "Synthetic entry",
+      activity: "rest",
+      social: null,
+      location: null
+    },
+    expect.anything()
+  );
+  await waitFor(() => expect(screen.getByText("Retry save")).toBeTruthy());
+  expect(screen.getByLabelText("Notes")).toHaveDisplayValue("Synthetic entry");
+  jest.setSystemTime(new Date("2026-05-03T08:06:00Z"));
+  await fireEvent.press(screen.getByText("Retry save"));
+  expect(post.mock.calls[1][1]).toEqual(post.mock.calls[0][1]);
+  expect(randomUUID).toHaveBeenCalledTimes(1);
+  await fireEvent.press(await screen.findByText("View entry"));
+  expect(screen.navigation.replace).toHaveBeenCalledWith("DiaryEntry", { id: "saved" });
+});
+
+it("preserves the submitted draft while directing an unenrolled owner to Settings", async () => {
+  post.mockRejectedValueOnce(createApiError({ message: "Key required", status: 401 }));
+  const screen = await renderPage();
+  const label = "Energy, 4 of 7, Moderate energy";
+  await fireEvent.press(screen.getByLabelText(label));
+  await fireEvent.press(screen.getByText("Save check-in"));
+  await fireEvent.press(await screen.findByText("Open Settings"));
+  expect(screen.navigation.push).toHaveBeenCalledWith("Settings", { fromCapture: true });
+  expect(screen.getByLabelText(label)).toBeChecked();
+  expect(screen.getByText("Retry save")).toBeTruthy();
+});
+
+it("requires all four prompt ratings and blocks duplicate taps while saving", async () => {
+  const save = Promise.withResolvers<{ id: string }>();
+  post.mockReturnValueOnce(save.promise);
+  const screen = await renderPage(promptId);
+  await fireEvent.press(screen.getByLabelText("Pleasantness, 1 of 7, Extremely unpleasant"));
+  await fireEvent.press(
+    screen.getByLabelText("Emotional activation, 7 of 7, Very high activation")
+  );
+  await fireEvent.press(screen.getByLabelText("Energy, 2 of 7, Very little energy"));
+  expect(screen.getByRole("button", { name: "Save check-in" })).toBeDisabled();
+  expect(post).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByLabelText("Stress, 4 of 7, Moderate stress"));
+  await userEvent.press(screen.getByText("Save check-in"));
+  const pending = screen.getByRole("button", { name: "Save check-in..." });
+  expect(pending).toBeDisabled();
+  await fireEvent.press(pending);
+  expect(post).toHaveBeenCalledTimes(1);
+  expect(post).toHaveBeenCalledWith(
+    "/diary",
+    expect.objectContaining({
+      prompt_id: promptId,
+      source: "prompt",
+      pleasantness: 1,
+      activation: 7,
+      energy: 2,
+      stress: 4
+    }),
+    expect.anything()
+  );
+  await act(() => save.resolve({ id: "saved" }));
+  expect(await screen.findByText("Saved to your diary")).toBeTruthy();
+});
+
+it("skips without transmitting any draft ratings", async () => {
+  post.mockResolvedValueOnce(undefined);
+  const screen = await renderPage(promptId);
+  await fireEvent.press(screen.getByLabelText("Stress, 4 of 7, Moderate stress"));
+  await fireEvent.press(screen.getByText("Skip prompt"));
+  expect(await screen.findByText("Prompt skipped")).toBeTruthy();
+  expect(post).toHaveBeenCalledTimes(1);
+  expect(post).toHaveBeenCalledWith(
+    `/diary/prompts/${promptId}/skip`,
+    undefined,
+    expect.anything()
+  );
+  expect(randomUUID).not.toHaveBeenCalled();
+});

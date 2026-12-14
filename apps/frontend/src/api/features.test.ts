@@ -1,3 +1,7 @@
+export {};
+
+jest.mock("./ownerKey", () => ({ readOwnerKey: async () => "t".repeat(32) }));
+
 type MockResponseOptions = {
   body?: unknown;
   status: number;
@@ -17,7 +21,7 @@ function createMockResponse({ body, status }: MockResponseOptions): Response {
 describe("features api module", () => {
   beforeEach(() => {
     jest.resetModules();
-    process.env.EXPO_PUBLIC_API_BASE_URL = "http://api.example.test";
+    process.env.EXPO_PUBLIC_API_BASE_URL = "https://api.example.test";
     global.fetch = jest.fn();
   });
 
@@ -31,7 +35,7 @@ describe("features api module", () => {
     const latest = await getLatestFeature();
     expect(latest).toBeNull();
     expect(global.fetch).toHaveBeenCalledWith(
-      "http://api.example.test/features/latest",
+      "https://api.example.test/features/latest",
       expect.objectContaining({ method: "GET" })
     );
   });
@@ -81,10 +85,10 @@ describe("features api module", () => {
     expect(list[0]?.label).toEqual({ category: "energized", emotion: "Happy" });
     expect(byId.label).toEqual({ category: "energized", emotion: "Happy" });
     expect((global.fetch as jest.Mock).mock.calls[0][0]).toBe(
-      "http://api.example.test/features?limit=20&offset=0"
+      "https://api.example.test/features?limit=20&offset=0"
     );
     expect((global.fetch as jest.Mock).mock.calls[1][0]).toBe(
-      "http://api.example.test/features/f-1"
+      "https://api.example.test/features/f-1"
     );
   });
 
@@ -99,7 +103,7 @@ describe("features api module", () => {
 
     expect(response.id).toBe("f-delete-1");
     expect(global.fetch).toHaveBeenCalledWith(
-      "http://api.example.test/features/f-delete-1",
+      "https://api.example.test/features/f-delete-1",
       expect.objectContaining({ method: "DELETE" })
     );
   });
@@ -126,7 +130,7 @@ describe("features api module", () => {
       emotion: "Relaxed"
     });
     expect(global.fetch).toHaveBeenCalledWith(
-      "http://api.example.test/labels",
+      "https://api.example.test/labels",
       expect.objectContaining({
         body: JSON.stringify({
           category: "calm",

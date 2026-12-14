@@ -52,12 +52,12 @@ describe("DashboardPage", () => {
   it("renders the dashboard overview and supports chart toggles", async () => {
     mockedGetFeatures.mockResolvedValue(FEATURE_HISTORY);
 
-    const { getAllByText, getByTestId, getByText, queryByText } = render(<DashboardPage />);
+    const { getAllByText, getByTestId, getByText, queryByText } = await render(<DashboardPage />);
 
     await waitFor(() => {
       expect(getByText("Dashboard")).toBeTruthy();
       expect(getByText("Refresh")).toBeTruthy();
-      expect(getByText("Today's Mood")).toBeTruthy();
+      expect(getByText("Latest snapshot label")).toBeTruthy();
       expect(getAllByText("Motivated").length).toBeGreaterThan(0);
       expect(getByText("2 entries today")).toBeTruthy();
       expect(getByText("Entries this week")).toBeTruthy();
@@ -72,14 +72,14 @@ describe("DashboardPage", () => {
       expect(queryByText("View details for the latest feature set")).toBeNull();
     });
 
-    fireEvent.press(getByTestId("dashboard-timeframe-14"));
+    await fireEvent.press(getByTestId("dashboard-timeframe-14"));
 
     await waitFor(() => {
       expect(getByText("Daily stacked trend for the last 14 days.")).toBeTruthy();
       expect(getByText("Last 14 days")).toBeTruthy();
     });
 
-    fireEvent.press(getByTestId("dashboard-mode-emotion"));
+    await fireEvent.press(getByTestId("dashboard-mode-emotion"));
 
     await waitFor(() => {
       expect(getByText("Anxious")).toBeTruthy();
@@ -90,12 +90,11 @@ describe("DashboardPage", () => {
   it("renders an empty feature state when there is no dashboard data yet", async () => {
     mockedGetFeatures.mockResolvedValue([]);
 
-    const { getByText, getByTestId } = render(<DashboardPage />);
+    const { getByText, getByTestId } = await render(<DashboardPage />);
 
     await waitFor(() => {
-      expect(
-        getByText("No feature data available yet. Log an emotion to build your dashboard trend.")
-      ).toBeTruthy();
+      expect(getByText("No previous snapshots to summarize.")).toBeTruthy();
+      expect(getByText(/New check-ins appear in Diary/)).toBeTruthy();
       expect(getByTestId("dashboard-refresh-button")).toBeTruthy();
     });
   });
@@ -103,10 +102,10 @@ describe("DashboardPage", () => {
   it("renders a no-label fallback when features exist without mood labels", async () => {
     mockedGetFeatures.mockResolvedValue([buildFeature("feature-unlabeled", "2026-03-07T18:00:00Z")]);
 
-    const { getByText, queryByText } = render(<DashboardPage />);
+    const { getByText, queryByText } = await render(<DashboardPage />);
 
     await waitFor(() => {
-      expect(getByText("No mood logged yet")).toBeTruthy();
+      expect(getByText("No snapshot labels")).toBeTruthy();
       expect(
         getByText("No mood labels yet. Add labels on feature detail pages to populate this dashboard.")
       ).toBeTruthy();
@@ -117,7 +116,7 @@ describe("DashboardPage", () => {
   it("renders an error state when dashboard loading fails", async () => {
     mockedGetFeatures.mockRejectedValue(new Error("Failed to load dashboard overview."));
 
-    const { getByText, getByTestId } = render(<DashboardPage />);
+    const { getByText, getByTestId } = await render(<DashboardPage />);
 
     await waitFor(() => {
       expect(getByText("Something went wrong")).toBeTruthy();
@@ -130,13 +129,13 @@ describe("DashboardPage", () => {
   it("refreshes the dashboard from the page header button", async () => {
     mockedGetFeatures.mockResolvedValue(FEATURE_HISTORY);
 
-    const { getByTestId } = render(<DashboardPage />);
+    const { getByTestId } = await render(<DashboardPage />);
 
     await waitFor(() => {
       expect(getByTestId("dashboard-refresh-button")).toBeTruthy();
     });
 
-    fireEvent.press(getByTestId("dashboard-refresh-button"));
+    await fireEvent.press(getByTestId("dashboard-refresh-button"));
 
     await waitFor(() => {
       expect(mockedGetFeatures).toHaveBeenCalledTimes(2);

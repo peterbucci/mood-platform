@@ -1,0 +1,106 @@
+# Evaluation plan
+
+**Draft 0.1 · Proposed before feasibility.** Freeze these choices with the
+[prospective protocol](protocols/prospective.md). Estimate each outcome separately. Treat adjacent
+ratings as equally spaced for error calculation and report rank correlation as a complement.
+
+## Inputs available when answering begins
+
+Use only the following input groups. Keep raw readings and prior answers scoped to this study.
+
+- **Time** includes sine and cosine of local time of day and a weekend indicator.
+- **History** includes the most recent eligible prior value of the target, hours since that
+  observation and a missing-history indicator. Require the answer and any revision used to reach
+  the server by the cutoff. Use training medians for missing numeric history. If no training value
+  exists, omit that feature in the fold.
+- For **activity and heart rate** over the last 30 completed UTC minutes, use steps per observed
+  minute and mean beats per minute. Require at least 24 valid minute buckets per signal with a
+  latest sample within five minutes of cutoff. Deduplicate by signal and source interval. Use
+  one mean per minute for heart rate. A recorded zero-step minute counts as observed.
+- For **sleep**, use minutes asleep in the latest completed main session ending in the previous
+  24 hours. Exclude naps. Resolve multiple main sessions by latest end then stable source ID.
+  Require a valid duration and a known end time. Defer HRV and resting heart rate pending verified
+  access, semantics and coverage.
+
+For cutoff `t`, include activity and heart rate points in `[start, t)` and completed minute
+intervals starting at or after the lower bound and ending by `t`. For sleep the end instant
+determines the window. Use the latest version available by `t`. Exclude later arrivals even on
+replay. Verify support for the planned groups before launch and freeze the supported set.
+
+## Model configurations
+
+| ID  | Inputs or rule                                               |
+| --- | ------------------------------------------------------------ |
+| M0  | Target median computed on training observations only         |
+| M1  | Last eligible available answer for this target, otherwise M0 |
+| M2  | Time                                                         |
+| M3  | Time and history                                             |
+| M4  | Absolute wearable features                                   |
+| M5  | Absolute wearable features and time                          |
+| M6  | Absolute wearable features, time and history                 |
+
+For M2–M6 use ridge regression with an unpenalized intercept. Select the penalty from 0.1, 1 and
+10 by lowest pooled forward-validation mean absolute error (MAE) per target and model, preferring
+the larger penalty on ties. Fit imputation, standardization and constant-column removal using
+only the current training fold. Clip every prediction to [1, 7] without rounding. Use no model
+selection on reserved scores.
+
+## Time splits and matching
+
+1. Develop on weeks 1–3. Validate on weeks 4, 5 and 6 in turn, each time training on all earlier
+   weeks. Keep entire local days together. Require training labels to be available before each
+   fit. Run deterministic synthetic tests covering predictable, noisy, misaligned, late and absent
+   sensors before collection.
+2. Refit on weeks 1–6. Freeze configurations, feature sets, scoring code and manifest before
+   week 7. Keep weeks 7–8 and any approved extension inaccessible to development commands.
+   Earlier responses can enter later history in chronological replay under the same availability
+   rules. Do not retrain during evaluation.
+3. For the primary comparison fit and score all seven configurations on identical eligible events
+   with support for all frozen wearable groups. Retain the same event IDs across the four targets.
+   Separately fit diary-only M0–M3 on all eligible training responses and report on all eligible
+   evaluation responses. Include the sensor-free comparison even with no wearable access.
+4. For the full-coverage comparison, use the matched wearable model when all signals are supported.
+   Otherwise use the all-eligible M0 for M4, M2 for M5 and M3 for M6. Compare against all-eligible
+   M3. Record one prediction per analysis set, model, target and event, with fallback flags. Derive
+   every table and chart from these private records. Report how often each fallback was needed.
+
+## Paired estimates and interpretation
+
+For each matched event subtract M6 absolute error from M3 absolute error. Average these differences
+over events. Positive values mean fewer rating points of error with wearables. Report each model's
+MAE, root mean squared error, Spearman correlation using average ranks when both series vary,
+matched counts, eligible coverage, daily differences and weekly direction. Mark undefined metrics
+as unavailable.
+
+Resample the local days containing paired events with replacement 5,000 times, using seed 136
+and the same draws for both models. Keep all within-day event pairs intact. Recompute the
+event-weighted difference per draw and report the 2.5th and 97.5th percentiles. With few days or
+persistent between-day dependence, these intervals are descriptive and can be unstable.
+
+Apply the [sufficiency rules](protocols/prospective.md) first. Propose **0.25 rating points** as
+the smallest useful mean MAE reduction. For each primary outcome require that margin, a positive
+lower interval bound and improvement in both original held-out weeks to recommend adding sensors
+for that outcome. If a week has no matched responses, consistency is unresolved. Report the two
+primary outcomes separately and require both for an overall primary success claim. A precise gain
+below the margin has limited practical value. Report uncertainty crossing zero or the margin
+explicitly. Show secondary and exploratory results regardless of direction, with no significance
+claims or selection of a winning outcome.
+
+## Exploratory comparisons
+
+- To assess **H5**, add each supported group alone to M3 and remove it alone from
+  M6. Report paired MAE changes relative to the corresponding reference. Correlated signals can
+  share predictive information.
+- To assess **H6**, compare absolute M6 with M6 plus each current value minus its mean over the
+  preceding seven complete local days. Use the same local 30-minute window for each day of
+  activity and heart rate. For sleep, use one main session per prior wake date, excluding the
+  current session. Require at least five valid reference days. Preserve raw support counts
+  and missing reasons. Exclude ambiguous or missing clock windows around zone changes.
+  A separate 30-day deviation requires 20 valid days.
+  Defer that comparison if the first folds cannot support it. Defer rates of change until their
+  windows and coverage are verified.
+
+Use the same folds, ridge family, day resampling and matched cases for each pair. Apply the
+same M3 fallback to both sides of a pair outside common support. Build references from earlier
+measurements available at the relevant cutoff, never from full-study averages. Mark comparisons
+with inadequate support inconclusive. The study cannot test population-level personalization.

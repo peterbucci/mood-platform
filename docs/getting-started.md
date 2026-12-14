@@ -6,7 +6,8 @@ This guide covers the shared local-development setup for the Mood Platform monor
 
 - Docker Desktop
 - Python
-- Node.js and npm
+- Node.js 22.13+ on the 22.x line or Node.js 24.3+ on the 24.x line, with npm
+- For Android phone testing, Android SDK Platform-Tools. The [USB launcher](frontend/README.md#android-phone-over-usb) installs Expo Go 58 if needed.
 
 ## First-Time Setup
 
@@ -23,16 +24,20 @@ with a tested backup and restore procedure.
    Fernet key from `cryptography.fernet.Fernet.generate_key()`. Keep the same key across upgrades.
    Never replace a key used for existing encrypted settings. Migration 000018 validates a supplied
    key even on a fresh database. Use the same environment for any host-side Alembic commands.
-4. Set `API_HEALTH_URL=http://localhost:8000/health/ready` for verification. The checker also
-   requires `OWNER_API_KEY` and a host-accessible `DATABASE_URL`. Configure these privately.
-   Passing the checker does not establish access control. Follow [owner access](https://github.com/peterbucci/mood-platform/issues/50)
-   before using personal data.
+4. Generate a private `OWNER_API_KEY` and follow [Owner access](backend/owner-access.md) to
+   enroll the client after startup. The verifier uses `API_HEALTH_URL=http://localhost:8000/health/ready`
+   and a host-accessible `DATABASE_URL`.
 5. Set the public `EXPO_PUBLIC_API_BASE_URL` for the Expo process following the
-   [device examples](frontend/README.md). Use only public client configuration there.
+   [device examples](frontend/README.md). Use HTTPS outside the synthetic emulator or loopback
+   environment. Never place owner credentials in the app environment.
 
 ## Local Development Stack
 
-Start the dependencies, migrate inside the API image and then launch the services from the root.
+For Android over USB, use the [phone launcher](frontend/README.md#android-phone-over-usb)
+after first-time setup. Run `python .\scripts\start_local.py --phone` from the repository root.
+It starts its own isolated stack and Expo. Continue with [a synthetic check-in](#try-a-synthetic-check-in).
+
+For manual startup, run the following commands from the root with the launcher stopped.
 
 ```sh
 docker compose up -d postgres redis
@@ -101,13 +106,22 @@ Required for normal local runtime:
 
 - `DATABASE_URL`
 - `EXPO_PUBLIC_API_BASE_URL`
+- `OWNER_API_KEY` for private API access
 - `APP_SECRET_ENCRYPTION_KEY` for encrypted integration-secret storage
 
-The current settings screen covers the legacy Fitbit integration. Keep development on synthetic data.
+## Try a synthetic check-in
 
-- Save OAuth credentials and webhook secrets from `Settings -> Fitbit Integration`
-- Old Fitbit credential env vars are no longer required for normal runtime operation
-- `FITBIT_WEBHOOK_COALESCE_SECONDS` remains environment-driven
+1. With the API ready, open **Settings → Owner access** and verify the private
+   `OWNER_API_KEY` from the server's root `.env` file. Use synthetic records only.
+2. Open **Check in**, select example ratings and save. Confirm the entry appears in **Diary**.
+   Dashboard, Requests and Features still show earlier records.
+3. Inspect **Settings → Wearable sync**. A fresh local install normally shows **Disconnected**.
+   A dedicated [demo database](backend/owner-access.md#isolate-demonstrations) shows **Demo**.
+   **Migration required** means the server detected old Fitbit settings or tokens.
+
+Fitbit sync has ended. Keep existing history and the original encryption key. Google Health
+will require fresh consent when it becomes available. No wearable credentials are needed for
+the [synthetic replay tests](backend/README.md#test-with-synthetic-data).
 
 ## More Documentation
 

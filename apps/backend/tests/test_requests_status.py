@@ -11,7 +11,7 @@ import psycopg
 import pytest
 from app.db import session as db_session
 from app.main import app
-from fastapi.testclient import TestClient
+from owner_client import owner_client
 from psycopg import sql
 from sqlalchemy.engine import make_url
 
@@ -26,7 +26,7 @@ def test_get_requests_returns_empty_list_when_no_requests(monkeypatch) -> None:
         _run_alembic_upgrade(database_url=database_url)
         _configure_runtime_env(monkeypatch=monkeypatch, database_url=database_url)
 
-        with TestClient(app) as client:
+        with owner_client(app) as client:
             response = client.get("/requests")
 
         assert response.status_code == 200
@@ -49,7 +49,7 @@ def test_get_requests_includes_pending_request(monkeypatch) -> None:
             feature_id=None,
         )
 
-        with TestClient(app) as client:
+        with owner_client(app) as client:
             response = client.get("/requests")
 
         assert response.status_code == 200
@@ -93,7 +93,7 @@ def test_get_requests_includes_feature_id_for_fulfilled_request(monkeypatch) -> 
             feature_id="feat_1",
         )
 
-        with TestClient(app) as client:
+        with owner_client(app) as client:
             response = client.get("/requests")
 
         assert response.status_code == 200
@@ -156,7 +156,7 @@ def test_get_requests_applies_pagination_and_ordering(monkeypatch) -> None:
             feature_id=None,
         )
 
-        with TestClient(app) as client:
+        with owner_client(app) as client:
             first_page = client.get("/requests?limit=1&offset=0")
             second_page = client.get("/requests?limit=1&offset=1")
 
@@ -217,7 +217,7 @@ def test_get_request_by_id_returns_status_and_feature_id(monkeypatch) -> None:
             feature_id="feat_status_1",
         )
 
-        with TestClient(app) as client:
+        with owner_client(app) as client:
             response = client.get("/requests/req_status_1")
 
         assert response.status_code == 200
@@ -236,7 +236,7 @@ def test_get_request_by_id_returns_404_when_missing(monkeypatch) -> None:
         _run_alembic_upgrade(database_url=database_url)
         _configure_runtime_env(monkeypatch=monkeypatch, database_url=database_url)
 
-        with TestClient(app) as client:
+        with owner_client(app) as client:
             response = client.get("/requests/does-not-exist")
 
         assert response.status_code == 404
@@ -277,7 +277,7 @@ def test_delete_request_deletes_linked_feature_and_label(monkeypatch) -> None:
             request_id=request_id,
         )
 
-        with TestClient(app) as client:
+        with owner_client(app) as client:
             response = client.delete(f"/requests/{request_id}")
 
         assert response.status_code == 200
@@ -340,7 +340,7 @@ def test_delete_request_deletes_all_requests_sharing_linked_feature(monkeypatch)
             feature_id=feature_id,
         )
 
-        with TestClient(app) as client:
+        with owner_client(app) as client:
             response = client.delete("/requests/req_shared_1")
 
         assert response.status_code == 200
@@ -386,7 +386,7 @@ def test_delete_request_deletes_request_without_linked_feature(monkeypatch) -> N
             feature_id=None,
         )
 
-        with TestClient(app) as client:
+        with owner_client(app) as client:
             response = client.delete("/requests/req_delete_only")
 
         assert response.status_code == 200
@@ -432,7 +432,7 @@ def test_delete_request_returns_404_on_repeat_delete(monkeypatch) -> None:
             feature_id=None,
         )
 
-        with TestClient(app) as client:
+        with owner_client(app) as client:
             first_response = client.delete("/requests/req_delete_repeat")
             second_response = client.delete("/requests/req_delete_repeat")
 
@@ -450,7 +450,7 @@ def test_delete_request_returns_404_for_missing_id(monkeypatch) -> None:
         _run_alembic_upgrade(database_url=database_url)
         _configure_runtime_env(monkeypatch=monkeypatch, database_url=database_url)
 
-        with TestClient(app) as client:
+        with owner_client(app) as client:
             response = client.delete("/requests/not-found")
 
         assert response.status_code == 404
@@ -472,7 +472,7 @@ def test_delete_request_returns_404_for_request_owned_by_other_user(monkeypatch)
             feature_id=None,
         )
 
-        with TestClient(app) as client:
+        with owner_client(app) as client:
             response = client.delete("/requests/req_other_owner")
 
         assert response.status_code == 404
@@ -546,14 +546,15 @@ def test_pending_count_reflects_pending_requests_and_decreases_when_fulfilled(mo
             feature_id=None,
         )
 
-        with TestClient(app) as client:
+        with owner_client(app) as client:
             initial_response = client.get("/requests/pending/count")
             other_user_response = client.get(f"/requests/pending/count?userId={OTHER_USER_ID}")
 
         assert initial_response.status_code == 200
         assert initial_response.json() == {"pendingCount": 2}
         assert other_user_response.status_code == 200
-        assert other_user_response.json() == {"pendingCount": 1}
+        # A legacy userId parameter cannot change which records are counted.
+        assert other_user_response.json() == {"pendingCount": 2}
 
         _insert_feature(
             database_url=database_url,
@@ -575,7 +576,7 @@ def test_pending_count_reflects_pending_requests_and_decreases_when_fulfilled(mo
                 )
             connection.commit()
 
-        with TestClient(app) as client:
+        with owner_client(app) as client:
             after_fulfillment_response = client.get("/requests/pending/count")
 
         assert after_fulfillment_response.status_code == 200

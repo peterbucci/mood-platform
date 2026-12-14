@@ -88,12 +88,12 @@ export default function FeaturesPage() {
   const recentCategory = useMemo(() => getMostCommonRecentCategory(features), [features]);
   const latestMoodSummary = latestFeature
     ? getMoodDisplayModel(latestFeature.label).text
-    : "Your next capture will appear here.";
+    : "No saved snapshots.";
   const historyStatusText = features.length
     ? `${features.length} ${pluralizeCapture(features.length)}`
     : errorMessage
       ? "Unavailable"
-      : "Ready when you are";
+      : "No snapshots";
   const totalCapturesValue = isInitialLoading && !features.length ? "--" : String(features.length);
   const lastCaptureValue =
     isInitialLoading && !features.length
@@ -110,7 +110,7 @@ export default function FeaturesPage() {
         <View style={styles.pageHeaderCopy}>
           <Text style={styles.pageTitle}>Features</Text>
           <Text style={styles.pageSubtitle}>
-            Review recent capture history and open any snapshot for a full breakdown.
+            Review snapshots from past requests. New check-ins appear in Diary.
           </Text>
         </View>
         <Pressable
@@ -130,7 +130,7 @@ export default function FeaturesPage() {
             detail={
               features.length > 0
                 ? "Across your recent capture history"
-                : "History builds as you capture more snapshots"
+                : "From previous requests"
             }
             label="Total captures"
             value={totalCapturesValue}

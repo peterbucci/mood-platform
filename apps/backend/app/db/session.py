@@ -23,7 +23,7 @@ def get_database_url_from_env() -> str:
 
 @lru_cache
 def _session_factory() -> sessionmaker[Session]:
-    engine = create_engine(get_database_url_from_env(), pool_pre_ping=True)
+    engine = create_engine(get_database_url_from_env(), pool_pre_ping=True, hide_parameters=True)
     return sessionmaker(
         bind=engine,
         autocommit=False,

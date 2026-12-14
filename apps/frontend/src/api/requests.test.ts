@@ -1,3 +1,7 @@
+export {};
+
+jest.mock("./ownerKey", () => ({ readOwnerKey: async () => "t".repeat(32) }));
+
 type MockResponseOptions = {
   body?: unknown;
   status: number;
@@ -17,52 +21,8 @@ function createMockResponse({ body, status }: MockResponseOptions): Response {
 describe("requests api module", () => {
   beforeEach(() => {
     jest.resetModules();
-    process.env.EXPO_PUBLIC_API_BASE_URL = "http://api.example.test";
+    process.env.EXPO_PUBLIC_API_BASE_URL = "https://api.example.test";
     global.fetch = jest.fn();
-  });
-
-  it("creates feature request through POST /features/request", async () => {
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
-    const { createFeatureRequest } = require("./requests");
-    (global.fetch as jest.Mock).mockResolvedValueOnce(
-      createMockResponse({ body: { requestId: "r-1", status: "pending" }, status: 200 })
-    );
-
-    const response = await createFeatureRequest();
-
-    expect(response).toEqual({ requestId: "r-1", status: "pending" });
-    expect(global.fetch).toHaveBeenCalledWith(
-      "http://api.example.test/features/request",
-      expect.objectContaining({ method: "POST" })
-    );
-  });
-
-  it("creates feature request with client features payload", async () => {
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
-    const { createFeatureRequest } = require("./requests");
-    (global.fetch as jest.Mock).mockResolvedValueOnce(
-      createMockResponse({ body: { requestId: "r-2", status: "pending" }, status: 200 })
-    );
-
-    await createFeatureRequest({
-      clientFeatures: {
-        moodCategory: "calm",
-        moodEmotion: "Relaxed"
-      }
-    });
-
-    expect(global.fetch).toHaveBeenCalledWith(
-      "http://api.example.test/features/request",
-      expect.objectContaining({
-        body: JSON.stringify({
-          clientFeatures: {
-            moodCategory: "calm",
-            moodEmotion: "Relaxed"
-          }
-        }),
-        method: "POST"
-      })
-    );
   });
 
   it("loads requests and pending count from expected endpoints", async () => {
@@ -96,10 +56,10 @@ describe("requests api module", () => {
     expect(requests).toHaveLength(1);
     expect(pendingCount).toBe(3);
     expect((global.fetch as jest.Mock).mock.calls[0][0]).toBe(
-      "http://api.example.test/requests?limit=5&offset=2"
+      "https://api.example.test/requests?limit=5&offset=2"
     );
     expect((global.fetch as jest.Mock).mock.calls[1][0]).toBe(
-      "http://api.example.test/requests/pending/count"
+      "https://api.example.test/requests/pending/count"
     );
   });
 
@@ -117,7 +77,7 @@ describe("requests api module", () => {
 
     expect(deleted).toEqual({ id: "r-delete" });
     expect(global.fetch).toHaveBeenCalledWith(
-      "http://api.example.test/requests/r-delete",
+      "https://api.example.test/requests/r-delete",
       expect.objectContaining({ method: "DELETE" })
     );
   });

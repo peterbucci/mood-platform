@@ -114,12 +114,12 @@ export async function getFeatureById(id: string): Promise<FeatureRecord> {
   return record;
 }
 
-export async function getFeatures(limit = 20, offset = 0): Promise<FeatureRecord[]> {
+export async function getFeatures(limit = 20, offset = 0, signal?: AbortSignal): Promise<FeatureRecord[]> {
   const query = new URLSearchParams({
     limit: String(limit),
     offset: String(offset)
   });
-  const payload = await apiGet<Partial<FeatureListResponse>>(`/features?${query.toString()}`);
+  const payload = await apiGet<Partial<FeatureListResponse>>(`/features?${query.toString()}`, { signal });
   if (!payload || !Array.isArray(payload.items)) {
     throw createApiError({ message: "Invalid feature list payload." });
   }

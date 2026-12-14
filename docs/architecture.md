@@ -5,8 +5,9 @@ deployment units. The design below separates saving a diary entry, collecting se
 a historical snapshot and evaluating models. Each can succeed or fail independently.
 
 See [AGENTS.md](../AGENTS.md) for conventions and checks. The [mobile notes](frontend/README.md)
-and [backend notes](backend/README.md) describe the existing product. Issue references below describe
-planned changes.
+and [backend notes](backend/README.md) describe the existing product. The
+[diary](../apps/backend/diary.md) and [owner access](backend/owner-access.md) are implemented.
+The live sensor pipeline and evaluation remain planned.
 
 ## Ownership and dependencies
 
@@ -24,7 +25,7 @@ protocols in adapters, and deterministic window calculations in feature function
 repositories. Use the existing app and worker processes until a measured scaling need justifies
 another service.
 
-## Three paths to implement
+## Three data paths
 
 ### 1. Record a check-in
 
@@ -43,16 +44,23 @@ Explicit deletion must invalidate derived exports and prevent a late job from re
   wording, anchors and timestamp contract.
 - [#123](https://github.com/peterbucci/mood-platform/issues/123) owns persistence, replay, edit and
   delete behavior. [#107](https://github.com/peterbucci/mood-platform/issues/107) owns Quick Capture.
-- [#141](https://github.com/peterbucci/mood-platform/issues/141) owns immutable version evolution.
+- [#141](https://github.com/peterbucci/mood-platform/issues/141) shares the
+  [questionnaire registry](../research/questionnaires/README.md) between Expo and the API.
+  PostgreSQL pins the digest of each release and keeps all revisions bound to that instrument.
   [#124](https://github.com/peterbucci/mood-platform/issues/124) retains the original instrument offline.
   [#125](https://github.com/peterbucci/mood-platform/issues/125) owns prompt outcomes.
 
 ### 2. Sync readings and build snapshots
 
-Today [the worker](../apps/backend/app/worker.py) discovers owners with pending requests. The
-[fulfillment service](../apps/backend/app/services/request_fulfillment_service.py) fetches provider
-data during processing. A job that starts after an answer cannot establish what data was available
-earlier from measurement timestamps alone.
+The [worker](../apps/backend/app/worker.py) leaves historical Fitbit requests untouched.
+With no live extractor configured, diary snapshot jobs remain pending. The
+[synthetic tests](backend/README.md#diary-worker) inject an extractor with just the owner and
+observation cutoff. Job completion alone cannot establish model eligibility.
+
+The owner-only [wearable status endpoint](backend/README.md#wearable-status) uses local
+configuration and database metadata. Fitbit credentials cannot authorize a new connection.
+Google Health access will require fresh consent in
+[#131](https://github.com/peterbucci/mood-platform/issues/131).
 
 For [#132](https://github.com/peterbucci/mood-platform/issues/132), run consented incremental
 ingestion on its own schedule, including when the diary is idle. Record each revision's first
@@ -77,7 +85,7 @@ Build the [dashboard](https://github.com/peterbucci/mood-platform/issues/133) fr
 over the requested local dates. Use a bounded number of queries. Fetch full sensor JSON only for
 detail. Show four independent trends with missingness and counts. Keep categorical history separate.
 
-Introduce `research/` with [#136](https://github.com/peterbucci/mood-platform/issues/136).
+The [draft research plan](../research/README.md) tracks [#136](https://github.com/peterbucci/mood-platform/issues/136).
 Keep the instrument in `questionnaires/`, the feasibility and prospective plans in `protocols/`,
 and only publishable aggregates in `results/`. The data dictionary defines export fields, time
 semantics and provenance. Export a private, versioned dataset keyed by stable event ID. Keep
@@ -97,23 +105,23 @@ and stress are secondary. An inconclusive result is valid.
 These observations describe [the reviewed revision](https://github.com/peterbucci/mood-platform/tree/e565a230505e25d924410febecb43e5617e06f6d).
 They are static findings. Measure runtime effects before claiming improvements.
 
-1. **Protect real data.** Complete [#50](https://github.com/peterbucci/mood-platform/issues/50)
-   before collecting personal records. Use a dedicated demo database. The current seed script
+1. **Protect real data.** Verify [owner access](backend/owner-access.md) and rotation before
+   collecting personal records. Use a dedicated demo database. The current seed script
    deletes matching records by default. Check backups and restore procedures before migration.
 2. **Unify feature logic.** All 22 top-level helpers in
    [shared.py](../apps/backend/app/services/features/shared.py) have private counterparts in
    [the builder](../apps/backend/app/services/fitbit_feature_builder.py). Steps and heart rate use
    different paths. Lock down parity with fixtures, then converge on timestamp-aware helpers.
    Preserve historical extractor versions for replay.
-3. **Reduce repeated work.** [The request hook](../apps/frontend/src/hooks/useRequestPolling.ts)
-   fetches a page of snapshots while polling for status. [Feature serialization](../apps/backend/app/services/feature_service.py)
-   looks up a label per result. Return compact summaries, test query counts against increasing
-   history sizes and check dense months with more than 100 entries.
+3. **Reduce repeated work.** The baseline polled the request queue and fetched snapshots
+   to recover labels. The current app loads historical requests without polling. Use compact
+   diary summaries for [#133](https://github.com/peterbucci/mood-platform/issues/133), test query
+   counts against increasing history sizes and check dense months with more than 100 entries.
 4. **Prune with evidence.** The production import graph from the Expo entry point misses the
    dashboard copies of `FeatureMetadataCard`, `FeatureSectionCard` and `FeatureValueRow`. The detail
    page uses the corresponding files in `components/features/`. Review `mood/MoodLabelCard.tsx`
    separately because a test still uses it. Confirm imports, type checks and screen tests before
    deletion. Keep the Docker entry shim, historical migrations, fixtures and linked screenshots.
 5. **Consolidate tests.** Fifteen backend test modules repeat the temporary database and Alembic
-   setup. Move common setup into pytest fixtures while preserving per-test isolation. Add explicit
-   mobile type and Jest checks to CI when extending its current backend-only workflow.
+   setup. Move common setup into pytest fixtures while preserving per-test isolation. The new
+   mobile workflow runs TypeScript, Jest and an Android bundle check.

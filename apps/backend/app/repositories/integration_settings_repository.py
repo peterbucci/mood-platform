@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+from uuid import UUID
+
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.db.models import IntegrationSettings
+from app.db.models import FitbitToken, IntegrationSettings
 
 SINGLETON_SETTINGS_ID = 1
 
@@ -17,6 +19,19 @@ class IntegrationSettingsRepositoryError(Exception):
 class IntegrationSettingsRepository:
     def __init__(self, session: Session) -> None:
         self._session = session
+
+    def wearable_configuration(self, owner_id: UUID) -> tuple[str, bool]:
+        """Check the actual database and existence of old setup without loading any secrets."""
+        legacy = sa.exists().where(FitbitToken.user_id == owner_id) | sa.exists().where(
+            IntegrationSettings.id == SINGLETON_SETTINGS_ID
+        )
+        try:
+            database, configured = self._session.execute(
+                sa.select(sa.func.current_database(), legacy)
+            ).one()
+            return database, configured
+        except SQLAlchemyError as exc:
+            raise IntegrationSettingsRepositoryError("Could not read wearable status.") from exc
 
     def get_settings(self) -> IntegrationSettings | None:
         try:
