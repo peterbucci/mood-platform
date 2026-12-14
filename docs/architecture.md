@@ -1,0 +1,119 @@
+# Mood Platform architecture
+
+The current app connects a mobile client to a FastAPI API, a worker and PostgreSQL. V2 keeps those
+deployment units. The design below separates saving a diary entry, collecting sensor data, constructing
+a historical snapshot and evaluating models. Each can succeed or fail independently.
+
+See [AGENTS.md](../AGENTS.md) for conventions and checks. The [mobile notes](frontend/README.md)
+and [backend notes](backend/README.md) describe the existing product. Issue references below describe
+planned changes.
+
+## Ownership and dependencies
+
+| Boundary                  | Owns                                                                                   | Hands off                                                   |
+| ------------------------- | -------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| Expo client               | Explicit ratings, local draft, prompt identity, device time and zone, retry UI         | A versioned submission with a stable client event ID        |
+| FastAPI and diary service | Owner authorization, validation, revision and deletion rules                           | A durable diary entry and an optional enrichment request    |
+| PostgreSQL repositories   | Transactions, uniqueness, owner isolation, event and revision links                    | Bounded history queries and point-in-time reads             |
+| Ingestion job             | Consent, provider exchange, pagination, units, source IDs, revisions, sync checkpoints | Normalized readings with observation and availability times |
+| Snapshot job              | Cutoff, allowed inputs, coverage, missing reasons and extractor version                | An auditable predictor snapshot for an observation          |
+| Offline research          | Eligibility, local-day splits, model fitting, scoring and reproducibility              | Aggregate results and synthetic examples                    |
+
+The API and jobs share domain services and repositories. Put scheduling in the worker, provider
+protocols in adapters, and deterministic window calculations in feature functions. Keep SQL in
+repositories. Use the existing app and worker processes until a measured scaling need justifies
+another service.
+
+## Three paths to implement
+
+### 1. Record a check-in
+
+The mobile client generates an event ID once. On the first deliberate interaction, capture observation
+time and the original IANA zone. Retain the prompt ID and instrument version through offline retries.
+The API resolves the authenticated owner, validates the submission and commits the entry before
+acknowledging it. Persist any pending enrichment intent durably so retries cannot create duplicate
+jobs. No network fetch to a wearable provider belongs in this transaction.
+
+Use `mood_entries` as the authority for V2 observations. The legacy `labels` path requires both a
+request and a feature. Its cascading deletes must never remove an independent V2 diary entry. Keep
+legacy rows readable and unscored. Preserve revisions under the original event and instrument.
+Explicit deletion must invalidate derived exports and prevent a late job from restoring an entry.
+
+- [#122](https://github.com/peterbucci/mood-platform/issues/122) owns the schema, migration, v1
+  wording, anchors and timestamp contract.
+- [#123](https://github.com/peterbucci/mood-platform/issues/123) owns persistence, replay, edit and
+  delete behavior. [#107](https://github.com/peterbucci/mood-platform/issues/107) owns Quick Capture.
+- [#141](https://github.com/peterbucci/mood-platform/issues/141) owns immutable version evolution.
+  [#124](https://github.com/peterbucci/mood-platform/issues/124) retains the original instrument offline.
+  [#125](https://github.com/peterbucci/mood-platform/issues/125) owns prompt outcomes.
+
+### 2. Sync readings and build snapshots
+
+Today [the worker](../apps/backend/app/worker.py) discovers owners with pending requests. The
+[fulfillment service](../apps/backend/app/services/request_fulfillment_service.py) fetches provider
+data during processing. A job that starts after an answer cannot establish what data was available
+earlier from measurement timestamps alone.
+
+For [#132](https://github.com/peterbucci/mood-platform/issues/132), run consented incremental
+ingestion on its own schedule, including when the diary is idle. Record each revision's first
+availability to this system. Preserve old versions. Advance a checkpoint only after durable writes.
+Use bounded retries, cancellation and owner-scoped locking. Normalize Google Health and synthetic
+inputs to one contract. Start with steps, heart rate and sleep.
+
+For [#127](https://github.com/peterbucci/mood-platform/issues/127) and
+[#129](https://github.com/peterbucci/mood-platform/issues/129), read eligible stored versions at
+`observed_at`. A reading must have occurred and become available by the cutoff. Require completed
+intervals. Specify boundary inclusion for each signal. Select the last completed main sleep by end
+time. Keep missing, stale, denied and zero distinct. Store source, window, coverage and extractor
+version with each snapshot. A late reading can inform a later observation.
+
+**Regression example.** A check-in starts at 10:00. A 09:55 reading first received at 10:02 is
+ineligible even if the job runs at 10:05. Replaying after a noon sync must produce the original
+inputs. Changing only the current ratings, emotions or notes must also leave the inputs unchanged.
+
+### 3. Read history and evaluate offline
+
+Build the [dashboard](https://github.com/peterbucci/mood-platform/issues/133) from diary events
+over the requested local dates. Use a bounded number of queries. Fetch full sensor JSON only for
+detail. Show four independent trends with missingness and counts. Keep categorical history separate.
+
+Introduce `research/` with [#136](https://github.com/peterbucci/mood-platform/issues/136).
+Keep the instrument in `questionnaires/`, the feasibility and prospective plans in `protocols/`,
+and only publishable aggregates in `results/`. The data dictionary defines export fields, time
+semantics and provenance. Export a private, versioned dataset keyed by stable event ID. Keep
+outcomes separate from allowlisted predictors. Use only prior answers and revisions available
+at the cutoff for history features.
+
+The excluded two-week feasibility pilot tests burden and interpretation. Freeze the protocol after
+feasibility and before the separate prospective study. For the proposed eight weeks, develop on
+weeks 1–3, validate forward on weeks 4–6 and reserve weeks 7–8. Keep local days intact. Freeze
+models and comparisons before scoring. Compare the history and time baseline (M3) with the same
+inputs plus wearable data (M6) on matched events. Report error in rating points, coverage and
+fallback performance separately for each outcome. Activation and pleasantness are primary. Energy
+and stress are secondary. An inconclusive result is valid.
+
+## Cleanup priorities from the baseline review
+
+These observations describe [the reviewed revision](https://github.com/peterbucci/mood-platform/tree/e565a230505e25d924410febecb43e5617e06f6d).
+They are static findings. Measure runtime effects before claiming improvements.
+
+1. **Protect real data.** Complete [#50](https://github.com/peterbucci/mood-platform/issues/50)
+   before collecting personal records. Use a dedicated demo database. The current seed script
+   deletes matching records by default. Check backups and restore procedures before migration.
+2. **Unify feature logic.** All 22 top-level helpers in
+   [shared.py](../apps/backend/app/services/features/shared.py) have private counterparts in
+   [the builder](../apps/backend/app/services/fitbit_feature_builder.py). Steps and heart rate use
+   different paths. Lock down parity with fixtures, then converge on timestamp-aware helpers.
+   Preserve historical extractor versions for replay.
+3. **Reduce repeated work.** [The request hook](../apps/frontend/src/hooks/useRequestPolling.ts)
+   fetches a page of snapshots while polling for status. [Feature serialization](../apps/backend/app/services/feature_service.py)
+   looks up a label per result. Return compact summaries, test query counts against increasing
+   history sizes and check dense months with more than 100 entries.
+4. **Prune with evidence.** The production import graph from the Expo entry point misses the
+   dashboard copies of `FeatureMetadataCard`, `FeatureSectionCard` and `FeatureValueRow`. The detail
+   page uses the corresponding files in `components/features/`. Review `mood/MoodLabelCard.tsx`
+   separately because a test still uses it. Confirm imports, type checks and screen tests before
+   deletion. Keep the Docker entry shim, historical migrations, fixtures and linked screenshots.
+5. **Consolidate tests.** Fifteen backend test modules repeat the temporary database and Alembic
+   setup. Move common setup into pytest fixtures while preserving per-test isolation. Add explicit
+   mobile type and Jest checks to CI when extending its current backend-only workflow.
