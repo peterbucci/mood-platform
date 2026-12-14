@@ -21,7 +21,10 @@ as having full read, update and delete access. There are no user signups or per-
    A successful check returns 204 with no data. It creates no cookie or secondary token.
 4. The native client keeps the credential in Expo SecureStore, scoped to the configured API
    base URL. The web client holds it in memory for the current session only. Re-enroll after
-   changing the server address. **Forget key** removes local access from that client.
+   changing the server address. **Forget key** removes local access and pauses uploads.
+   [Saved pending entries](../frontend/README.md#offline-check-ins) stay protected on the
+   device and can resume after verifying a key for the same server. Keep each server URL
+   dedicated to one owner.
 
 To rotate or revoke a lost device, replace the server key with a fresh value, restart every
 API process (for Compose, `docker compose up -d --force-recreate api`) and re-enroll trusted

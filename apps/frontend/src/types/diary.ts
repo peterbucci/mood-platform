@@ -18,6 +18,7 @@ export type Submission = Answers & {
 
 export type DiaryEntry = Answers & {
   id: string;
+  client_event_id?: string | null;
   schema_version: 0 | 1;
   questionnaire_version: string | null;
   source: "personal" | "prompt" | "retrospective" | "legacy" | null;

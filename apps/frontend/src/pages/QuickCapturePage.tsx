@@ -6,6 +6,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import CheckInForm from "../components/diary/CheckInForm";
 import AppButton from "../components/ui/AppButton";
 import AppCard from "../components/ui/AppCard";
+import { usePendingCheckIns } from "../hooks/usePendingCheckIns";
 import type { RootStackParamList } from "../router/AppRouter";
 import { colors, spacing, typography } from "../theme";
 import { currentQuestionnaire } from "../utils/questionnaire";
@@ -19,7 +20,12 @@ export default function QuickCapturePage(props: Props) {
 function Capture({ navigation, route }: Props) {
   // One release per draft, including retries and returns from owner enrollment.
   const [definition] = useState(currentQuestionnaire);
-  const [result, setResult] = useState<{ id?: string }>();
+  const { entries, lastSent } = usePendingCheckIns();
+  const [result, setResult] = useState<{ id?: string; eventId?: string }>();
+  const sentId =
+    result?.id ?? (lastSent && lastSent.eventId === result?.eventId ? lastSent.entryId : undefined);
+  const pending = entries.find((entry) => entry.eventId === result?.eventId);
+  const needsAttention = pending && pending.status !== "pending" && pending.status !== "sending";
   const promptId = route.params?.promptId;
   const close = () => (navigation.canGoBack() ? navigation.goBack() : navigation.replace("Diary"));
 
@@ -32,16 +38,28 @@ function Capture({ navigation, route }: Props) {
       >
         <View style={styles.column}>
           {result ? (
-            <AppCard tone="success">
+            <AppCard
+              tone={sentId || !result.eventId ? "success" : needsAttention ? "warning" : "info"}
+            >
               <Text accessibilityRole="alert" style={styles.status}>
-                {result.id ? "Saved to your diary" : "Prompt skipped"}
+                {sentId
+                  ? "Saved to your diary"
+                  : !result.eventId
+                    ? "Prompt skipped"
+                    : needsAttention
+                      ? "Saved on this device. Check your diary to finish syncing."
+                      : pending
+                        ? "Saved on this device. Pending sync."
+                        : "Check your diary for sync status."}
               </Text>
-              {result.id && (
+              {sentId ? (
                 <AppButton
                   label="View entry"
-                  onPress={() => navigation.replace("DiaryEntry", { id: result.id! })}
+                  onPress={() => navigation.replace("DiaryEntry", { id: sentId })}
                 />
-              )}
+              ) : result.eventId ? (
+                <AppButton label="View diary" onPress={() => navigation.popTo("Diary")} />
+              ) : null}
               <AppButton label="Done" variant="outline" onPress={close} />
             </AppCard>
           ) : (
@@ -49,6 +67,7 @@ function Capture({ navigation, route }: Props) {
               definition={definition}
               promptId={promptId}
               onSaved={({ id }) => setResult({ id })}
+              onQueued={(eventId) => setResult({ eventId })}
               onSkipped={() => setResult({})}
               onOpenSettings={() => navigation.push("Settings", { fromCapture: true })}
               onCancel={close}

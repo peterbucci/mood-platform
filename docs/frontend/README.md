@@ -26,8 +26,7 @@ Implemented foundation:
 ## Quick Capture
 
 **Check in** opens a focused screen from the header. The first rating or detail starts the
-observation. A failed submission keeps its UUID, answers and timestamps for a retry on that
-screen. A restart-safe offline queue is separate work (#124). No notification permission or
+observation. Saving fixes the answer time and event ID. No notification permission or
 wearable account is required. The prompt route accepts an existing prompt UUID for testing.
 Scheduling, delivery confirmation and clock evidence belong to #125. A supplied ID by itself
 does not prove that a prompt was scheduled.
@@ -37,6 +36,25 @@ With VoiceOver or TalkBack, check that the dimension, value, anchor and selectio
 spoken. With a keyboard, move through the four scales, activate an option, clear it and retry a
 failed save. Open the saved entry, correct one score and confirm deletion removes it from history.
 Check small displays and large text. These are manual checks beyond the Jest suite.
+
+## Offline check-ins
+
+Enroll while online first. On Android and iOS, **Save check-in** stores a new personal or
+prompted response in [Expo SecureStore](../../apps/frontend/src/offline/storage.ts) before
+upload. Up to 40 submissions can wait per server. If the queue is full, keep the form open,
+reconnect and let other entries sync, then tap **Retry save**. Unsaved drafts do not survive a restart.
+The web client, corrections to sent entries and prompt skips require a connection.
+
+- **Pending** means the response is saved on this device. Reopen the app and keep it in
+  the foreground to resume [automatic retries](../../apps/frontend/src/offline/queue.ts).
+  The app checks API availability during outages without sending answers or the owner key.
+- **Sent** means the server has the entry. Its completeness and any wearable processing
+  are separate. The app removes the local submission after a matching receipt.
+- **Retry needed** means automatic attempts have stopped. Check connectivity and tap
+  **Retry sync**. For access errors, verify the key in **Settings**. For a rejected response,
+  update the app before retrying. If a prompt conflicts, check sent entries first.
+- **Delete** then **Delete copy** removes the pending submission and stops future retries.
+  If the server received it before a connection dropped, delete the sent entry separately.
 
 ## Wearable sync and history
 
