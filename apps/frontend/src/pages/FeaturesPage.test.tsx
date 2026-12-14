@@ -1,5 +1,5 @@
 import { fireEvent, render, waitFor } from "@testing-library/react-native";
-import { useIsFocused, useNavigation } from "@react-navigation/native";
+import { useNavigation } from "@react-navigation/native";
 
 import { getFeatures } from "../api/features";
 import type { FeatureRecord } from "../types/features";
@@ -7,13 +7,10 @@ import FeaturesPage from "./FeaturesPage";
 
 jest.mock("../api/features");
 jest.mock("@react-navigation/native", () => ({
-  ...jest.requireActual("@react-navigation/native"),
-  useIsFocused: jest.fn(),
   useNavigation: jest.fn()
 }));
 
 const mockedGetFeatures = jest.mocked(getFeatures);
-const mockedUseIsFocused = jest.mocked(useIsFocused);
 const mockedUseNavigation = jest.mocked(useNavigation);
 
 function toSeconds(value: string): number {
@@ -79,7 +76,6 @@ describe("FeaturesPage", () => {
     jest.resetAllMocks();
     jest.useFakeTimers();
     jest.setSystemTime(new Date("2026-03-07T20:00:00Z"));
-    mockedUseIsFocused.mockReturnValue(true);
     mockedUseNavigation.mockReturnValue({
       navigate: jest.fn()
     } as never);
@@ -92,7 +88,7 @@ describe("FeaturesPage", () => {
   it("renders grouped feature history with compact summaries", async () => {
     mockedGetFeatures.mockResolvedValue([FEATURE_A, FEATURE_B, FEATURE_C, FEATURE_D]);
 
-    const { getAllByText, getByText } = render(<FeaturesPage />);
+    const { getAllByText, getByText } = await render(<FeaturesPage />);
 
     await waitFor(() => {
       expect(getByText("Features")).toBeTruthy();
@@ -118,13 +114,13 @@ describe("FeaturesPage", () => {
     mockedUseNavigation.mockReturnValue({ navigate } as never);
     mockedGetFeatures.mockResolvedValue([FEATURE_A]);
 
-    const { getByTestId } = render(<FeaturesPage />);
+    const { getByTestId } = await render(<FeaturesPage />);
 
     await waitFor(() => {
       expect(getByTestId(`feature-history-item-${FEATURE_A.id}`)).toBeTruthy();
     });
 
-    fireEvent.press(getByTestId(`feature-history-item-${FEATURE_A.id}`));
+    await fireEvent.press(getByTestId(`feature-history-item-${FEATURE_A.id}`));
 
     expect(navigate).toHaveBeenCalledWith("FeatureDetail", { id: FEATURE_A.id });
   });
@@ -132,18 +128,18 @@ describe("FeaturesPage", () => {
   it("renders empty state when no features exist", async () => {
     mockedGetFeatures.mockResolvedValue([]);
 
-    const { getByText } = render(<FeaturesPage />);
+    const { getByText } = await render(<FeaturesPage />);
 
     await waitFor(() => {
-      expect(getByText("No feature captures yet")).toBeTruthy();
-      expect(getByText("Log an emotion to generate your first capture.")).toBeTruthy();
+      expect(getByText("No previous snapshots")).toBeTruthy();
+      expect(getByText("You can find your check-ins in Diary.")).toBeTruthy();
     });
   });
 
   it("renders error state when feature history fetch fails", async () => {
     mockedGetFeatures.mockRejectedValue(new Error("Failed to load feature history."));
 
-    const { getByText } = render(<FeaturesPage />);
+    const { getByText } = await render(<FeaturesPage />);
 
     await waitFor(() => {
       expect(getByText("Unable to load feature history")).toBeTruthy();
@@ -155,14 +151,14 @@ describe("FeaturesPage", () => {
   it("refreshes feature history from the header action", async () => {
     mockedGetFeatures.mockResolvedValue([FEATURE_A]);
 
-    const { getByTestId } = render(<FeaturesPage />);
+    const { getByTestId } = await render(<FeaturesPage />);
 
     await waitFor(() => {
       expect(getByTestId("features-refresh-button")).toBeTruthy();
       expect(mockedGetFeatures).toHaveBeenCalledTimes(1);
     });
 
-    fireEvent.press(getByTestId("features-refresh-button"));
+    await fireEvent.press(getByTestId("features-refresh-button"));
 
     await waitFor(() => {
       expect(mockedGetFeatures).toHaveBeenCalledTimes(2);

@@ -44,16 +44,23 @@ Explicit deletion must invalidate derived exports and prevent a late job from re
   wording, anchors and timestamp contract.
 - [#123](https://github.com/peterbucci/mood-platform/issues/123) owns persistence, replay, edit and
   delete behavior. [#107](https://github.com/peterbucci/mood-platform/issues/107) owns Quick Capture.
-- [#141](https://github.com/peterbucci/mood-platform/issues/141) owns immutable version evolution.
+- [#141](https://github.com/peterbucci/mood-platform/issues/141) shares the
+  [questionnaire registry](../research/questionnaires/README.md) between Expo and the API.
+  PostgreSQL pins the digest of each release and keeps all revisions bound to that instrument.
   [#124](https://github.com/peterbucci/mood-platform/issues/124) retains the original instrument offline.
   [#125](https://github.com/peterbucci/mood-platform/issues/125) owns prompt outcomes.
 
 ### 2. Sync readings and build snapshots
 
-Today [the worker](../apps/backend/app/worker.py) discovers owners with pending requests. The
-[fulfillment service](../apps/backend/app/services/request_fulfillment_service.py) fetches provider
-data during processing. A job that starts after an answer cannot establish what data was available
-earlier from measurement timestamps alone.
+The [worker](../apps/backend/app/worker.py) leaves historical Fitbit requests untouched.
+With no live extractor configured, diary snapshot jobs remain pending. The
+[synthetic tests](backend/README.md#diary-worker) inject an extractor with just the owner and
+observation cutoff. Job completion alone cannot establish model eligibility.
+
+The owner-only [wearable status endpoint](backend/README.md#wearable-status) uses local
+configuration and database metadata. Fitbit credentials cannot authorize a new connection.
+Google Health access will require fresh consent in
+[#131](https://github.com/peterbucci/mood-platform/issues/131).
 
 For [#132](https://github.com/peterbucci/mood-platform/issues/132), run consented incremental
 ingestion on its own schedule, including when the diary is idle. Record each revision's first
@@ -106,10 +113,10 @@ They are static findings. Measure runtime effects before claiming improvements.
    [the builder](../apps/backend/app/services/fitbit_feature_builder.py). Steps and heart rate use
    different paths. Lock down parity with fixtures, then converge on timestamp-aware helpers.
    Preserve historical extractor versions for replay.
-3. **Reduce repeated work.** [The request hook](../apps/frontend/src/hooks/useRequestPolling.ts)
-   fetches a page of snapshots while polling for status. [Feature serialization](../apps/backend/app/services/feature_service.py)
-   looks up a label per result. Return compact summaries, test query counts against increasing
-   history sizes and check dense months with more than 100 entries.
+3. **Reduce repeated work.** The baseline polled the request queue and fetched snapshots
+   to recover labels. The current app loads historical requests without polling. Use compact
+   diary summaries for [#133](https://github.com/peterbucci/mood-platform/issues/133), test query
+   counts against increasing history sizes and check dense months with more than 100 entries.
 4. **Prune with evidence.** The production import graph from the Expo entry point misses the
    dashboard copies of `FeatureMetadataCard`, `FeatureSectionCard` and `FeatureValueRow`. The detail
    page uses the corresponding files in `components/features/`. Review `mood/MoodLabelCard.tsx`

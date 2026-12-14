@@ -11,9 +11,9 @@ import AppCard from "../ui/AppCard";
 import InfoText from "../ui/InfoText";
 import SettingsSectionHeader from "./SettingsSectionHeader";
 
-type Props = { onAccessChange: (available: boolean) => void };
+type Props = { onAccessChange: (available: boolean) => void; onForget?: () => void };
 
-export default function OwnerAccessCard({ onAccessChange }: Props) {
+export default function OwnerAccessCard({ onAccessChange, onForget }: Props) {
   const [candidate, setCandidate] = useState("");
   const [enrolled, setEnrolled] = useState(false);
   const [busy, setBusy] = useState(true);
@@ -50,7 +50,10 @@ export default function OwnerAccessCard({ onAccessChange }: Props) {
     setCandidate("");
     try {
       if (save) await verifyAndSaveOwnerKey(candidate);
-      else await forgetOwnerKey();
+      else {
+        await forgetOwnerKey();
+        onForget?.();
+      }
       if (!mounted.current) return;
       setEnrolled(save);
       onAccessChange(save);
@@ -69,7 +72,7 @@ export default function OwnerAccessCard({ onAccessChange }: Props) {
       <SettingsSectionHeader title="Owner access" subtitle={API_BASE_URL} />
       <InfoText tone="helper">
         {enrolled
-          ? "A key is saved. Enter a replacement after rotating it on the server."
+          ? "A key is saved. Enter a replacement after rotating it on the server. Forgetting it closes open entries and clears unsaved drafts on this device."
           : "Enter the key from your private server to use your diary."}
         {Platform.OS === "web" ? " Web access lasts until you reload or close this tab." : ""}
       </InfoText>

@@ -1,5 +1,6 @@
 """End-to-end diary checks. No provider, credentials for a watch or running worker."""
 
+import json
 import secrets
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -8,6 +9,7 @@ from uuid import UUID, uuid4
 
 import psycopg
 import pytest
+from app import questionnaires
 from app.db.session import _session_factory
 from app.main import app
 from app.repositories.diary_repository import DiaryRepository
@@ -52,11 +54,14 @@ def check_in(**changes):
     }
 
 
-def test_worker_stopped_and_late_completion(client, owner, migrated_diary_database):
+def test_worker_stopped_and_late_completion(client, owner, migrated_diary_database, monkeypatch):
+    monkeypatch.setenv("PGTZ", "America/New_York")
     body = check_in(energy=None)
     saved = client.post("/diary", json=body)
     assert saved.status_code == 201, saved.text
     first = saved.json()
+    assert first["observed_at"] == "2026-07-07T14:00:00Z"
+    assert first["time_zone"] == "America/New_York"
     assert first["energy"] is None and not first["complete"]
     assert first["eligibility"] == "incomplete" and first["clock_quality"] == "unknown"
     entry_id = UUID(first["id"])
@@ -79,6 +84,7 @@ def test_worker_stopped_and_late_completion(client, owner, migrated_diary_databa
     update = {"expected_revision": 1, "energy": 7, "emotions": [], "note": None}
     edited = client.patch(endpoint, json=update).json()
     assert edited["revision"] == 2 and edited["revised_at"]
+    assert client.get(endpoint).json() == edited
     assert edited["complete"] and edited["eligibility"] == "unevaluated"
     assert edited["note"] is None and edited["emotions"] == []
     for key in ("id", "observed_at", "answered_at", "received_at", "questionnaire_version"):
@@ -127,6 +133,24 @@ def test_concurrent_first_write_and_owner_isolation(client, owner, monkeypatch):
     assert client.post("/diary", json=body).json()["id"] != first["id"]
     monkeypatch.setenv("OWNER_USER_ID", str(owner))
     assert client.get("/diary").json() == [first]
+
+
+def test_owner_rotation_preserves_diary_and_rejects_previous_device(client, monkeypatch):
+    saved = client.post("/diary", json=check_in()).json()
+    path = "/diary/" + saved["id"]
+    replacement = secrets.token_urlsafe(32)
+    monkeypatch.setenv("OWNER_API_KEY", replacement)
+    # The original client still presents its saved key. None of its writes should take effect.
+    assert client.get(path).status_code == 401
+    assert client.post("/diary", json=check_in()).status_code == 401
+    assert client.patch(path, json={"expected_revision": 1, "stress": 1}).status_code == 401
+    assert client.delete(path).status_code == 401
+    client.headers["Authorization"] = f"Bearer {replacement}"
+    assert client.get("/owner/session").status_code == 204
+    assert client.get("/diary").json() == [saved]
+    assert client.patch(path, json={"expected_revision": 1, "stress": 1}).json()["revision"] == 2
+    assert client.delete(path).status_code == 204
+    assert client.get("/diary").json() == []
 
 
 def test_prompt_answers_skips_and_late_retries(client):
@@ -193,12 +217,7 @@ def test_worker_resumes_without_legacy_requests_and_handles_delete_during_extrac
     def run_job(extractor=None):
         return process_pending_once(
             session_factory=_session_factory(),
-            fitbit_client=None,
-            user_batch_size=1,
             request_batch_size=5,
-            lock_owner_id="fixture",
-            lock_ttl_seconds=10,
-            lock_prefix="fixture",
             diary_extractor=extractor,
         )
 
@@ -211,3 +230,171 @@ def test_worker_resumes_without_legacy_requests_and_handles_delete_during_extrac
         assert conn.execute(
             "select entry_id, data, fulfilled_at is not null from mood_snapshots"
         ).fetchall() == [(UUID(first["id"]), {"steps": 42}, True)]
+
+
+def activate_synthetic_release(monkeypatch, database):
+    """Change wording, choices and completion rules without shipping a second instrument."""
+    v1 = questionnaires.registry.resolve("v1")
+    v2 = v1.model_dump(mode="json")
+    v2.update(
+        version="v2",
+        effective_date="2026-12-15",
+        reason="Synthetic coexistence test",
+        personal_min_ratings=2,
+        note_max_length=12,
+    )
+    v2["questions"][0]["question"] = "Synthetic question?"
+    v2["questions"][0]["anchors"][0] = "Synthetic anchor"
+    v2["contexts"][0]["options"] = ["commute", "rest"]
+    v2["emotions"] = ["Excited", "Tired", "Synthetic"]
+    registry = questionnaires.Registry.model_validate(
+        {"current": "v2", "versions": [v1, v2], "pooling_rules": []}
+    )
+    with psycopg.connect(database) as conn:
+        conn.execute(
+            "INSERT INTO questionnaire_versions (version, definition_sha256) VALUES (%s, %s)",
+            ("v2", registry.resolve("v2").sha256),
+        )
+    monkeypatch.setattr(questionnaires, "registry", registry)
+    return registry
+
+
+def test_pending_draft_replay_and_corrections_use_original_release(
+    client, migrated_diary_database, monkeypatch
+):
+    early = check_in(activity="rest")
+    saved = client.post("/diary", json=early).json()
+    pending = json.dumps(check_in(pleasantness=None, activation=None, energy=None, stress=None))
+    activate_synthetic_release(monkeypatch, migrated_diary_database)
+    assert client.get("/diary").json() == [saved]
+    assert client.post("/diary", json=early).json() == saved
+    assert client.post("/diary", json=early | {"questionnaire_version": "v2"}).status_code == 409
+    assert client.post("/diary", json=check_in(questionnaire_version="v99")).status_code == 422
+
+    draft = json.loads(pending)
+    old = client.post("/diary", json=draft).json()
+    assert old["questionnaire_version"] == "v1" and not old["complete"]
+    assert old["client_event_id"] == draft["client_event_id"]
+    endpoint = "/diary/" + old["id"]
+    for change in (
+        {"activity": "commute"},
+        {"emotions": ["Synthetic"]},
+        {"questionnaire_version": "v2", "energy": 5},
+    ):
+        assert client.patch(endpoint, json={"expected_revision": 1, **change}).status_code == 422
+    edited = client.patch(
+        endpoint, json={"expected_revision": 1, "energy": 4, "activity": "study"}
+    ).json()
+    assert edited["revision"] == 2 and edited["questionnaire_version"] == "v1"
+    assert client.post("/diary", json=json.loads(pending)).json() == edited
+
+    new = check_in(questionnaire_version="v2", activity="commute", stress=None, energy=None)
+    for change in ({"activity": "work"}, {"activation": None}, {"note": "x" * 13}):
+        assert client.post("/diary", json=new | change).status_code == 422
+    current = client.post("/diary", json=new).json()
+    endpoint = "/diary/" + current["id"]
+    assert (
+        client.patch(endpoint, json={"expected_revision": 1, "activation": None}).status_code == 422
+    )
+    corrected = client.patch(
+        endpoint, json={"expected_revision": 1, "energy": 6, "stress": 5}
+    ).json()
+    assert corrected["complete"] and corrected["questionnaire_version"] == "v2"
+    assert client.post("/diary", json=new).json() == corrected
+    with psycopg.connect(migrated_diary_database) as conn:
+        assert conn.execute(
+            """SELECT e.questionnaire_version, r.data->>'activity'
+               FROM mood_revisions r JOIN mood_entries e ON e.id = r.entry_id
+               ORDER BY e.questionnaire_version"""
+        ).fetchall() == [("v1", "work"), ("v2", "commute")]
+
+
+def test_rating_export_preserves_labels_and_requires_exact_compatibility(
+    client, migrated_diary_database, monkeypatch
+):
+    monkeypatch.setenv("PGTZ", "America/New_York")
+    old = client.post("/diary", json=check_in(energy=None, note="excluded personal text")).json()
+    registry = activate_synthetic_release(monkeypatch, migrated_diary_database)
+    new = client.post(
+        "/diary",
+        json=check_in(
+            questionnaire_version="v2", activity="commute", observed_at="2026-07-07T14:00:05Z"
+        ),
+    ).json()
+    updated = client.patch("/diary/" + old["id"], json={"expected_revision": 1, "stress": 3})
+    assert updated.status_code == 200
+    route = "/diary/ratings/export"
+    single = client.post(route, json={"entry_ids": [old["id"]]})
+    assert single.status_code == 200
+    v1 = registry.resolve("v1")
+    assert single.json() == {
+        "questionnaires": [{"definition": v1.model_dump(mode="json"), "sha256": v1.sha256}],
+        "pooling_rule": None,
+        "rows": [
+            {
+                "entry_id": old["id"],
+                "revision": 2,
+                "questionnaire_version": "v1",
+                "observed_at": "2026-07-07T14:00:00Z",
+                "pleasantness": 5,
+                "activation": 4,
+                "energy": None,
+                "stress": 3,
+            }
+        ],
+    }
+    selection = {"entry_ids": [new["id"], old["id"]]}
+    assert client.post(route, json=selection).status_code == 409
+    rule = {"versions": ["v1", "v2"], "reason": "Synthetic approval for this test only."}
+    approved = questionnaires.Registry.model_validate(
+        registry.model_dump() | {"pooling_rules": [rule]}
+    )
+    monkeypatch.setattr(questionnaires, "registry", approved)
+    export = client.post(route, json=selection).json()
+    assert export["pooling_rule"] == rule
+    assert [row["questionnaire_version"] for row in export["rows"]] == ["v1", "v2"]
+    assert export["rows"][0] == single.json()["rows"][0]
+    assert export["questionnaires"][1]["definition"] == registry.resolve("v2").model_dump(
+        mode="json"
+    )
+
+
+def test_rating_export_is_private_and_rejects_legacy_or_missing_rows(client, owner, monkeypatch):
+    route = "/diary/ratings/export"
+    saved = client.post("/diary", json=check_in()).json()["id"]
+    selection = {"entry_ids": [saved]}
+    assert client.post(route, json=selection, headers={"Authorization": ""}).status_code == 401
+    assert client.post(route, json=selection | {"user_id": str(owner)}).status_code == 422
+    for ids in ([], [saved, saved], [str(uuid4()) for _ in range(101)]):
+        assert client.post(route, json={"entry_ids": ids}).status_code == 422
+    legacy = client.post(
+        "/moods",
+        json={
+            "entry_at": "2026-07-06T09:00:00Z",
+            "label_category_key": "calm",
+            "label_emotion": "Quiet",
+        },
+    ).json()
+    assert client.post(route, json={"entry_ids": [legacy["id"], saved]}).status_code == 409
+    monkeypatch.setenv("OWNER_USER_ID", str(uuid4()))
+    assert client.post(route, json=selection).status_code == 404
+    monkeypatch.setenv("OWNER_USER_ID", str(owner))
+    assert client.delete("/diary/" + saved).status_code == 204
+    assert client.post(route, json=selection).status_code == 404
+
+
+def test_mismatched_definition_cannot_reinterpret_saved_or_incoming_answers(client, monkeypatch):
+    saved = client.post("/diary", json=check_in()).json()
+    endpoint = "/diary/" + saved["id"]
+    config = questionnaires.registry.model_dump(mode="json")
+    config["versions"][0]["questions"][0]["anchors"][0] = "Unexpected edit"
+    with monkeypatch.context() as patch:
+        patch.setattr(questionnaires, "registry", questionnaires.Registry.model_validate(config))
+        assert client.get(endpoint).status_code == 503
+        assert client.post("/diary", json=check_in()).status_code == 503
+        assert client.patch(endpoint, json={"expected_revision": 1, "energy": 6}).status_code == 503
+        assert (
+            client.post("/diary/ratings/export", json={"entry_ids": [saved["id"]]}).status_code
+            == 503
+        )
+    assert client.get("/diary").json() == [saved]

@@ -31,8 +31,8 @@ export default function MoodSummaryCard({
       <AppCard style={styles.card}>
         <View style={styles.headerRow}>
           <View style={styles.titleBlock}>
-            <Text style={styles.title}>Today's Mood</Text>
-            <Text style={styles.subtitle}>Your daily snapshot will appear here once you log a mood.</Text>
+            <Text style={styles.title}>Snapshot history</Text>
+            <Text style={styles.subtitle}>Only labeled snapshots appear in this summary.</Text>
           </View>
           <View style={styles.countPill}>
             <Text style={styles.countText}>{entriesLabel}</Text>
@@ -43,7 +43,7 @@ export default function MoodSummaryCard({
             <Text style={styles.emptyGlyphText}>--</Text>
           </View>
           <View style={styles.emptyCopy}>
-            <Text style={styles.emptyTitle}>No mood logged yet</Text>
+            <Text style={styles.emptyTitle}>No snapshot labels</Text>
             <Text style={styles.emptySubtitle}>{message}</Text>
           </View>
         </View>
@@ -55,7 +55,7 @@ export default function MoodSummaryCard({
     <AppCard style={[styles.card, { borderColor: theme.border }]}>
       <View style={styles.headerRow}>
         <View style={styles.titleBlock}>
-          <Text style={styles.title}>Today's Mood</Text>
+          <Text style={styles.title}>Latest snapshot label</Text>
           <Text style={styles.subtitle}>{message}</Text>
         </View>
         <View style={[styles.countPill, { backgroundColor: theme.softSurface, borderColor: theme.border }]}>

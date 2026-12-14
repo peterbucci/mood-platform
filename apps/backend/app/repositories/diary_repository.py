@@ -7,7 +7,15 @@ import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from app.db.models import MoodDeletion, MoodEntry, MoodRevision, MoodSnapshot, PromptSkip, User
+from app.db.models import (
+    MoodDeletion,
+    MoodEntry,
+    MoodRevision,
+    MoodSnapshot,
+    PromptSkip,
+    QuestionnaireVersion,
+    User,
+)
 
 
 class DiaryRepository:
@@ -37,6 +45,35 @@ class DiaryRepository:
             .limit(limit)
             .offset(offset)
         ).all()
+
+    def questionnaire_hashes(self, versions: set[str]) -> dict[str, str]:
+        releases = self.session.execute(
+            sa.select(QuestionnaireVersion.version, QuestionnaireVersion.definition_sha256).where(
+                QuestionnaireVersion.version.in_(versions)
+            )
+        )
+        return dict(releases.all())
+
+    def rating_rows(self, ids: Sequence[UUID]) -> Sequence[sa.RowMapping]:
+        # One consistent read of current revisions. Avoid loading notes or optional context.
+        return (
+            self.session.execute(
+                sa.select(
+                    MoodEntry.id.label("entry_id"),
+                    MoodEntry.revision,
+                    MoodEntry.questionnaire_version,
+                    MoodEntry.entry_at.label("observed_at"),
+                    MoodEntry.pleasantness,
+                    MoodEntry.activation,
+                    MoodEntry.energy,
+                    MoodEntry.stress,
+                )
+                .where(MoodEntry.user_id == self.owner, MoodEntry.id.in_(ids))
+                .order_by(MoodEntry.entry_at, MoodEntry.id)
+            )
+            .mappings()
+            .all()
+        )
 
     def by_event(self, event_id: UUID) -> MoodEntry | None:
         return self.session.scalar(

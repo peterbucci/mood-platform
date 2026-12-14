@@ -9,7 +9,6 @@ from urllib.parse import parse_qs, urlparse
 
 import psycopg
 from app.db import session as db_session
-from app.main import app
 from app.services.encryption_service import build_encryption_service
 from app.services.fitbit_oauth_service import FitbitOAuthService
 from owner_client import owner_client
@@ -22,13 +21,13 @@ OWNER_USER_ID = "00000000-0000-0000-0000-00000000fa01"
 TEST_ENCRYPTION_KEY = "Qv2K-KSS7eDYAf9H2JWzImrxNr7AWyP3w7k3TKTKuig="
 
 
-def test_fitbit_oauth_start_redirects_to_fitbit(monkeypatch) -> None:
+def test_fitbit_oauth_start_redirects_to_fitbit(legacy_app, monkeypatch) -> None:
     with _temporary_database() as database_url:
         _run_alembic_upgrade(database_url=database_url)
         _seed_fitbit_integration_settings(database_url=database_url)
         _configure_runtime_env(monkeypatch=monkeypatch, database_url=database_url)
 
-        with owner_client(app) as client:
+        with owner_client(legacy_app) as client:
             response = client.get("/fitbit/oauth/start", follow_redirects=False)
 
         assert response.status_code == 307
@@ -64,12 +63,12 @@ def test_fitbit_oauth_start_redirects_to_fitbit(monkeypatch) -> None:
         db_session._session_factory.cache_clear()
 
 
-def test_fitbit_oauth_start_returns_500_when_not_configured(monkeypatch) -> None:
+def test_fitbit_oauth_start_returns_500_when_not_configured(legacy_app, monkeypatch) -> None:
     with _temporary_database() as database_url:
         _run_alembic_upgrade(database_url=database_url)
         _configure_runtime_env(monkeypatch=monkeypatch, database_url=database_url)
 
-        with owner_client(app) as client:
+        with owner_client(legacy_app) as client:
             response = client.get("/fitbit/oauth/start", follow_redirects=False)
 
         assert response.status_code == 500
@@ -77,7 +76,7 @@ def test_fitbit_oauth_start_returns_500_when_not_configured(monkeypatch) -> None
         db_session._session_factory.cache_clear()
 
 
-def test_fitbit_oauth_callback_exchanges_code_and_persists_tokens(monkeypatch) -> None:
+def test_fitbit_oauth_callback_exchanges_code_and_persists_tokens(legacy_app, monkeypatch) -> None:
     with _temporary_database() as database_url:
         _run_alembic_upgrade(database_url=database_url)
         _seed_fitbit_integration_settings(database_url=database_url)
@@ -95,7 +94,7 @@ def test_fitbit_oauth_callback_exchanges_code_and_persists_tokens(monkeypatch) -
 
         monkeypatch.setattr(FitbitOAuthService, "_request_tokens", _mock_request_tokens)
 
-        with owner_client(app) as client:
+        with owner_client(legacy_app) as client:
             start_response = client.post("/fitbit/oauth/start")
             assert start_response.status_code == 200
             url = start_response.json()["authorizationUrl"]
@@ -133,7 +132,7 @@ def test_fitbit_oauth_callback_exchanges_code_and_persists_tokens(monkeypatch) -
         db_session._session_factory.cache_clear()
 
 
-def test_fitbit_oauth_status_reports_connection_state(monkeypatch) -> None:
+def test_fitbit_oauth_status_reports_connection_state(legacy_app, monkeypatch) -> None:
     with _temporary_database() as database_url:
         _run_alembic_upgrade(database_url=database_url)
         _seed_fitbit_integration_settings(database_url=database_url)
@@ -151,7 +150,7 @@ def test_fitbit_oauth_status_reports_connection_state(monkeypatch) -> None:
 
         monkeypatch.setattr(FitbitOAuthService, "_request_tokens", _mock_request_tokens)
 
-        with owner_client(app) as client:
+        with owner_client(legacy_app) as client:
             initial_status = client.get("/fitbit/oauth/status")
             assert initial_status.status_code == 200
             assert initial_status.json() == {
@@ -184,7 +183,7 @@ def test_fitbit_oauth_status_reports_connection_state(monkeypatch) -> None:
         db_session._session_factory.cache_clear()
 
 
-def test_fitbit_oauth_unlink_clears_connection(monkeypatch) -> None:
+def test_fitbit_oauth_unlink_clears_connection(legacy_app, monkeypatch) -> None:
     with _temporary_database() as database_url:
         _run_alembic_upgrade(database_url=database_url)
         _seed_fitbit_integration_settings(database_url=database_url)
@@ -202,7 +201,7 @@ def test_fitbit_oauth_unlink_clears_connection(monkeypatch) -> None:
 
         monkeypatch.setattr(FitbitOAuthService, "_request_tokens", _mock_request_tokens)
 
-        with owner_client(app) as client:
+        with owner_client(legacy_app) as client:
             start_response = client.get("/fitbit/oauth/start", follow_redirects=False)
             state = parse_qs(urlparse(start_response.headers["location"]).query)["state"][0]
             callback_response = client.get(

@@ -6,7 +6,8 @@ This guide covers the shared local-development setup for the Mood Platform monor
 
 - Docker Desktop
 - Python
-- Node.js and npm
+- Node.js 22.13+ on the 22.x line or Node.js 24.3+ on the 24.x line, with npm
+- For Android phone testing, Android SDK Platform-Tools. The [USB launcher](frontend/README.md#android-phone-over-usb) installs Expo Go 58 if needed.
 
 ## First-Time Setup
 
@@ -32,7 +33,11 @@ with a tested backup and restore procedure.
 
 ## Local Development Stack
 
-Start the dependencies, migrate inside the API image and then launch the services from the root.
+For Android over USB, use the [phone launcher](frontend/README.md#android-phone-over-usb)
+after first-time setup. Run `python .\scripts\start_local.py --phone` from the repository root.
+It starts its own isolated stack and Expo. Continue with [a synthetic check-in](#try-a-synthetic-check-in).
+
+For manual startup, run the following commands from the root with the launcher stopped.
 
 ```sh
 docker compose up -d postgres redis
@@ -104,11 +109,19 @@ Required for normal local runtime:
 - `OWNER_API_KEY` for private API access
 - `APP_SECRET_ENCRYPTION_KEY` for encrypted integration-secret storage
 
-The current settings screen covers the legacy Fitbit integration. Keep development on synthetic data.
+## Try a synthetic check-in
 
-- Save OAuth credentials and webhook secrets from `Settings -> Fitbit Integration`
-- Old Fitbit credential env vars are no longer required for normal runtime operation
-- `FITBIT_WEBHOOK_COALESCE_SECONDS` remains environment-driven
+1. With the API ready, open **Settings → Owner access** and verify the private
+   `OWNER_API_KEY` from the server's root `.env` file. Use synthetic records only.
+2. Open **Check in**, select example ratings and save. Confirm the entry appears in **Diary**.
+   Dashboard, Requests and Features still show earlier records.
+3. Inspect **Settings → Wearable sync**. A fresh local install normally shows **Disconnected**.
+   A dedicated [demo database](backend/owner-access.md#isolate-demonstrations) shows **Demo**.
+   **Migration required** means the server detected old Fitbit settings or tokens.
+
+Fitbit sync has ended. Keep existing history and the original encryption key. Google Health
+will require fresh consent when it becomes available. No wearable credentials are needed for
+the [synthetic replay tests](backend/README.md#test-with-synthetic-data).
 
 ## More Documentation
 

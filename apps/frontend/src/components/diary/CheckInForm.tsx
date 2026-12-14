@@ -7,12 +7,13 @@ import { correctEntry, saveEntry, skipPrompt } from "../../api/diary";
 import { isApiError } from "../../api/errors";
 import { colors, spacing, typography } from "../../theme";
 import type { Answers, DiaryEntry, Submission } from "../../types/diary";
-import { initialAnswers, questions } from "../../utils/questionnaire";
+import { initialAnswers, type QuestionnaireDefinition } from "../../utils/questionnaire";
 import AppButton from "../ui/AppButton";
 import SectionHeader from "../ui/SectionHeader";
 import Questionnaire from "./Questionnaire";
 
 type Props = {
+  definition: QuestionnaireDefinition;
   entry?: DiaryEntry;
   promptId?: string;
   onSaved: (entry: DiaryEntry) => void;
@@ -24,6 +25,7 @@ type Props = {
 type Action = "save" | "skip";
 
 export default function CheckInForm({
+  definition,
   entry,
   promptId,
   onSaved,
@@ -36,11 +38,11 @@ export default function CheckInForm({
   const [retry, setRetry] = useState<Action | null>(null);
   const [error, setError] = useState("");
   const [needsAccess, setNeedsAccess] = useState(false);
-  const start = useRef<{ observed_at: string; time_zone: string }>();
-  const submission = useRef<Submission>();
-  const request = useRef<AbortController>();
+  const start = useRef<{ observed_at: string; time_zone: string } | undefined>(undefined);
+  const submission = useRef<Submission | undefined>(undefined);
+  const request = useRef<AbortController | undefined>(undefined);
   const research = !!promptId || entry?.source === "prompt";
-  const count = questions.filter(({ key }) => answers[key] !== null).length;
+  const count = definition.questions.filter(({ key }) => answers[key] !== null).length;
   const hasContent = !!(
     count ||
     answers.emotions.length ||
@@ -49,7 +51,10 @@ export default function CheckInForm({
     answers.location ||
     answers.note?.trim()
   );
-  const canSave = research ? count === 4 : hasContent;
+  const minimum = definition.personal_min_ratings;
+  const canSave = research
+    ? definition.required_ratings.every((key) => answers[key] !== null)
+    : hasContent && count >= minimum;
 
   useFocusEffect(
     useCallback(() => {
@@ -105,7 +110,7 @@ export default function CheckInForm({
           ...start.current,
           answered_at: new Date().toISOString(),
           client_event_id: randomUUID(),
-          questionnaire_version: "v1",
+          questionnaire_version: definition.version,
           ...(promptId
             ? { source: "prompt" as const, prompt_id: promptId }
             : { source: "personal" as const, prompt_id: null })
@@ -146,12 +151,19 @@ export default function CheckInForm({
             ? "Correct how you felt at the original check-in."
             : research
               ? "Answer all four questions or skip this prompt."
-              : "Choose any ratings. Tap a selected number again to clear it."
+              : minimum > 0
+                ? `Choose at least ${minimum} ${minimum === 1 ? "rating" : "ratings"}.`
+                : "Choose any ratings. Tap a selected number again to clear it."
         }
       />
-      <Questionnaire answers={answers} disabled={!!busy || !!retry} onChange={update} />
+      <Questionnaire
+        definition={definition}
+        answers={answers}
+        disabled={!!busy || !!retry}
+        onChange={update}
+      />
       <Text accessibilityLiveRegion="polite" style={styles.count}>
-        {count} of 4 answered
+        {count} of {definition.questions.length} answered
       </Text>
       {error ? (
         <Text accessibilityRole="alert" style={styles.error}>

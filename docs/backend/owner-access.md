@@ -35,30 +35,38 @@ malformed, duplicate, invalid or retired credentials receive 401 with a Bearer c
 A missing or invalid server key returns 503. The middleware runs before body parsing and
 database access. A healthy probe alone does not establish that owner credentials work.
 
-| Private operations | Scope |
-| --- | --- |
-| GET `/owner/session` | Check access without reading a diary |
-| GET and POST `/diary`, GET, PATCH and DELETE `/diary/{id}`, POST `/diary/prompts/{prompt_id}/skip` | Check-ins, history, corrections, deletion and skips |
-| POST `/moods` and `/labels` | Legacy writes |
-| POST `/features/request`, GET `/features` and `/features/latest`, GET and DELETE `/features/{id}` | Sensor requests and snapshots |
-| GET `/requests` and `/requests/pending/count`, GET and DELETE `/requests/{id}` | Owner request history. A caller-supplied `userId` cannot select another owner. |
-| GET and PUT `/settings/fitbit` | Integration settings |
-| GET and POST `/fitbit/oauth/start`, GET `/fitbit/oauth/status`, POST `/fitbit/oauth/unlink`, GET `/fitbit/proxy` | Connection, status and provider operations |
+Only the exact `GET /health/live` and `GET /health/ready` probes are public on the API.
+They return process status or coarse dependency health without driver errors. Keep the
+[worker listener](README.md#diary-worker) internal.
 
-All other HTTP routes, including API docs and the OpenAPI schema, also require owner access
-by default. This applies to future summary, debug and export routes. The worker's internal
-health listener is separate. The mobile client uses POST to start OAuth, receives
-`{"authorizationUrl": "..."}` and opens only the provider URL in a browser. The legacy GET
-returns a redirect. Never forward an owner credential to a provider.
+| Private operations                                                                                 | Scope                                                                          |
+| -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| GET `/owner/session`                                                                               | Check access without reading a diary                                           |
+| GET and POST `/diary`, GET, PATCH and DELETE `/diary/{id}`, POST `/diary/prompts/{prompt_id}/skip` | Check-ins, history, corrections, deletion and skips                            |
+| POST `/diary/ratings/export`                                                                       | Selected owner ratings and questionnaire definitions                           |
+| GET `/wearables/status`                                                                            | [Local connection status](README.md#wearable-status)                           |
+| POST `/moods` and `/labels`                                                                        | Legacy writes                                                                  |
+| GET `/features` and `/features/latest`, GET and DELETE `/features/{id}`                            | Historical snapshots                                                           |
+| GET `/requests` and `/requests/pending/count`, GET and DELETE `/requests/{id}`                     | Owner request history. A caller-supplied `userId` cannot select another owner. |
 
-Only these exact method and path combinations bypass the owner check.
+All other HTTP routes, including API docs and the OpenAPI schema, require owner access by
+default. The same rule applies to future summary, debug, export and sync routes. Never forward
+an owner credential to a provider.
 
-| Public call | Validation and response |
-| --- | --- |
-| GET `/health/live`, GET `/health/ready` | Process status or coarse service availability. No raw driver errors. |
-| GET `/fitbit/oauth/callback` | Consume a one-use, owner-bound state within ten minutes before exchanging the provider code. |
-| GET `/fitbit/webhook` | Echo a nonempty challenge as plain text. No data access or writes. |
-| POST `/fitbit/webhook` | Verify the signature over the raw body with the configured webhook secret before queuing events. |
+### Retired routes
+
+The following operations return **410 Gone** after owner authentication. They never redirect,
+exchange tokens, write settings, accept subscriptions or enqueue work. Stop retrying these calls.
+The former callback and webhook have no public exception.
+
+- GET and POST `/fitbit/oauth/start`, GET `/fitbit/oauth/callback` and `/fitbit/oauth/status`,
+  POST `/fitbit/oauth/unlink`
+- GET and POST `/fitbit/webhook`, GET `/fitbit/proxy`
+- GET and PUT `/settings/fitbit`
+- POST `/features/request`
+
+Existing credentials cannot authorize Google Health. A future connection will require fresh
+consent. Use [the diary API](../../apps/backend/diary.md) for new check-ins.
 
 ## Isolate demonstrations
 

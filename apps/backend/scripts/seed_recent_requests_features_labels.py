@@ -5,7 +5,6 @@ import argparse
 import json
 import os
 import random
-import re
 import sys
 import uuid
 from dataclasses import dataclass
@@ -20,6 +19,7 @@ BACKEND_ROOT = Path(__file__).resolve().parents[1]
 if str(BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(BACKEND_ROOT))
 
+from app.db.demo import is_demo_database
 from app.db.models import Feature, FeatureRequest, Label, User
 from app.services.mood_entry_service import get_owner_user_id
 
@@ -100,7 +100,7 @@ def _demo_database_url() -> sa.engine.URL:
     target = sa.engine.make_url(raw)
     if (
         target.drivername not in {"postgresql", "postgresql+psycopg"}
-        or not re.fullmatch(r"mood_demo(?:_[a-z0-9]+)*", target.database or "")
+        or not is_demo_database(target.database)
         or set(target.query) - {"sslmode", "sslrootcert"}
     ):
         raise ValueError("Use a dedicated PostgreSQL database named mood_demo or mood_demo_*.")

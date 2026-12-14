@@ -8,6 +8,7 @@ import AppButton from "../components/ui/AppButton";
 import AppCard from "../components/ui/AppCard";
 import type { RootStackParamList } from "../router/AppRouter";
 import { colors, spacing, typography } from "../theme";
+import { currentQuestionnaire } from "../utils/questionnaire";
 
 type Props = NativeStackScreenProps<RootStackParamList, "QuickCapture">;
 
@@ -16,6 +17,8 @@ export default function QuickCapturePage(props: Props) {
 }
 
 function Capture({ navigation, route }: Props) {
+  // One release per draft, including retries and returns from owner enrollment.
+  const [definition] = useState(currentQuestionnaire);
   const [result, setResult] = useState<{ id?: string }>();
   const promptId = route.params?.promptId;
   const close = () => (navigation.canGoBack() ? navigation.goBack() : navigation.replace("Diary"));
@@ -43,6 +46,7 @@ function Capture({ navigation, route }: Props) {
             </AppCard>
           ) : (
             <CheckInForm
+              definition={definition}
               promptId={promptId}
               onSaved={({ id }) => setResult({ id })}
               onSkipped={() => setResult({})}

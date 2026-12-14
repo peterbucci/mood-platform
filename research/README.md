@@ -19,7 +19,8 @@ answers. Each outcome has its own model and error in 1–7 rating points.
 ## Study sequence
 
 1. Test the [four questions](questionnaires/v1.md) in a separate
-   [two-week feasibility pilot](protocols/measurement-pilot.md). Set its criteria before launch.
+   [two-week feasibility pilot](protocols/measurement-pilot.md). Record the
+   [questionnaire release](questionnaires/README.md) and set the pilot criteria before launch.
 2. Review burden and interpretation. Rehearse collection and export with synthetic fixtures.
    Record a launch decision and freeze the [prospective protocol](protocols/prospective.md),
    [data dictionary](data-dictionary.md) and [evaluation rules](evaluation.md) before enrollment.

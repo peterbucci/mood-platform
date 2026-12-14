@@ -12,7 +12,7 @@ function getLabel(status: RequestStatus): string {
   if (status === "canceled") {
     return "Canceled";
   }
-  return "In progress";
+  return "Unfinished";
 }
 
 export default function StatusBadge({ status }: StatusBadgeProps) {

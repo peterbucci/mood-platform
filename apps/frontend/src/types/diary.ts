@@ -9,7 +9,7 @@ export type Answers = Record<Dimension, Rating | null> &
   };
 
 export type Submission = Answers & {
-  questionnaire_version: "v1";
+  readonly questionnaire_version: string;
   client_event_id: string;
   observed_at: string;
   answered_at: string;

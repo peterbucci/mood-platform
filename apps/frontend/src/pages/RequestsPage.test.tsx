@@ -2,26 +2,18 @@ import { act, fireEvent, render, waitFor, within } from "@testing-library/react-
 import { useIsFocused, useNavigation } from "@react-navigation/native";
 
 import { getFeatures } from "../api/features";
-import {
-  createFeatureRequest,
-  deleteRequest,
-  getPendingRequestCount,
-  getRequests
-} from "../api/requests";
-import { DEFAULT_REQUEST_POLL_INTERVAL_MS } from "../hooks/useRequestPolling";
+import { deleteRequest, getPendingRequestCount, getRequests } from "../api/requests";
 import type { FeatureRequestRecord } from "../types/requests";
 import RequestsPage from "./RequestsPage";
 
 jest.mock("../api/requests");
 jest.mock("../api/features");
 jest.mock("@react-navigation/native", () => ({
-  ...jest.requireActual("@react-navigation/native"),
   useIsFocused: jest.fn(),
   useNavigation: jest.fn()
 }));
 
 const mockedGetFeatures = jest.mocked(getFeatures);
-const mockedCreateFeatureRequest = jest.mocked(createFeatureRequest);
 const mockedDeleteRequest = jest.mocked(deleteRequest);
 const mockedGetPendingRequestCount = jest.mocked(getPendingRequestCount);
 const mockedGetRequests = jest.mocked(getRequests);
@@ -76,10 +68,6 @@ describe("RequestsPage", () => {
     mockedUseNavigation.mockReturnValue({
       navigate: jest.fn()
     } as never);
-    mockedCreateFeatureRequest.mockResolvedValue({
-      requestId: "request-created-1",
-      status: "pending"
-    });
     mockedDeleteRequest.mockResolvedValue({ id: PENDING_REQUEST.id });
     mockedGetRequests.mockResolvedValue([PENDING_REQUEST]);
     mockedGetPendingRequestCount.mockResolvedValue(1);
@@ -90,101 +78,54 @@ describe("RequestsPage", () => {
     jest.useRealTimers();
   });
 
-  it("renders a cleaner summary and recent request activity", async () => {
+  it("keeps historical snapshots and their labels available without offering a new capture", async () => {
     mockedGetRequests.mockResolvedValue([PENDING_REQUEST, FULFILLED_REQUEST, CANCELED_REQUEST]);
     mockedGetPendingRequestCount.mockResolvedValue(1);
     mockedGetFeatures.mockResolvedValue([FEATURE_FOR_FULFILLED]);
 
-    const { getAllByText, getByText, getByTestId } = render(<RequestsPage />);
+    const { getAllByText, getByText, getByTestId, queryByText, queryByTestId } = await render(
+      <RequestsPage />
+    );
 
     await waitFor(() => {
       expect(getByText("Requests")).toBeTruthy();
-      expect(getByText("Capture a New Snapshot")).toBeTruthy();
-      expect(getByText("Recent captures")).toBeTruthy();
-      expect(getByText("Pending")).toBeTruthy();
+      expect(queryByText("Capture a New Snapshot")).toBeNull();
+      expect(queryByTestId("log-emotion-button")).toBeNull();
+      expect(getByText("Request history")).toBeTruthy();
+      expect(getByText("Incomplete")).toBeTruthy();
       expect(getByText("Completed today")).toBeTruthy();
       expect(getByText("Last capture")).toBeTruthy();
-      expect(getByText("In progress")).toBeTruthy();
+      expect(getByText("Unfinished")).toBeTruthy();
       expect(getByText("Ready")).toBeTruthy();
       expect(getByText("Canceled")).toBeTruthy();
-      expect(getByText("1 capture is processing. Updates appear automatically.")).toBeTruthy();
+      expect(getByText("Archived without a snapshot")).toBeTruthy();
       expect(getByText("View feature details")).toBeTruthy();
       expect(getAllByText("Delete").length).toBeGreaterThan(0);
     });
 
-    expect(within(getByTestId(`request-item-${FULFILLED_REQUEST.id}`)).getByText("Relaxed")).toBeTruthy();
+    expect(
+      within(getByTestId(`request-item-${FULFILLED_REQUEST.id}`)).getByText("Relaxed")
+    ).toBeTruthy();
     expect(getAllByText("Mood not labeled").length).toBeGreaterThan(0);
-  });
-
-  it("shows the selected mood label on newly created pending requests", async () => {
-    const createdRequestId = "request-created-1";
-    mockedCreateFeatureRequest.mockResolvedValueOnce({
-      requestId: createdRequestId,
-      status: "pending"
-    });
-    mockedGetRequests
-      .mockResolvedValueOnce([PENDING_REQUEST])
-      .mockResolvedValueOnce([
-        {
-          ...PENDING_REQUEST,
-          id: createdRequestId
-        }
-      ]);
-    mockedGetPendingRequestCount.mockResolvedValue(1);
-
-    const { getAllByText, getByTestId, getByText } = render(<RequestsPage />);
-
-    await waitFor(() => {
-      expect(getByTestId("mood-category-option-calm")).toBeTruthy();
-    });
-
-    fireEvent.press(getByTestId("mood-category-option-calm"));
-    fireEvent.press(getByTestId("mood-emotion-option-relaxed"));
-    fireEvent.press(getByTestId("log-emotion-button"));
-
-    await waitFor(() => {
-      expect(getByText(`ID ${createdRequestId}`)).toBeTruthy();
-      expect(getAllByText("Relaxed").length).toBeGreaterThan(0);
-    });
-  });
-
-  it("logs selected category and emotion when creating a request", async () => {
-    const { getByTestId } = render(<RequestsPage />);
-
-    await waitFor(() => {
-      expect(getByTestId("mood-category-option-calm")).toBeTruthy();
-    });
-
-    fireEvent.press(getByTestId("mood-category-option-calm"));
-    fireEvent.press(getByTestId("mood-emotion-option-relaxed"));
-    fireEvent.press(getByTestId("log-emotion-button"));
-
-    await waitFor(() => {
-      expect(mockedCreateFeatureRequest).toHaveBeenCalledWith({
-        clientFeatures: {
-          moodCategory: "calm",
-          moodEmotion: "Relaxed"
-        }
-      });
-    });
   });
 
   it("shows empty state when there are no requests", async () => {
     mockedGetRequests.mockResolvedValue([]);
     mockedGetPendingRequestCount.mockResolvedValue(0);
 
-    const { getByText } = render(<RequestsPage />);
+    const { getByText } = await render(<RequestsPage />);
 
     await waitFor(() => {
-      expect(getByText("No recent captures yet")).toBeTruthy();
-      expect(getByText("Queue is up to date.")).toBeTruthy();
+      expect(getByText("No previous requests")).toBeTruthy();
+      expect(getByText(/Your entries appear in Diary/)).toBeTruthy();
+      expect(mockedGetFeatures).not.toHaveBeenCalled();
     });
   });
 
   it("shows an error state when requests fail to load", async () => {
     mockedGetRequests.mockRejectedValue(new Error("Unable to load request list."));
 
-    const { getByText } = render(<RequestsPage />);
+    const { getByText } = await render(<RequestsPage />);
 
     await waitFor(() => {
       expect(getByText("Unable to load recent captures")).toBeTruthy();
@@ -195,13 +136,13 @@ describe("RequestsPage", () => {
 
   it("loads requests when the screen becomes focused", async () => {
     mockedUseIsFocused.mockReturnValue(false);
-    const { rerender } = render(<RequestsPage />);
+    const { rerender } = await render(<RequestsPage />);
 
     expect(mockedGetRequests).not.toHaveBeenCalled();
     expect(mockedGetPendingRequestCount).not.toHaveBeenCalled();
 
     mockedUseIsFocused.mockReturnValue(true);
-    rerender(<RequestsPage />);
+    await rerender(<RequestsPage />);
 
     await waitFor(() => {
       expect(mockedGetRequests).toHaveBeenCalledTimes(1);
@@ -209,67 +150,65 @@ describe("RequestsPage", () => {
     });
   });
 
-  it("polls while pending and updates request to fulfilled", async () => {
-    const navigate = jest.fn();
-    mockedUseNavigation.mockReturnValue({ navigate } as never);
+  it("does not poll unfinished legacy requests", async () => {
+    const { findByText, queryByText } = await render(<RequestsPage />);
+    expect(await findByText("Unfinished")).toBeTruthy();
+    expect(queryByText(/processing|in progress|automatically/i)).toBeNull();
 
-    mockedGetRequests.mockResolvedValueOnce([PENDING_REQUEST]).mockResolvedValueOnce([FULFILLED_REQUEST]);
-    mockedGetPendingRequestCount.mockResolvedValueOnce(1).mockResolvedValueOnce(0);
-
-    const { getByText } = render(<RequestsPage />);
-
-    await waitFor(() => {
-      expect(getByText("In progress")).toBeTruthy();
-      expect(getByText("1 capture is processing. Updates appear automatically.")).toBeTruthy();
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(60_000);
     });
-
-    act(() => {
-      jest.advanceTimersByTime(DEFAULT_REQUEST_POLL_INTERVAL_MS);
-    });
-
-    await waitFor(() => {
-      expect(mockedGetRequests).toHaveBeenCalledTimes(2);
-      expect(getByText("Ready")).toBeTruthy();
-      expect(getByText("View feature details")).toBeTruthy();
-    });
-
-    fireEvent.press(getByText("View feature details"));
-    expect(navigate).toHaveBeenCalledWith("FeatureDetail", { id: "feature-fulfilled-1" });
+    expect(mockedGetRequests).toHaveBeenCalledTimes(1);
+    expect(mockedGetPendingRequestCount).toHaveBeenCalledTimes(1);
+    expect(mockedGetFeatures).not.toHaveBeenCalled();
   });
 
-  it("stops polling once all requests are terminal", async () => {
-    mockedGetRequests.mockResolvedValueOnce([PENDING_REQUEST]).mockResolvedValueOnce([FULFILLED_REQUEST]);
-    mockedGetPendingRequestCount.mockResolvedValueOnce(1).mockResolvedValueOnce(0);
+  it("opens a saved snapshot after manual refresh", async () => {
+    const navigate = jest.fn();
+    mockedUseNavigation.mockReturnValue({ navigate } as never);
+    mockedGetRequests
+      .mockResolvedValueOnce([PENDING_REQUEST])
+      .mockResolvedValueOnce([PENDING_REQUEST, FULFILLED_REQUEST]);
 
-    const { getByText, queryByText } = render(<RequestsPage />);
-
-    await waitFor(() => {
-      expect(getByText("In progress")).toBeTruthy();
-    });
-
-    act(() => {
-      jest.advanceTimersByTime(DEFAULT_REQUEST_POLL_INTERVAL_MS);
-    });
-
-    await waitFor(() => {
-      expect(getByText("Ready")).toBeTruthy();
-      expect(getByText("Queue is up to date.")).toBeTruthy();
-      expect(queryByText("1 capture is processing. Updates appear automatically.")).toBeNull();
-    });
-
-    act(() => {
-      jest.advanceTimersByTime(DEFAULT_REQUEST_POLL_INTERVAL_MS * 3);
-    });
-
+    const { findByText, getByText } = await render(<RequestsPage />);
+    expect(await findByText("Unfinished")).toBeTruthy();
+    await fireEvent.press(getByText("Refresh"));
+    await fireEvent.press(await findByText("View feature details"));
+    expect(navigate).toHaveBeenCalledWith("FeatureDetail", { id: "feature-fulfilled-1" });
     expect(mockedGetRequests).toHaveBeenCalledTimes(2);
-    expect(mockedGetPendingRequestCount).toHaveBeenCalledTimes(2);
+  });
+
+  it("aborts an unfinished history load when the page loses focus", async () => {
+    let finish!: (rows: FeatureRequestRecord[]) => void;
+    mockedGetRequests.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        })
+    );
+    const { rerender, findByText, queryByText } = await render(<RequestsPage />);
+    expect(await findByText("Loading recent captures...")).toBeTruthy();
+    const signal = mockedGetRequests.mock.calls[0][2];
+    expect(signal?.aborted).toBe(false);
+    mockedUseIsFocused.mockReturnValue(false);
+    await rerender(<RequestsPage />);
+    expect(signal?.aborted).toBe(true);
+    mockedUseIsFocused.mockReturnValue(true);
+    await rerender(<RequestsPage />);
+    expect(await findByText("Unfinished")).toBeTruthy();
+    await act(async () => finish([FULFILLED_REQUEST]));
+    expect(queryByText("Ready")).toBeNull();
+    expect(mockedGetFeatures).not.toHaveBeenCalled();
   });
 
   it("reconciles duplicate request ids without duplicate UI rows", async () => {
-    mockedGetRequests.mockResolvedValue([PENDING_REQUEST, { ...PENDING_REQUEST, status: "fulfilled" }]);
+    mockedGetRequests.mockResolvedValue([
+      PENDING_REQUEST,
+      { ...PENDING_REQUEST, status: "fulfilled" }
+    ]);
     mockedGetPendingRequestCount.mockResolvedValue(0);
 
-    const { getAllByText, getByText } = render(<RequestsPage />);
+    const { getAllByText, getByText } = await render(<RequestsPage />);
 
     await waitFor(() => {
       expect(getByText("Ready")).toBeTruthy();
@@ -278,36 +217,44 @@ describe("RequestsPage", () => {
   });
 
   it("opens a delete confirmation modal with cascading cleanup copy", async () => {
-    const { getByTestId, getByText } = render(<RequestsPage />);
+    const { getByTestId, getByText } = await render(<RequestsPage />);
 
     await waitFor(() => {
-      expect(getByText("In progress")).toBeTruthy();
+      expect(getByText("Unfinished")).toBeTruthy();
       expect(getByTestId(`request-item-${PENDING_REQUEST.id}`)).toBeTruthy();
     });
 
-    fireEvent.press(within(getByTestId(`request-item-${PENDING_REQUEST.id}`)).getByText("Delete"));
+    await fireEvent.press(
+      within(getByTestId(`request-item-${PENDING_REQUEST.id}`)).getByText("Delete")
+    );
 
     expect(getByText("Delete Request?")).toBeTruthy();
     expect(getByText("This will permanently delete the request.")).toBeTruthy();
     expect(
       getByText("If this request has a linked feature snapshot, it will also be deleted.")
     ).toBeTruthy();
-    expect(getByText("Any linked mood labels or related records will also be removed.")).toBeTruthy();
+    expect(
+      getByText("Any linked mood labels or related records will also be removed.")
+    ).toBeTruthy();
     expect(getByText("This action cannot be undone.")).toBeTruthy();
   });
 
   it("deletes a request after confirmation and refreshes the list", async () => {
-    mockedGetRequests.mockResolvedValueOnce([PENDING_REQUEST, FULFILLED_REQUEST]).mockResolvedValueOnce([FULFILLED_REQUEST]);
+    mockedGetRequests
+      .mockResolvedValueOnce([PENDING_REQUEST, FULFILLED_REQUEST])
+      .mockResolvedValueOnce([FULFILLED_REQUEST]);
     mockedGetPendingRequestCount.mockResolvedValueOnce(1).mockResolvedValueOnce(0);
 
-    const { getByTestId, getByText, queryByTestId } = render(<RequestsPage />);
+    const { getByTestId, getByText, queryByTestId } = await render(<RequestsPage />);
 
     await waitFor(() => {
       expect(getByTestId(`request-item-${PENDING_REQUEST.id}`)).toBeTruthy();
     });
 
-    fireEvent.press(within(getByTestId(`request-item-${PENDING_REQUEST.id}`)).getByText("Delete"));
-    fireEvent.press(getByTestId("confirm-delete-request-button"));
+    await fireEvent.press(
+      within(getByTestId(`request-item-${PENDING_REQUEST.id}`)).getByText("Delete")
+    );
+    await fireEvent.press(getByTestId("confirm-delete-request-button"));
 
     await waitFor(() => {
       expect(mockedDeleteRequest).toHaveBeenCalledWith(PENDING_REQUEST.id);
@@ -319,20 +266,20 @@ describe("RequestsPage", () => {
   it("shows delete error when backend rejects deletion", async () => {
     mockedDeleteRequest.mockRejectedValueOnce(new Error("Request cannot be deleted."));
 
-    const { getAllByText, getByTestId, getByText } = render(<RequestsPage />);
+    const { getAllByText, getByTestId, getByText } = await render(<RequestsPage />);
 
     await waitFor(() => {
       expect(getByTestId(`request-item-${PENDING_REQUEST.id}`)).toBeTruthy();
     });
 
-    fireEvent.press(within(getByTestId(`request-item-${PENDING_REQUEST.id}`)).getByText("Delete"));
-    fireEvent.press(getByTestId("confirm-delete-request-button"));
+    await fireEvent.press(
+      within(getByTestId(`request-item-${PENDING_REQUEST.id}`)).getByText("Delete")
+    );
+    await fireEvent.press(getByTestId("confirm-delete-request-button"));
 
     await waitFor(() => {
       expect(getByText("Unable to delete request")).toBeTruthy();
-      expect(getAllByText("Unable to delete request. Please try again.").length).toBeGreaterThan(
-        0
-      );
+      expect(getAllByText("Unable to delete request. Please try again.").length).toBeGreaterThan(0);
       expect(getByTestId(`request-item-${PENDING_REQUEST.id}`)).toBeTruthy();
     });
   });
@@ -341,9 +288,7 @@ describe("RequestsPage", () => {
     mockedGetRequests.mockResolvedValueOnce([PENDING_REQUEST]).mockResolvedValueOnce([]);
     mockedGetPendingRequestCount.mockResolvedValueOnce(1).mockResolvedValueOnce(0);
 
-    let resolveDelete:
-      | ((value: { id: string } | PromiseLike<{ id: string }>) => void)
-      | undefined;
+    let resolveDelete: ((value: { id: string } | PromiseLike<{ id: string }>) => void) | undefined;
     mockedDeleteRequest.mockImplementationOnce(
       () =>
         new Promise<{ id: string }>((resolve) => {
@@ -351,22 +296,26 @@ describe("RequestsPage", () => {
         })
     );
 
-    const { getByTestId, queryByTestId } = render(<RequestsPage />);
+    const { getByTestId, queryByTestId } = await render(<RequestsPage />);
 
     await waitFor(() => {
       expect(getByTestId(`request-item-${PENDING_REQUEST.id}`)).toBeTruthy();
     });
 
-    fireEvent.press(within(getByTestId(`request-item-${PENDING_REQUEST.id}`)).getByText("Delete"));
+    await fireEvent.press(
+      within(getByTestId(`request-item-${PENDING_REQUEST.id}`)).getByText("Delete")
+    );
 
     const confirmDeleteButton = getByTestId("confirm-delete-request-button");
-    fireEvent.press(confirmDeleteButton);
-    fireEvent.press(confirmDeleteButton);
+    await fireEvent.press(confirmDeleteButton);
+    await fireEvent.press(confirmDeleteButton);
 
     expect(mockedDeleteRequest).toHaveBeenCalledTimes(1);
 
     expect(resolveDelete).toBeDefined();
-    resolveDelete?.({ id: PENDING_REQUEST.id });
+    await act(async () => {
+      resolveDelete?.({ id: PENDING_REQUEST.id });
+    });
 
     await waitFor(() => {
       expect(queryByTestId(`request-item-${PENDING_REQUEST.id}`)).toBeNull();

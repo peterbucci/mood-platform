@@ -3,11 +3,12 @@ import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { colors, radius, spacing, typography } from "../../theme";
 import type { Answers, Rating } from "../../types/diary";
-import { contexts, emotions, questions } from "../../utils/questionnaire";
+import type { QuestionnaireDefinition } from "../../utils/questionnaire";
 import AppCard from "../ui/AppCard";
 import InfoText from "../ui/InfoText";
 
 type Props = {
+  definition: QuestionnaireDefinition;
   answers: Answers;
   disabled: boolean;
   onChange: (patch: Partial<Answers>) => void;
@@ -57,7 +58,8 @@ function Choices({
   );
 }
 
-export default function Questionnaire({ answers, disabled, onChange }: Props) {
+export default function Questionnaire({ definition, answers, disabled, onChange }: Props) {
+  const { contexts, emotions, questions } = definition;
   const [expanded, setExpanded] = useState(false);
 
   return (
@@ -138,7 +140,7 @@ export default function Questionnaire({ answers, disabled, onChange }: Props) {
             <TextInput
               accessibilityLabel="Notes"
               editable={!disabled}
-              maxLength={2000}
+              maxLength={definition.note_max_length}
               multiline
               onChangeText={(note) => onChange({ note: note || null })}
               placeholder="Anything you want to remember?"

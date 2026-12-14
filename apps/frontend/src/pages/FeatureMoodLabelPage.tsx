@@ -60,7 +60,7 @@ export default function FeatureMoodLabelPage({ navigation, route }: FeatureMoodL
   const handleSaveLabel = useCallback(
     async (category: MoodCategory, emotion: string) => {
       await setFeatureLabel(id, category, emotion);
-      navigation.navigate("FeatureDetail", { id, refreshAt: Date.now() });
+      navigation.popTo("FeatureDetail", { id, refreshAt: Date.now() });
     },
     [id, navigation]
   );

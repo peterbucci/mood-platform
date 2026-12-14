@@ -38,13 +38,13 @@ it("guides a new device to enrollment without reporting an empty diary", async (
   jest
     .mocked(apiGet)
     .mockRejectedValueOnce(createApiError({ message: "Key required", status: 401 }));
-  const screen = render(
+  const screen = await render(
     <DiaryPage
       route={{ key: "list", name: "Diary", params: undefined }}
       navigation={navigation as never}
     />
   );
-  fireEvent.press(await screen.findByText("Open Settings"));
+  await fireEvent.press(await screen.findByText("Open Settings"));
   expect(navigation.navigate).toHaveBeenCalledWith("Settings");
   expect(screen.queryByText("Use Check in to start your diary.")).toBeNull();
 });
@@ -62,7 +62,7 @@ it("preserves legacy labels separately from ratings and opens an individual entr
       label_emotion: "Peaceful"
     }
   ]);
-  const screen = render(
+  const screen = await render(
     <DiaryPage
       route={{ key: "list", name: "Diary", params: undefined }}
       navigation={navigation as never}
@@ -70,17 +70,17 @@ it("preserves legacy labels separately from ratings and opens an individual entr
   );
   expect(await screen.findByText("Legacy entry")).toBeTruthy();
   expect(screen.getByText("calm · Peaceful")).toBeTruthy();
-  fireEvent.press(screen.getByText("Pleasantness 6"));
+  await fireEvent.press(screen.getByText("Pleasantness 6"));
   expect(navigation.navigate).toHaveBeenCalledWith("DiaryEntry", { id: entry.id });
 });
 
 it("sends only mutable fields and the revision when correcting an entry", async () => {
   jest.mocked(apiGet).mockResolvedValueOnce(entry);
   jest.mocked(apiPatch).mockResolvedValueOnce({ ...entry, stress: 7, revision: 2 });
-  const screen = render(<DiaryEntryPage route={route} navigation={{} as never} />);
-  fireEvent.press(await screen.findByText("Correct entry"));
-  fireEvent.press(screen.getByLabelText("Stress, 7 of 7, Extremely stressed"));
-  fireEvent.press(screen.getByText("Save correction"));
+  const screen = await render(<DiaryEntryPage route={route} navigation={{} as never} />);
+  await fireEvent.press(await screen.findByText("Correct entry"));
+  await fireEvent.press(screen.getByLabelText("Stress, 7 of 7, Extremely stressed"));
+  await fireEvent.press(screen.getByText("Save correction"));
   expect(apiPatch).toHaveBeenCalledWith(
     `/diary/${entry.id}`,
     {
@@ -93,14 +93,23 @@ it("sends only mutable fields and the revision when correcting an entry", async 
   expect(await screen.findByText(/Revision 2/)).toBeTruthy();
 });
 
+it("returns to diary history from the entry without deleting it", async () => {
+  const navigation = { popTo: jest.fn() };
+  jest.mocked(apiGet).mockResolvedValueOnce(entry);
+  const screen = await render(<DiaryEntryPage route={route} navigation={navigation as never} />);
+  await fireEvent.press(await screen.findByText("View diary"));
+  expect(navigation.popTo).toHaveBeenCalledWith("Diary");
+  expect(apiDelete).not.toHaveBeenCalled();
+});
+
 it("requires confirmation before deleting and returns to history", async () => {
-  const navigation = { navigate: jest.fn() };
+  const navigation = { popTo: jest.fn() };
   jest.mocked(apiGet).mockResolvedValueOnce(entry);
   jest.mocked(apiDelete).mockResolvedValueOnce(undefined);
-  const screen = render(<DiaryEntryPage route={route} navigation={navigation as never} />);
-  fireEvent.press(await screen.findByText("Delete entry"));
+  const screen = await render(<DiaryEntryPage route={route} navigation={navigation as never} />);
+  await fireEvent.press(await screen.findByText("Delete entry"));
   expect(apiDelete).not.toHaveBeenCalled();
-  fireEvent.press(screen.getByText("Delete permanently"));
-  await waitFor(() => expect(navigation.navigate).toHaveBeenCalledWith("Diary"));
+  await fireEvent.press(screen.getByText("Delete permanently"));
+  await waitFor(() => expect(navigation.popTo).toHaveBeenCalledWith("Diary"));
   expect(apiDelete).toHaveBeenCalledWith(`/diary/${entry.id}`, expect.anything());
 });

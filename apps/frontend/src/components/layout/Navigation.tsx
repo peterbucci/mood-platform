@@ -1,6 +1,8 @@
 import { useNavigation } from "@react-navigation/native";
+import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
+import type { RootStackParamList } from "../../router/AppRouter";
 import { colors, radius, spacing, typography } from "../../theme";
 
 type NavigationProps = {
@@ -16,7 +18,7 @@ const LINKS = [
 ] as const;
 
 export default function Navigation({ currentRouteName }: NavigationProps) {
-  const navigation = useNavigation();
+  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
 
   return (
     <View style={styles.container}>
@@ -26,7 +28,7 @@ export default function Navigation({ currentRouteName }: NavigationProps) {
           <Pressable
             key={link.routeName}
             accessibilityRole="button"
-            onPress={() => navigation.navigate(link.routeName as never)}
+            onPress={() => navigation.navigate(link.routeName, undefined, { pop: true })}
             style={[styles.link, isActive ? styles.linkActive : null]}
           >
             <Text style={[styles.linkLabel, isActive ? styles.linkLabelActive : null]}>

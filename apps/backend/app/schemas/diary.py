@@ -1,4 +1,4 @@
-"""Version-one write contract. Keep the original /moods payload separately compatible."""
+"""Version-aware diary contract. Keep the original /moods payload separately compatible."""
 
 from datetime import UTC, datetime
 from typing import Annotated, Literal, Self
@@ -16,25 +16,9 @@ from pydantic import (
     model_validator,
 )
 
+from app import questionnaires
+
 Rating = Annotated[StrictInt, Field(ge=1, le=7)]
-Emotion = Literal[
-    "Happy",
-    "Excited",
-    "Motivated",
-    "Cheerful",
-    "Calm",
-    "Relaxed",
-    "Content",
-    "Peaceful",
-    "Stressed",
-    "Anxious",
-    "Overwhelmed",
-    "Nervous",
-    "Tired",
-    "Sad",
-    "Low",
-    "Drained",
-]
 Source = Literal["personal", "prompt", "retrospective"]
 Clock = Literal["unknown", "trusted", "suspect"]
 Note = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
@@ -47,10 +31,10 @@ class Answers(BaseModel):
     activation: Rating | None = None
     energy: Rating | None = None
     stress: Rating | None = None
-    emotions: list[Emotion] = Field(default_factory=list)
-    activity: Literal["work", "study", "exercise", "travel", "meal", "rest", "other"] | None = None
-    social: Literal["alone", "family", "friends", "colleagues", "others"] | None = None
-    location: Literal["home", "work", "school", "outdoors", "transit", "other"] | None = None
+    emotions: list[str] = Field(default_factory=list)
+    activity: str | None = None
+    social: str | None = None
+    location: str | None = None
     note: Note | None = None
 
     @field_validator("note")
@@ -62,18 +46,14 @@ class Answers(BaseModel):
 
     @field_validator("emotions")
     @classmethod
-    def distinct_emotions(cls, value: list[Emotion]) -> list[Emotion]:
+    def distinct_emotions(cls, value: list[str]) -> list[str]:
         if len(value) != len(set(value)):
             raise ValueError("Each emotion may be selected only once.")
         return sorted(value)
 
-    @property
-    def complete(self) -> bool:
-        return None not in (self.pleasantness, self.activation, self.energy, self.stress)
-
 
 class CheckIn(Answers):
-    questionnaire_version: Literal["v1"]
+    questionnaire_version: questionnaires.Version
     client_event_id: UUID
     observed_at: AwareDatetime
     answered_at: AwareDatetime
@@ -81,6 +61,11 @@ class CheckIn(Answers):
     source: Source
     prompt_id: UUID | None = None
     clock_quality: Clock = "unknown"
+
+    @property
+    def complete(self) -> bool:
+        release = questionnaires.registry.resolve(self.questionnaire_version)
+        return all(getattr(self, name) is not None for name in release.required_ratings)
 
     @field_validator("time_zone")
     @classmethod
@@ -112,8 +97,23 @@ class CheckIn(Answers):
             raise ValueError("Completion cannot precede observation.")
         if (self.source == "prompt") != (self.prompt_id is not None):
             raise ValueError("Only a prompted response requires a prompt ID.")
-        if self.source == "prompt" and not self.complete:
-            raise ValueError("Complete all four ratings or skip the prompt.")
+        # Reconstructing an edit or replay uses the original instrument, never today's default.
+        release = questionnaires.registry.resolve(self.questionnaire_version)
+        for context in release.contexts:
+            value = getattr(self, context.key)
+            if value is not None and value not in context.options:
+                raise ValueError(f"Invalid {context.key} for this questionnaire.")
+        if not set(self.emotions).issubset(release.emotions):
+            raise ValueError("Invalid emotion for this questionnaire.")
+        if self.note and len(self.note) > release.note_max_length:
+            raise ValueError("The note exceeds this questionnaire's limit.")
+        if self.source == "prompt":
+            if not self.complete:
+                raise ValueError("Complete all four ratings or skip the prompt.")
+        elif sum(getattr(self, key) is not None for key in release.required_ratings) < (
+            release.personal_min_ratings
+        ):
+            raise ValueError("This questionnaire requires more ratings.")
         if not any(getattr(self, name) for name in Answers.model_fields):
             raise ValueError("Record at least one rating or detail.")
         return self
@@ -130,21 +130,21 @@ class Correction(Answers):
 
 
 class DiaryEntry(BaseModel):
-    """A nullable legacy projection alongside explicit v1 observations."""
+    """A nullable legacy projection alongside versioned observations."""
 
     id: UUID
     client_event_id: UUID | None
     schema_version: int
     questionnaire_version: str | None
-    observed_at: datetime
-    answered_at: datetime | None
-    received_at: datetime
+    observed_at: AwareDatetime
+    answered_at: AwareDatetime | None
+    received_at: AwareDatetime
     time_zone: str | None
     source: Source | None
     prompt_id: UUID | None
     clock_quality: Clock | None
     revision: int
-    revised_at: datetime | None
+    revised_at: AwareDatetime | None
     pleasantness: Rating | None
     activation: Rating | None
     energy: Rating | None
@@ -158,3 +158,10 @@ class DiaryEntry(BaseModel):
     label_emotion: str | None
     complete: bool
     eligibility: Literal["unevaluated", "incomplete", "retrospective", "legacy"]
+
+    @field_validator("observed_at", "answered_at", "received_at", "revised_at")
+    @classmethod
+    def as_utc(cls, value: datetime | None) -> datetime | None:
+        # PostgreSQL renders timestamptz in its session zone. Serialize the same
+        # instant on the initial write and subsequent reads, keeping time_zone intact.
+        return value.astimezone(UTC) if value is not None else None

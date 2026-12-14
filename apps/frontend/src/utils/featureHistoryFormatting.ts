@@ -183,7 +183,7 @@ export function getMostCommonRecentCategory(
     return {
       category: null,
       label: "No captures",
-      detail: "Capture history will appear here."
+      detail: "No previous snapshots to summarize."
     };
   }
 

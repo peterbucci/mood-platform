@@ -4,6 +4,12 @@
 define the planned private research export. Prompt delivery logs, clock evidence, normalized
 sensor readings and the export pipeline require separate implementation before the main study.
 
+The [private rating export](../apps/backend/diary.md#export-selected-ratings) returns the
+current revision of each selected entry, including partial answers. For study scoring use
+the original outcomes required by the [prospective protocol](protocols/prospective.md).
+Preserve each [questionnaire definition](questionnaires/README.md) and its SHA-256 in the
+manifest. Combining versions requires an explicit rule for the entire set and protocol approval.
+
 ## Observations and audit fields
 
 Use one owner-scoped event per record. Join by stable ID and assert identical ordering before

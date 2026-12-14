@@ -4,12 +4,14 @@ on:
   pull_request:
     paths:
       - "apps/frontend/**"
+      - "apps/backend/app/questionnaires/registry.json"
       - "package*.json"
       - ".github/workflows/mobile.yml"
   push:
     branches: [main]
     paths:
       - "apps/frontend/**"
+      - "apps/backend/app/questionnaires/registry.json"
       - "package*.json"
       - ".github/workflows/mobile.yml"
 
@@ -28,6 +30,8 @@ jobs:
           cache: npm
       - id: install
         run: npm ci --no-audit --no-fund
+      - name: Check Expo SDK compatibility
+        run: npm exec --workspace apps/frontend -- expo install --check
       - name: TypeScript
         run: npm exec --workspace apps/frontend -- tsc --noEmit
       - name: Jest

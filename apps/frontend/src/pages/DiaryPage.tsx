@@ -14,7 +14,7 @@ import { useDiaryResource } from "../hooks/useDiaryResource";
 import type { RootStackParamList } from "../router/AppRouter";
 import { colors, spacing, typography } from "../theme";
 import type { DiaryEntry } from "../types/diary";
-import { questions } from "../utils/questionnaire";
+import { questionnaireFor } from "../utils/questionnaire";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Diary">;
 const pageSize = 15;
@@ -23,8 +23,10 @@ function summary(entry: DiaryEntry) {
   if (entry.schema_version === 0) {
     return [entry.label_category_key, entry.label_emotion].filter(Boolean).join(" · ");
   }
+  const definition = questionnaireFor(entry.questionnaire_version);
+  if (!definition) return "Update the app to view these ratings.";
   return (
-    questions
+    definition.questions
       .filter(({ key }) => entry[key] !== null)
       .map(({ key, title }) => `${title} ${entry[key]}`)
       .join(" · ") || "No ratings"

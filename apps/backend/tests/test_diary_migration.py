@@ -19,6 +19,8 @@ RECEIVED = OBSERVED + timedelta(seconds=29)
 def test_legacy_round_trip_and_replay(diary_database: str, diary_alembic: Config) -> None:
     owner, event, sleep, label = (uuid.uuid4() for _ in range(4))
     with psycopg.connect(diary_database, autocommit=True) as conn:
+        # Compare absolute instants across the repeated local hour during DST fallback.
+        conn.execute("SET TIME ZONE 'UTC'")
         conn.execute("INSERT INTO users (id) VALUES (%s)", (owner,))
         conn.execute(
             """

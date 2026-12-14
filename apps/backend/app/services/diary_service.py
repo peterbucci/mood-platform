@@ -3,9 +3,11 @@ from uuid import UUID
 
 from pydantic import ValidationError
 
+from app import questionnaires
 from app.db.models import MoodEntry
 from app.repositories.diary_repository import DiaryRepository
 from app.schemas.diary import Answers, CheckIn, Correction, DiaryEntry
+from app.schemas.rating_export import ExportedQuestionnaire, RatingExport, RatingRow
 
 
 class MissingEntry(Exception):
@@ -18,6 +20,10 @@ class DiaryConflict(Exception):
 
 class InvalidCorrection(Exception):
     pass
+
+
+class QuestionnaireUnavailable(Exception):
+    """The installed definition does not match the database release."""
 
 
 def _answers(row: MoodEntry) -> dict[str, object]:
@@ -38,9 +44,10 @@ def _submission(row: MoodEntry, answers: dict[str, object]) -> CheckIn:
     )
 
 
-def _view(row: MoodEntry) -> DiaryEntry:
-    complete = all(
-        field is not None for field in (row.pleasantness, row.activation, row.energy, row.stress)
+def _view(row: MoodEntry, releases: dict[str, questionnaires.Questionnaire]) -> DiaryEntry:
+    release = releases[row.questionnaire_version] if row.questionnaire_version else None
+    complete = release is not None and all(
+        getattr(row, field) is not None for field in release.required_ratings
     )
     if not row.schema_version:
         eligibility = "legacy"
@@ -84,11 +91,51 @@ class DiaryService:
             raise MissingEntry("Diary entry not found.")
         return row
 
+    def _releases(self, versions: set[str]) -> dict[str, questionnaires.Questionnaire]:
+        """Verify once per batch, never substitute a different release for a missing one."""
+        if not versions:
+            return {}
+        hashes = self.repo.questionnaire_hashes(versions)
+        try:
+            releases = {v: questionnaires.registry.resolve(v) for v in versions}
+        except ValueError as exc:
+            raise QuestionnaireUnavailable from exc
+        if hashes != {v: item.sha256 for v, item in releases.items()}:
+            raise QuestionnaireUnavailable
+        return releases
+
     def get(self, entry_id: UUID) -> DiaryEntry:
-        return _view(self._find(entry_id))
+        row = self._find(entry_id)
+        version = row.questionnaire_version
+        return _view(row, self._releases({version}) if version else {})
 
     def history(self, limit: int, offset: int) -> list[DiaryEntry]:
-        return [_view(row) for row in self.repo.history(limit, offset)]
+        rows = self.repo.history(limit, offset)
+        releases = self._releases({v for row in rows if (v := row.questionnaire_version)})
+        return [_view(row, releases) for row in rows]
+
+    def export_ratings(self, entry_ids: list[UUID]) -> RatingExport:
+        rows = self.repo.rating_rows(entry_ids)
+        if len(rows) != len(entry_ids):
+            raise MissingEntry("One or more diary entries were not found.")
+        versions = {row["questionnaire_version"] for row in rows}
+        if None in versions:
+            raise DiaryConflict("Legacy categories have no numeric ratings to export.")
+        releases = self._releases(versions)
+        rule = questionnaires.registry.pooling_rule(versions)
+        if len(versions) > 1 and rule is None:
+            raise DiaryConflict("Export these questionnaire versions separately.")
+        return RatingExport(
+            questionnaires=[
+                ExportedQuestionnaire(definition=item, sha256=item.sha256)
+                for _, item in sorted(releases.items())
+            ],
+            pooling_rule=rule,
+            rows=[
+                RatingRow(**{**row, "observed_at": row["observed_at"].astimezone(UTC)})
+                for row in rows
+            ],
+        )
 
     def submit(self, payload: CheckIn) -> DiaryEntry:
         received_at = datetime.now(UTC)
@@ -96,6 +143,12 @@ class DiaryService:
             if self.repo.deleted(payload.client_event_id):
                 raise DiaryConflict("This event has already been deleted.")
             existing = self.repo.by_event(payload.client_event_id)
+            if (
+                existing is not None
+                and existing.questionnaire_version != payload.questionnaire_version
+            ):
+                raise DiaryConflict("This event ID belongs to a different questionnaire.")
+            releases = self._releases({payload.questionnaire_version})
             if existing is not None:
                 original = (
                     _answers(existing)
@@ -105,7 +158,7 @@ class DiaryService:
                 if _submission(existing, original) != payload:
                     raise DiaryConflict("This event ID belongs to a different submission.")
                 # Replays acknowledge the original ID and times without undoing later edits.
-                return _view(existing)
+                return _view(existing, releases)
             if payload.prompt_id and (
                 self.repo.skipped(payload.prompt_id) or self.repo.prompt_answered(payload.prompt_id)
             ):
@@ -117,13 +170,14 @@ class DiaryService:
                 **payload.model_dump(exclude={"observed_at"}),
             )
             self.repo.add(row, self.extractor_version)
-            return _view(row)
+            return _view(row, releases)
 
     def correct(self, entry_id: UUID, patch: Correction) -> DiaryEntry:
         with self.repo.write():
             row = self._find(entry_id)
-            if row.schema_version != 1:
+            if row.schema_version != 1 or row.questionnaire_version is None:
                 raise DiaryConflict("Legacy categories cannot be converted into ratings.")
+            releases = self._releases({row.questionnaire_version})
             if row.revision != patch.expected_revision:
                 raise DiaryConflict("The entry changed. Reload before editing.")
             changes = patch.model_dump(exclude={"expected_revision"}, exclude_unset=True)
@@ -139,7 +193,7 @@ class DiaryService:
                     setattr(row, field, value)
                 row.revision += 1
                 row.revised_at = at
-            return _view(row)
+            return _view(row, releases)
 
     def delete(self, entry_id: UUID) -> None:
         with self.repo.write():

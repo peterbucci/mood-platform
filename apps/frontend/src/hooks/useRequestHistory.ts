@@ -1,21 +1,18 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { getFeatures } from "../api/features";
 import { deleteRequest, getPendingRequestCount, getRequests } from "../api/requests";
 import type { FeatureRequestRecord } from "../types/requests";
 
-export const DEFAULT_REQUEST_POLL_INTERVAL_MS = 7000;
+type RefreshMode = "initial" | "manual";
 
-type RefreshMode = "initial" | "manual" | "poll";
-
-type UseRequestPollingOptions = {
+type UseRequestHistoryOptions = {
   enabled?: boolean;
   limit?: number;
   offset?: number;
-  pollIntervalMs?: number;
 };
 
-type UseRequestPollingResult = {
+type UseRequestHistoryResult = {
   deleteErrorById: Record<string, string>;
   deleteRequestRecord: (requestId: string) => Promise<void>;
   deletingById: Record<string, boolean>;
@@ -23,7 +20,6 @@ type UseRequestPollingResult = {
   pendingCount: number;
   errorMessage: string | null;
   isInitialLoading: boolean;
-  isPolling: boolean;
   isRefreshing: boolean;
   refresh: () => Promise<void>;
 };
@@ -37,13 +33,6 @@ function dedupeRequestsById(requests: FeatureRequestRecord[]): FeatureRequestRec
   }
 
   return Array.from(byId.values()).sort((a, b) => b.createdAt - a.createdAt);
-}
-
-function hasPendingRequests(requests: FeatureRequestRecord[], pendingCount: number): boolean {
-  if (pendingCount > 0) {
-    return true;
-  }
-  return requests.some((request) => request.status === "pending");
 }
 
 function mergeRequestLabelsFromFeatures(
@@ -74,12 +63,11 @@ function mergeRequestLabelsFromFeatures(
   });
 }
 
-export function useRequestPolling({
+export function useRequestHistory({
   enabled = true,
   limit = 20,
-  offset = 0,
-  pollIntervalMs = DEFAULT_REQUEST_POLL_INTERVAL_MS
-}: UseRequestPollingOptions = {}): UseRequestPollingResult {
+  offset = 0
+}: UseRequestHistoryOptions = {}): UseRequestHistoryResult {
   const [deleteErrorById, setDeleteErrorById] = useState<Record<string, string>>({});
   const [deletingById, setDeletingById] = useState<Record<string, boolean>>({});
   const [requests, setRequests] = useState<FeatureRequestRecord[]>([]);
@@ -87,18 +75,20 @@ export function useRequestPolling({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isInitialLoading, setIsInitialLoading] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [isPolling, setIsPolling] = useState(false);
 
-  const inFlightRef = useRef(false);
+  const inFlightRef = useRef<AbortController | null>(null);
+  const focusedRef = useRef(false);
   const deletingByIdRef = useRef<Record<string, boolean>>({});
 
   const loadSnapshot = useCallback(
     async (mode: RefreshMode) => {
-      if (!enabled || inFlightRef.current) {
+      if (!focusedRef.current || inFlightRef.current) {
         return;
       }
 
-      inFlightRef.current = true;
+      const controller = new AbortController();
+      inFlightRef.current = controller;
+      const { signal } = controller;
       if (mode === "initial") {
         setIsInitialLoading(true);
       }
@@ -107,62 +97,46 @@ export function useRequestPolling({
       }
 
       try {
-        const [nextRequests, nextPendingCount, nextFeatures] = await Promise.all([
-          getRequests(limit, offset),
-          getPendingRequestCount(),
-          getFeatures(Math.max(limit, 100), 0).catch(() => [])
+        const [nextRequests, nextPendingCount] = await Promise.all([
+          getRequests(limit, offset, signal),
+          getPendingRequestCount(signal)
         ]);
+        if (signal.aborted) return;
+        const nextFeatures = nextRequests.some((request) => request.featureId && !request.label)
+          ? await getFeatures(Math.max(limit, 100), 0, signal).catch(() => [])
+          : [];
+        if (signal.aborted) return;
         const requestsWithLabels = mergeRequestLabelsFromFeatures(nextRequests, nextFeatures);
         setRequests(dedupeRequestsById(requestsWithLabels));
         setPendingCount(nextPendingCount);
         setErrorMessage(null);
       } catch (error) {
+        if (signal.aborted) return;
         const message = error instanceof Error ? error.message : "Failed to load requests.";
         setErrorMessage(message);
       } finally {
-        inFlightRef.current = false;
-        if (mode === "initial") {
+        if (inFlightRef.current === controller) {
+          inFlightRef.current = null;
           setIsInitialLoading(false);
-        }
-        if (mode === "manual") {
           setIsRefreshing(false);
         }
       }
     },
-    [enabled, limit, offset]
+    [limit, offset]
   );
 
+  // Archived requests can remain pending indefinitely. Only refresh on focus or explicit action.
   useEffect(() => {
-    if (!enabled) {
-      setIsPolling(false);
-      setIsInitialLoading(false);
-      setIsRefreshing(false);
-      return;
-    }
-
+    if (!enabled) return;
+    focusedRef.current = true;
+    setIsRefreshing(false);
     void loadSnapshot("initial");
-  }, [enabled, loadSnapshot]);
-
-  const shouldPoll = useMemo(
-    () => enabled && !isInitialLoading && hasPendingRequests(requests, pendingCount),
-    [enabled, isInitialLoading, pendingCount, requests]
-  );
-
-  useEffect(() => {
-    if (!shouldPoll) {
-      setIsPolling(false);
-      return;
-    }
-
-    setIsPolling(true);
-    const timer = setInterval(() => {
-      void loadSnapshot("poll");
-    }, pollIntervalMs);
-
     return () => {
-      clearInterval(timer);
+      focusedRef.current = false;
+      inFlightRef.current?.abort();
+      inFlightRef.current = null;
     };
-  }, [loadSnapshot, pollIntervalMs, shouldPoll]);
+  }, [enabled, loadSnapshot]);
 
   const refresh = useCallback(async () => {
     await loadSnapshot("manual");
@@ -225,7 +199,6 @@ export function useRequestPolling({
     pendingCount,
     errorMessage,
     isInitialLoading,
-    isPolling,
     isRefreshing,
     refresh
   };

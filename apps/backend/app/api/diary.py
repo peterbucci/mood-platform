@@ -6,11 +6,13 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from app.dependencies import get_diary_service
 from app.schemas.diary import CheckIn, Correction, DiaryEntry
+from app.schemas.rating_export import RatingExport, RatingSelection
 from app.services.diary_service import (
     DiaryConflict,
     DiaryService,
     InvalidCorrection,
     MissingEntry,
+    QuestionnaireUnavailable,
 )
 
 
@@ -23,6 +25,10 @@ def diary_errors() -> Generator[None]:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except InvalidCorrection as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except QuestionnaireUnavailable as exc:
+        raise HTTPException(
+            status_code=503, detail="The original questionnaire definition is unavailable."
+        ) from exc
 
 
 router = APIRouter(prefix="/diary", tags=["diary"], dependencies=[Depends(diary_errors)])
@@ -39,6 +45,12 @@ def history(
     diary: Diary, limit: int = Query(20, ge=1, le=100), offset: int = Query(0, ge=0)
 ) -> list[DiaryEntry]:
     return diary.history(limit, offset)
+
+
+@router.post("/ratings/export")
+def export_ratings(selection: RatingSelection, diary: Diary) -> RatingExport:
+    """Return selected current ratings and the instruments used, without notes or sensor data."""
+    return diary.export_ratings(selection.entry_ids)
 
 
 @router.get("/{entry_id}")

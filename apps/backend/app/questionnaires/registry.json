@@ -1,0 +1,111 @@
+{
+  "current": "v1",
+  "pooling_rules": [],
+  "versions": [
+    {
+      "version": "v1",
+      "effective_date": "2026-12-14",
+      "reason": "Initial custom, research-informed pilot questionnaire for four separate momentary ratings.",
+      "questions": [
+        {
+          "key": "pleasantness",
+          "title": "Pleasantness",
+          "question": "How pleasant or unpleasant do you feel right now?",
+          "hint": "Consider the positive or negative quality of the experience.",
+          "anchors": [
+            "Extremely unpleasant",
+            "Very unpleasant",
+            "Slightly unpleasant",
+            "Neutral",
+            "Slightly pleasant",
+            "Very pleasant",
+            "Extremely pleasant"
+          ]
+        },
+        {
+          "key": "activation",
+          "title": "Emotional activation",
+          "question": "How emotionally activated do you feel right now?",
+          "hint": "Consider how emotionally quiet or stimulated you feel. Excitement, restlessness and agitation can all involve high activation, regardless of how pleasant they feel.",
+          "anchors": [
+            "Very low activation",
+            "Low activation",
+            "Slightly below moderate activation",
+            "Moderate activation",
+            "Slightly above moderate activation",
+            "High activation",
+            "Very high activation"
+          ]
+        },
+        {
+          "key": "energy",
+          "title": "Energy",
+          "question": "How much energy do you feel you have available right now?",
+          "hint": "Consider the physical and mental resources you feel able to use for doing things.",
+          "anchors": [
+            "Completely depleted",
+            "Very little energy",
+            "A little energy",
+            "Moderate energy",
+            "Quite a bit of energy",
+            "A lot of energy",
+            "Full of energy"
+          ]
+        },
+        {
+          "key": "stress",
+          "title": "Stress",
+          "question": "How stressed do you feel right now?",
+          "hint": "Consider how much pressure or strain you feel.",
+          "anchors": [
+            "Not at all stressed",
+            "Very slightly stressed",
+            "Slightly stressed",
+            "Moderate stress",
+            "Quite stressed",
+            "Very stressed",
+            "Extremely stressed"
+          ]
+        }
+      ],
+      "contexts": [
+        {
+          "key": "activity",
+          "title": "Activity",
+          "options": ["work", "study", "exercise", "travel", "meal", "rest", "other"]
+        },
+        {
+          "key": "social",
+          "title": "Company",
+          "options": ["alone", "family", "friends", "colleagues", "others"]
+        },
+        {
+          "key": "location",
+          "title": "Place",
+          "options": ["home", "work", "school", "outdoors", "transit", "other"]
+        }
+      ],
+      "emotions": [
+        "Anxious",
+        "Calm",
+        "Cheerful",
+        "Content",
+        "Drained",
+        "Excited",
+        "Happy",
+        "Low",
+        "Motivated",
+        "Nervous",
+        "Overwhelmed",
+        "Peaceful",
+        "Relaxed",
+        "Sad",
+        "Stressed",
+        "Tired"
+      ],
+      "note_max_length": 2000,
+      "required_ratings": ["pleasantness", "activation", "energy", "stress"],
+      "personal_min_ratings": 0
+    }
+  ]
+}

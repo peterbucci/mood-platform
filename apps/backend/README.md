@@ -6,5 +6,5 @@ Use that doc for:
 
 - API and worker runtime notes
 - migrations and database setup
-- Fitbit OAuth, webhook, and token behavior
+- owner authentication, wearable status and retired Fitbit routes
 - request, feature, and label lifecycle rules

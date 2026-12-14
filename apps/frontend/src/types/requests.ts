@@ -2,10 +2,6 @@ import type { MoodLabelValue } from "./mood";
 
 export type RequestStatus = "pending" | "fulfilled" | "canceled";
 
-export type CreateFeatureRequestInput = {
-  clientFeatures?: Record<string, unknown> | null;
-};
-
 export type FeatureRequestRecord = {
   id: string;
   userId: string;
@@ -14,11 +10,6 @@ export type FeatureRequestRecord = {
   featureId: string | null;
   source: string;
   label?: MoodLabelValue;
-};
-
-export type CreateFeatureRequestResponse = {
-  requestId: string;
-  status: RequestStatus;
 };
 
 export type DeleteRequestResponse = {

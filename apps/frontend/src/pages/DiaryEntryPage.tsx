@@ -14,7 +14,7 @@ import SectionHeader from "../components/ui/SectionHeader";
 import { useDiaryResource } from "../hooks/useDiaryResource";
 import type { RootStackParamList } from "../router/AppRouter";
 import { colors, spacing, typography } from "../theme";
-import { contexts, questions } from "../utils/questionnaire";
+import { questionnaireFor } from "../utils/questionnaire";
 
 type Props = NativeStackScreenProps<RootStackParamList, "DiaryEntry">;
 
@@ -30,7 +30,7 @@ export default function DiaryEntryPage({ navigation, route }: Props) {
   const [confirm, setConfirm] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteFailed, setDeleteFailed] = useState(false);
-  const removal = useRef<AbortController>();
+  const removal = useRef<AbortController | undefined>(undefined);
 
   useFocusEffect(
     useCallback(() => {
@@ -53,7 +53,7 @@ export default function DiaryEntryPage({ navigation, route }: Props) {
     setDeleteFailed(false);
     try {
       await deleteEntry(id, signal);
-      if (!signal.aborted) navigation.navigate("Diary");
+      if (!signal.aborted) navigation.popTo("Diary");
     } catch {
       if (!signal.aborted) {
         setDeleteFailed(true);
@@ -71,9 +71,12 @@ export default function DiaryEntryPage({ navigation, route }: Props) {
       </>
     );
   if (!entry) return <LoadingState message="Loading entry…" />;
-  if (editing)
+  const legacy = entry.schema_version === 0;
+  const definition = legacy ? undefined : questionnaireFor(entry.questionnaire_version);
+  if (editing && definition)
     return (
       <CheckInForm
+        definition={definition}
         entry={entry}
         onCancel={() => setEditing(false)}
         onSaved={(saved) => {
@@ -83,7 +86,6 @@ export default function DiaryEntryPage({ navigation, route }: Props) {
       />
     );
 
-  const legacy = entry.schema_version === 0;
   return (
     <View style={styles.page}>
       <SectionHeader
@@ -95,6 +97,11 @@ export default function DiaryEntryPage({ navigation, route }: Props) {
           <InfoText>
             {entry.label_category_key} · {entry.label_emotion}
           </InfoText>
+        ) : !definition ? (
+          <InfoText>
+            This app doesn't have the original questionnaire. Update the app to view or correct
+            these ratings.
+          </InfoText>
         ) : (
           <>
             <InfoText tone="helper">
@@ -105,7 +112,8 @@ export default function DiaryEntryPage({ navigation, route }: Props) {
                   : "Personal"}
               {entry.complete ? " · Complete" : " · Partial"} · Revision {entry.revision}
             </InfoText>
-            {questions.map(({ key, title, anchors }) => {
+            <InfoText tone="helper">Questionnaire {definition.version}</InfoText>
+            {definition.questions.map(({ key, title, anchors }) => {
               const score = entry[key];
               return (
                 <View key={key}>
@@ -117,7 +125,7 @@ export default function DiaryEntryPage({ navigation, route }: Props) {
               );
             })}
             {entry.emotions.length > 0 && <InfoText>{entry.emotions.join(", ")}</InfoText>}
-            {contexts.map(({ key, title }) =>
+            {definition.contexts.map(({ key, title }) =>
               entry[key] ? (
                 <InfoText key={key}>
                   {title} · {entry[key]}
@@ -128,10 +136,12 @@ export default function DiaryEntryPage({ navigation, route }: Props) {
         )}
         {entry.note ? <InfoText>{entry.note}</InfoText> : null}
       </AppCard>
-      <AppButton label="View diary" onPress={() => navigation.navigate("Diary")} />
+      <AppButton label="View diary" onPress={() => navigation.popTo("Diary")} />
       {!legacy && !confirm && (
         <>
-          <AppButton label="Correct entry" variant="outline" onPress={() => setEditing(true)} />
+          {definition && (
+            <AppButton label="Correct entry" variant="outline" onPress={() => setEditing(true)} />
+          )}
           <AppButton label="Delete entry" variant="outline" onPress={() => setConfirm(true)} />
         </>
       )}

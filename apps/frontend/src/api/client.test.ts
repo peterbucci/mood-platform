@@ -48,7 +48,7 @@ describe("api client", () => {
 
     // eslint-disable-next-line @typescript-eslint/no-var-requires
     const { apiPost } = require("./client") as typeof import("./client");
-    return apiPost<{ success: boolean }>("/features/request", { source: "mobile-app" }).then(
+    return apiPost<{ success: boolean }>("/diary", { source: "mobile-app" }).then(
       () => {
         const [, init] = (global.fetch as jest.Mock).mock.calls[0] as [string, RequestInit];
         const headers = init.headers as Headers;

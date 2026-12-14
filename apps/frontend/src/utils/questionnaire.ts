@@ -1,95 +1,66 @@
+import registry from "../../../backend/app/questionnaires/registry.json";
 import type { Answers, ContextField, Dimension } from "../types/diary";
-import { MOOD_TAXONOMY } from "./moodTaxonomy";
 
-// Keep v1 in sync with research/questionnaires/v1.md. Future wording gets a new version.
-export const questions = [
-  {
-    key: "pleasantness",
-    title: "Pleasantness",
-    question: "How pleasant or unpleasant do you feel right now?",
-    hint: "Consider the positive or negative quality of the experience.",
-    anchors: [
-      "Extremely unpleasant",
-      "Very unpleasant",
-      "Slightly unpleasant",
-      "Neutral",
-      "Slightly pleasant",
-      "Very pleasant",
-      "Extremely pleasant"
-    ]
-  },
-  {
-    key: "activation",
-    title: "Emotional activation",
-    question: "How emotionally activated do you feel right now?",
-    hint: "Consider how emotionally quiet or stimulated you feel. Excitement, restlessness and agitation can all involve high activation, regardless of how pleasant they feel.",
-    anchors: [
-      "Very low activation",
-      "Low activation",
-      "Slightly below moderate activation",
-      "Moderate activation",
-      "Slightly above moderate activation",
-      "High activation",
-      "Very high activation"
-    ]
-  },
-  {
-    key: "energy",
-    title: "Energy",
-    question: "How much energy do you feel you have available right now?",
-    hint: "Consider the physical and mental resources you feel able to use for doing things.",
-    anchors: [
-      "Completely depleted",
-      "Very little energy",
-      "A little energy",
-      "Moderate energy",
-      "Quite a bit of energy",
-      "A lot of energy",
-      "Full of energy"
-    ]
-  },
-  {
-    key: "stress",
-    title: "Stress",
-    question: "How stressed do you feel right now?",
-    hint: "Consider how much pressure or strain you feel.",
-    anchors: [
-      "Not at all stressed",
-      "Very slightly stressed",
-      "Slightly stressed",
-      "Moderate stress",
-      "Quite stressed",
-      "Very stressed",
-      "Extremely stressed"
-    ]
+// JSON widens keys to strings. Only bind controls supported by the diary storage schema.
+const dimensions: readonly Dimension[] = ["pleasantness", "activation", "energy", "stress"];
+const contextKeys: readonly ContextField[] = ["activity", "social", "location"];
+
+function supportedKey<T extends string>(key: string, allowed: readonly T[]): T {
+  const match = allowed.find((item) => item === key);
+  if (!match) throw new Error("Unsupported questionnaire field.");
+  return match;
+}
+
+function freezeDefinition(raw: (typeof registry.versions)[number]) {
+  const questions = raw.questions.map((item) => {
+    if (item.anchors.length !== 7) throw new Error("Unsupported questionnaire scale.");
+    return Object.freeze({
+      ...item,
+      key: supportedKey(item.key, dimensions),
+      anchors: Object.freeze([...item.anchors])
+    });
+  });
+  const contexts = raw.contexts.map((item) =>
+    Object.freeze({
+      ...item,
+      key: supportedKey(item.key, contextKeys),
+      options: Object.freeze([...item.options])
+    })
+  );
+  const required = raw.required_ratings.map((key) => supportedKey(key, dimensions));
+  if (
+    questions.length !== dimensions.length ||
+    new Set(questions.map(({ key }) => key)).size !== dimensions.length ||
+    new Set(required).size !== dimensions.length
+  ) {
+    throw new Error("Each questionnaire must cover the four diary ratings.");
   }
-] as const satisfies readonly {
-  key: Dimension;
-  title: string;
-  question: string;
-  hint: string;
-  anchors: readonly [string, string, string, string, string, string, string];
-}[];
+  return Object.freeze({
+    ...raw,
+    questions: Object.freeze(questions),
+    contexts: Object.freeze(contexts),
+    emotions: Object.freeze([...raw.emotions]),
+    required_ratings: Object.freeze(required)
+  });
+}
 
-export const emotions = Object.values(MOOD_TAXONOMY).flat().sort();
+export type QuestionnaireDefinition = ReturnType<typeof freezeDefinition>;
 
-export const contexts = [
-  {
-    key: "activity",
-    title: "Activity",
-    options: ["work", "study", "exercise", "travel", "meal", "rest", "other"]
-  },
-  {
-    key: "social",
-    title: "Company",
-    options: ["alone", "family", "friends", "colleagues", "others"]
-  },
-  {
-    key: "location",
-    title: "Place",
-    options: ["home", "work", "school", "outdoors", "transit", "other"]
-  }
-] as const satisfies readonly { key: ContextField; title: string; options: readonly string[] }[];
+const releases = registry.versions.map(freezeDefinition);
+const activeVersion = registry.current;
+if (new Set(releases.map(({ version }) => version)).size !== releases.length) {
+  throw new Error("Duplicate questionnaire version.");
+}
+
+export function questionnaireFor(version: string | null): QuestionnaireDefinition | undefined {
+  return releases.find((item) => item.version === version);
+}
+
+export function currentQuestionnaire(): QuestionnaireDefinition {
+  const active = questionnaireFor(activeVersion);
+  if (!active) throw new Error("Missing current questionnaire.");
+  return active;
+}
 
 // Edits only send the mutable fields. Never spread a server record into a write.
 export function initialAnswers(entry?: Answers): Answers {

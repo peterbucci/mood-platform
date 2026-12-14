@@ -97,7 +97,7 @@ export default function DashboardPage() {
       <View style={styles.pageHeader}>
         <View style={styles.pageHeaderCopy}>
           <Text style={styles.pageTitle}>Dashboard</Text>
-          <Text style={styles.pageSubtitle}>Quick health overview from your recent mood labels.</Text>
+          <Text style={styles.pageSubtitle}>This overview uses past snapshot labels. New check-ins appear in Diary.</Text>
         </View>
         <Pressable
           accessibilityRole="button"
@@ -111,7 +111,7 @@ export default function DashboardPage() {
       </View>
 
       {viewState === "empty" ? (
-        <EmptyState message="No feature data available yet. Log an emotion to build your dashboard trend." />
+        <EmptyState message="No previous snapshots to summarize." />
       ) : null}
 
       {viewState === "error" ? (
@@ -167,7 +167,7 @@ export default function DashboardPage() {
                   timeframe={timeframe}
                 />
               ) : (
-                <EmptyState message="No mood labels in the selected timeframe yet. Try a wider range or log a new mood." />
+                <EmptyState message="No snapshot labels in this period. Try a wider date range." />
               )}
 
               {hasTimeframeData ? (

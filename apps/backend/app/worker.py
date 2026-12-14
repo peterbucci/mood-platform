@@ -16,23 +16,16 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.db.session import get_database_url_from_env
 from app.repositories.diary_repository import DiaryRepository
-from app.repositories.feature_request_repository import FeatureRequestRepository
-from app.repositories.worker_lock_repository import WorkerLockRepository
-from app.services.fitbit_data_client import build_fitbit_client
 from app.services.mood_entry_service import get_owner_user_id
-from app.services.request_fulfillment_service import FitbitClientProtocol, RequestFulfillmentService
 from app.services.worker_runtime import WorkerRuntime
-from app.settings import get_settings
+from app.settings import ProviderConfigurationError, get_settings
 
 logger = logging.getLogger(__name__)
 
 DEFAULT_WORKER_BASE_IDLE_SLEEP_SECONDS = 1.0
 DEFAULT_WORKER_MAX_IDLE_SLEEP_SECONDS = 5.0
 DEFAULT_WORKER_BACKOFF_MULTIPLIER = 2.0
-DEFAULT_WORKER_USER_BATCH_SIZE = 100
 DEFAULT_WORKER_REQUEST_BATCH_SIZE = 100
-DEFAULT_WORKER_LOCK_TTL_SECONDS = 30.0
-DEFAULT_WORKER_LOCK_PREFIX = "fulfillment_lock"
 DEFAULT_WORKER_HEALTH_HOST = "0.0.0.0"
 DEFAULT_WORKER_HEALTH_PORT = 3001
 
@@ -121,144 +114,74 @@ def build_session_factory() -> sessionmaker[Session]:
 DiaryExtractor = Callable[[uuid.UUID, datetime], dict[str, object]]
 
 
-def process_diary_once(
-    session_factory: sessionmaker[Session], extract: DiaryExtractor, limit: int
+def process_pending_once(
+    *,
+    session_factory: sessionmaker[Session],
+    diary_extractor: DiaryExtractor | None = None,
+    request_batch_size: int = DEFAULT_WORKER_REQUEST_BATCH_SIZE,
 ) -> int:
+    # Leave historical requests untouched. With no stored-reading extractor,
+    # wait without scanning the database or manufacturing sensor data.
+    if diary_extractor is None:
+        return 0
     owner = get_owner_user_id()
     version = get_settings().FEATURE_EXTRACTOR_VERSION
     with session_factory() as session:
-        pending = DiaryRepository(session, owner).pending(version, limit)
+        pending = DiaryRepository(session, owner).pending(version, request_batch_size)
     completed = 0
     for entry_id, cutoff in pending:
         # No open database transaction during extraction. A competing worker
         # or deletion may win before the conditional update.
         try:
-            snapshot = extract(owner, cutoff)
+            snapshot = diary_extractor(owner, cutoff.astimezone(UTC))
+        except ProviderConfigurationError:
+            # A provider-wide failure cannot be fixed by trying another event.
+            raise
         except Exception:
             # Keep this job pending. Do not log payloads or delay other entries.
             logger.warning("Diary snapshot unavailable. Retrying on a later iteration.")
             continue
+        # A completed extraction can have no usable measurements. Preserve a
+        # measured zero and never promote an empty result to a training example.
+        if not any(
+            value is not None and not (isinstance(value, dict) and value.get("__missing"))
+            for value in snapshot.values()
+        ):
+            snapshot = {**snapshot, "analysis_eligible": False, "missing_reason": "no_measurements"}
         with session_factory.begin() as session:
             if DiaryRepository(session, owner).fulfill(entry_id, version, snapshot):
                 completed += 1
     return completed
 
 
-def process_pending_once(
-    *,
-    session_factory: sessionmaker[Session],
-    fitbit_client: FitbitClientProtocol,
-    user_batch_size: int,
-    request_batch_size: int,
-    lock_owner_id: str,
-    lock_ttl_seconds: float,
-    lock_prefix: str,
-    diary_extractor: DiaryExtractor | None = None,
-) -> int:
-    completed = (
-        process_diary_once(session_factory, diary_extractor, request_batch_size)
-        if diary_extractor is not None
-        else 0
-    )
-    with session_factory() as discovery_session:
-        discovery_repository = FeatureRequestRepository(session=discovery_session)
-        pending_user_ids = discovery_repository.list_pending_user_ids(limit=user_batch_size)
-
-    if not pending_user_ids:
-        logger.debug("No users with pending requests found.")
-        return completed
-
-    total_processed_requests = 0
-    for user_id in pending_user_ids:
-        lock_key = f"{lock_prefix}:{user_id}"
-        with session_factory() as lock_session:
-            lock_repository = WorkerLockRepository(session=lock_session)
-            acquired = lock_repository.try_acquire(
-                lock_key=lock_key,
-                owner_id=lock_owner_id,
-                ttl_seconds=lock_ttl_seconds,
-            )
-
-        if not acquired:
-            logger.info(
-                "Skipping user %s because lock %s is already held by another worker.",
-                user_id,
-                lock_key,
-            )
-            continue
-
-        try:
-            with session_factory() as work_session:
-                request_repository = FeatureRequestRepository(session=work_session)
-                service = RequestFulfillmentService(
-                    repository=request_repository,
-                    fitbit_client=fitbit_client,
-                )
-                user_stats = service.process_pending_requests_for_user(
-                    user_id=user_id,
-                    limit=request_batch_size,
-                )
-                total_processed_requests += user_stats.processed
-                logger.info(
-                    (
-                        "Processed pending requests for user %s: processed=%s "
-                        "fulfilled=%s skipped=%s failed=%s"
-                    ),
-                    user_id,
-                    user_stats.processed,
-                    user_stats.fulfilled,
-                    user_stats.skipped,
-                    user_stats.failed,
-                )
-        finally:
-            with session_factory() as release_session:
-                release_repository = WorkerLockRepository(session=release_session)
-                released = release_repository.release(
-                    lock_key=lock_key,
-                    owner_id=lock_owner_id,
-                )
-                if not released:
-                    logger.warning(
-                        "Worker %s did not release lock %s (already expired or transferred).",
-                        lock_owner_id,
-                        lock_key,
-                    )
-
-    logger.info(
-        "Worker iteration summary: pending_users=%s processed_requests=%s",
-        len(pending_user_ids),
-        total_processed_requests,
-    )
-    return total_processed_requests + completed
-
-
 def run_worker(
     *,
     session_factory: sessionmaker[Session],
-    fitbit_client: FitbitClientProtocol,
     base_idle_sleep_seconds: float = DEFAULT_WORKER_BASE_IDLE_SLEEP_SECONDS,
     max_idle_sleep_seconds: float = DEFAULT_WORKER_MAX_IDLE_SLEEP_SECONDS,
     backoff_multiplier: float = DEFAULT_WORKER_BACKOFF_MULTIPLIER,
-    user_batch_size: int = DEFAULT_WORKER_USER_BATCH_SIZE,
     request_batch_size: int = DEFAULT_WORKER_REQUEST_BATCH_SIZE,
-    lock_owner_id: str,
-    lock_ttl_seconds: float = DEFAULT_WORKER_LOCK_TTL_SECONDS,
-    lock_prefix: str = DEFAULT_WORKER_LOCK_PREFIX,
     health_host: str = DEFAULT_WORKER_HEALTH_HOST,
     health_port: int = DEFAULT_WORKER_HEALTH_PORT,
     diary_extractor: DiaryExtractor | None = None,
 ) -> None:
+    def run_once() -> int:
+        nonlocal diary_extractor
+        try:
+            return process_pending_once(
+                session_factory=session_factory,
+                request_batch_size=request_batch_size,
+                diary_extractor=diary_extractor,
+            )
+        except ProviderConfigurationError:
+            # Pause until reconfigured and restarted. Keep the diary and
+            # worker health endpoint available, and never log provider details.
+            logger.error("Wearable extraction paused. Check provider configuration and restart.")
+            diary_extractor = None
+            return 0
+
     runtime = WorkerRuntime(
-        run_once_fn=lambda: process_pending_once(
-            session_factory=session_factory,
-            fitbit_client=fitbit_client,
-            user_batch_size=user_batch_size,
-            request_batch_size=request_batch_size,
-            lock_owner_id=lock_owner_id,
-            lock_ttl_seconds=lock_ttl_seconds,
-            lock_prefix=lock_prefix,
-            diary_extractor=diary_extractor,
-        ),
+        run_once_fn=run_once,
         base_idle_sleep_seconds=base_idle_sleep_seconds,
         max_idle_sleep_seconds=max_idle_sleep_seconds,
         backoff_multiplier=backoff_multiplier,
@@ -276,11 +199,11 @@ def run_worker(
     signal.signal(signal.SIGTERM, _handle_signal)
     signal.signal(signal.SIGINT, _handle_signal)
 
-    logger.info("Starting fulfillment worker loop.")
+    logger.info("Starting diary worker loop.")
     health_server.start()
     try:
         runtime.run_forever()
-        logger.info("Fulfillment worker exited cleanly.")
+        logger.info("Diary worker exited cleanly.")
     finally:
         health_server.stop()
 
@@ -307,13 +230,6 @@ def _parse_env_int(name: str, default: int) -> int:
         return default
 
 
-def _get_lock_owner_id() -> str:
-    configured_owner_id = os.getenv("WORKER_OWNER_ID", "").strip()
-    if configured_owner_id:
-        return configured_owner_id
-    return f"worker-{uuid.uuid4()}"
-
-
 def main() -> int:
     logging.basicConfig(
         level=os.getenv("LOG_LEVEL", "INFO"),
@@ -322,7 +238,6 @@ def main() -> int:
     session_factory = build_session_factory()
     run_worker(
         session_factory=session_factory,
-        fitbit_client=build_fitbit_client(session_factory=session_factory),
         base_idle_sleep_seconds=_parse_env_float(
             name="WORKER_BASE_IDLE_SLEEP_SECONDS",
             default=DEFAULT_WORKER_BASE_IDLE_SLEEP_SECONDS,
@@ -335,20 +250,10 @@ def main() -> int:
             name="WORKER_BACKOFF_MULTIPLIER",
             default=DEFAULT_WORKER_BACKOFF_MULTIPLIER,
         ),
-        user_batch_size=_parse_env_int(
-            name="WORKER_USER_BATCH_SIZE",
-            default=DEFAULT_WORKER_USER_BATCH_SIZE,
-        ),
         request_batch_size=_parse_env_int(
             name="WORKER_REQUEST_BATCH_SIZE",
             default=DEFAULT_WORKER_REQUEST_BATCH_SIZE,
         ),
-        lock_owner_id=_get_lock_owner_id(),
-        lock_ttl_seconds=_parse_env_float(
-            name="WORKER_LOCK_TTL_SECONDS",
-            default=DEFAULT_WORKER_LOCK_TTL_SECONDS,
-        ),
-        lock_prefix=os.getenv("WORKER_LOCK_PREFIX", DEFAULT_WORKER_LOCK_PREFIX),
         health_host=os.getenv("WORKER_HEALTH_HOST", DEFAULT_WORKER_HEALTH_HOST),
         health_port=_parse_env_int(
             name="WORKER_HEALTH_PORT",

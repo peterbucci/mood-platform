@@ -1,7 +1,6 @@
 # Backend Notes
 
-This directory contains the FastAPI backend, repositories, services, DB migrations,
-and the fulfillment worker runtime.
+The backend provides the FastAPI application, repositories, database migrations and diary worker.
 
 Follow [Owner access](owner-access.md) to enroll a device, rotate credentials and see which
 calls require a bearer key. See [Diary contract](../../apps/backend/diary.md) for observations.
@@ -29,62 +28,30 @@ alembic -c alembic.ini revision --autogenerate -m "describe change"
 The migration environment reads `DATABASE_URL` and converts
 `postgresql://...` URLs to `postgresql+psycopg://...` for SQLAlchemy.
 
-## Feature Extractor Versioning
+## Wearable status
 
-Feature tables store four metadata fields for reproducibility:
+After [owner enrollment](owner-access.md#enroll-a-device), `GET /wearables/status` returns a
+single field such as `{"status":"disconnected"}`. The server reads the database name and checks
+for legacy settings or tokens locally. No credential values are returned and no provider is called.
 
-- `extractor_version`
-- `window_start`
-- `window_end`
-- `source_timezone`
+| Status               | Meaning                                                                                                                                         |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `disconnected`       | There is no wearable setup. The diary works independently.                                                                                      |
+| `migration_required` | The server detected previous Fitbit setup in storage or the environment. History stays accessible. Google Health will require fresh consent.    |
+| `demo`               | The API is using a dedicated `mood_demo` or `mood_demo_<suffix>` database. This takes precedence over legacy setup. Owner access still applies. |
+| `connected`          | Reserved for a future consented connection. This release performs no live sync.                                                                 |
 
-Why this exists:
+A failed status lookup returns 503. It does not establish that the owner is disconnected.
+The [retired routes](owner-access.md#retired-routes) return 410 after authentication.
+Existing rows remain available, including any historical requests marked pending.
 
-- Feature extraction logic changes over time.
-- Keeping `extractor_version` and window metadata allows historical datasets to remain reproducible.
+## Snapshot versions
 
-How to bump extractor version:
-
-1. Update `FEATURE_EXTRACTOR_VERSION` in your environment.
-2. Run feature extraction jobs so new rows are written with the new version.
-3. Keep older rows in place to preserve prior training and evaluation datasets.
-
-How to rebuild datasets after extractor changes:
-
-1. Filter feature rows by `extractor_version` for the dataset you want.
-2. Recompute model training sets from that fixed version slice.
-3. Compare model metrics across versions before promoting.
-
-## Feature Request Endpoint
-
-For a local synthetic server, load the private key in the client process environment
-and create a feature request.
-
-```python
-import os
-
-import httpx
-
-response = httpx.post(
-    "http://localhost:8000/features/request",
-    headers={"Authorization": f"Bearer {os.environ['OWNER_API_KEY']}"},
-)
-response.raise_for_status()
-```
-
-Expected response:
-
-```json
-{
-  "requestId": "c6f0e4f1-3d93-4703-9d65-1291d92c8bb2",
-  "status": "pending"
-}
-```
-
-Each request persists a row in `requests` with:
-
-- `status = "pending"`
-- `source = "phone"`
+Legacy features retain `extractor_version`, `window_start`, `window_end` and `source_timezone`.
+Keep these with the historical data. Each new diary entry has a separate pending
+`mood_snapshots` row keyed by entry ID and `FEATURE_EXTRACTOR_VERSION`. The
+[diary contract](../../apps/backend/diary.md) explains revisions and replay. A completed job
+alone does not establish eligibility for analysis.
 
 ## Seed Demo Data
 
@@ -107,7 +74,10 @@ Notes:
 - Set `DEMO_DATABASE_URL` explicitly for the seed process. Only a dedicated demo database is accepted.
 - By default, previously seeded rows for the same user and source are replaced.
 
-Feature read/delete endpoints:
+## Historical records
+
+The seed script populates legacy screens. Save a synthetic check-in in **Diary** to exercise
+the four-rating workflow. The following owner-scoped endpoints manage previous snapshots.
 
 - `GET /features/latest`
 - `GET /features/{id}`
@@ -118,8 +88,9 @@ Feature read/delete endpoints:
   - deletes linked `labels`
   - runs as one transaction, so no partial cleanup is committed
 
-Request status/delete endpoints:
+These owner-scoped endpoints manage historical requests.
 
+- `GET /requests`
 - `GET /requests/{id}`
 - `GET /requests/pending/count`
 - `DELETE /requests/{id}`
@@ -130,112 +101,46 @@ Request status/delete endpoints:
   - ownership is enforced; unknown or other-user request returns `404`
   - runs as one transaction, so cleanup is fully committed or fully rolled back
 
-## Fitbit OAuth
+## Diary worker
 
-The backend supports Fitbit OAuth connect and disconnect endpoints:
+The worker runs independently of the API. It starts with `DATABASE_URL` and no live extractor.
+It ignores historical requests, Fitbit credentials and `FITBIT_STATIC_PAYLOAD`. New check-ins
+appear in the diary immediately. Their snapshot jobs wait for an extractor without delaying
+reads, edits or deletion. A permanent provider configuration error pauses extraction until
+the configuration is corrected and the worker is restarted.
 
-- `POST /fitbit/oauth/start` returns the provider URL for the mobile app
-- `GET /fitbit/oauth/start` redirects legacy clients
-- `GET /fitbit/oauth/callback`
-- `GET /fitbit/oauth/status`
-- `POST /fitbit/oauth/unlink`
+### Test with synthetic data
 
-Fitbit integration settings endpoints:
+From the repository root, install the [test dependencies](../../AGENTS.md#verify-from-the-repository-root).
+Set `DATABASE_URL` in the current shell to a disposable PostgreSQL 16 instance with a role
+that can create temporary databases. Use a dedicated test environment with no personal records
+or wearable credentials.
 
-- `GET /settings/fitbit`
-  - returns the saved Fitbit configuration for the single-owner app
-  - masks stored secrets
-- `PUT /settings/fitbit`
-  - creates or updates the singleton `integration_settings` row
-  - validates `clientId`, `clientSecret`, and `redirectUri`
-  - preserves the existing client secret when the update omits it
-  - encrypts secret values before writing them to the database
-
-Configuration loading flow:
-
-1. The owner saves Fitbit OAuth credentials in the frontend Settings screen.
-2. The backend encrypts `clientSecret` and `webhookSecret` with `APP_SECRET_ENCRYPTION_KEY`.
-3. Ciphertext is stored in the `integration_settings` table; plaintext is discarded.
-4. FastAPI Fitbit dependencies decrypt those values only when building runtime Fitbit settings.
-5. OAuth start/callback, token refresh, webhook verification, and worker Fitbit pulls all read the same stored configuration.
-6. If no saved configuration exists, Fitbit OAuth and webhook flows return `Fitbit integration not configured.`
-
-Required private environment variables
-
-- `OWNER_API_KEY` for owner authentication
-- `APP_SECRET_ENCRYPTION_KEY` for integration settings
-
-Managed in the database through `PUT /settings/fitbit`:
-
-- Fitbit client id
-- Fitbit client secret
-- Fitbit redirect URI
-- Fitbit OAuth scope
-- Fitbit subscriber id
-- Fitbit webhook secret
-
-Still environment-driven:
-
-- `APP_SECRET_ENCRYPTION_KEY`
-- `FITBIT_AUTH_BASE_URL`
-- `FITBIT_TOKEN_URL`
-- `FITBIT_WEBHOOK_COALESCE_SECONDS`
-
-## Fulfillment Worker
-
-The worker continuously polls pending feature requests and attempts fulfillment.
-It runs independently from the API process.
-
-Run locally from `apps/backend`:
-
-```bash
-python -m app.worker
+```sh
+python -m pytest apps/backend/tests/test_owner_access.py apps/backend/tests/test_diary_api.py -q
+python -m pytest apps/backend/tests/test_wearables.py apps/backend/tests/test_worker_retirement.py -q
 ```
 
-From the repo root, set `PYTHONPATH`:
+The diary tests save and replay synthetic observations and inject an extractor that receives
+only the owner and observation cutoff. They verify that a late result cannot restore a deleted
+entry. The wearable and worker tests cover local status, retired routes and disabled provider
+calls. Check that the database tests ran, since they skip when `DATABASE_URL` is missing.
 
-```bash
-PYTHONPATH=apps/backend python -m app.worker
+### Start and inspect the worker
+
+After [local setup](../getting-started.md#local-development-stack), start the worker from the
+repository root and check its container health.
+
+```sh
+docker compose up -d --build worker
+docker compose ps worker
 ```
 
-The worker requires:
+For a host process, run `python -m app.worker` from `apps/backend`. Keep the worker health
+listener private. `GET /healthz` on the worker's internal port (default 3001) reports process
+and loop state. Compose does not publish that port. An idle worker can be healthy.
 
-- `DATABASE_URL`
-- optional `FITBIT_STATIC_PAYLOAD`
-
-Useful worker env vars:
-
-- `WORKER_BASE_IDLE_SLEEP_SECONDS`
-- `WORKER_MAX_IDLE_SLEEP_SECONDS`
-- `WORKER_BACKOFF_MULTIPLIER`
-- `WORKER_USER_BATCH_SIZE`
-- `WORKER_REQUEST_BATCH_SIZE`
-- `WORKER_LOCK_TTL_SECONDS`
-- `WORKER_OWNER_ID`
-- `WORKER_HEALTH_PORT`
-
-Health endpoint:
-
-```bash
-curl http://localhost:3001/healthz
-```
-
-### Docker Compose Worker
-
-Start worker with the local stack:
-
-```bash
-docker compose up --build
-```
-
-Or worker only:
-
-```bash
-docker compose up --build worker
-```
-
-### Troubleshooting
-
-- If requests remain `pending`, verify migrations are at head.
-- If multiple workers run, per-user TTL locks in `worker_locks` prevent concurrent processing.
-- If the healthcheck fails, verify worker logs and `WORKER_HEALTH_PORT`.
+Use `WORKER_HEALTH_HOST` and `WORKER_HEALTH_PORT` for the listener. The idle loop honors
+`WORKER_BASE_IDLE_SLEEP_SECONDS`, `WORKER_MAX_IDLE_SLEEP_SECONDS` and
+`WORKER_BACKOFF_MULTIPLIER`. `WORKER_REQUEST_BATCH_SIZE` limits the batch when an extractor
+is supplied.

@@ -399,6 +399,21 @@ class CalorieFeatures(FeatureSetMixin, Base):
     net_calories_kcal: Mapped[int | None] = mapped_column(sa.Integer)
 
 
+class QuestionnaireVersion(Base):
+    """Append-only release identities. The full definitions ship in registry.json."""
+
+    __tablename__ = "questionnaire_versions"
+    __table_args__ = (
+        sa.CheckConstraint("btrim(version) <> ''", name="ck_questionnaire_version_name"),
+        sa.CheckConstraint(
+            "definition_sha256 ~ '^[0-9a-f]{64}$'", name="ck_questionnaire_definition_sha256"
+        ),
+    )
+
+    version: Mapped[str] = mapped_column(sa.Text, primary_key=True)
+    definition_sha256: Mapped[str] = mapped_column(sa.Text)
+
+
 class MoodEntry(Base):
     __tablename__ = "mood_entries"
     __table_args__ = (
@@ -417,7 +432,7 @@ class MoodEntry(Base):
             "(revision = 1 AND revised_at IS NULL) OR (revision > 1 AND revised_at IS NOT NULL)",
             name="ck_mood_entries_revision",
         ),
-        # PostgreSQL accepts UNKNOWN in a CHECK. Require TRUE to reject missing v1 metadata.
+        # PostgreSQL accepts UNKNOWN in a CHECK. Require TRUE to reject missing metadata.
         sa.CheckConstraint(
             """
             (
@@ -427,7 +442,7 @@ class MoodEntry(Base):
                         prompt_id, answered_at, clock_quality, pleasantness, activation, energy,
                         stress, activity, social, location) = 0)
                 OR
-                (schema_version = 1 AND questionnaire_version = 'v1'
+                (schema_version = 1 AND questionnaire_version IS NOT NULL
                     AND client_event_id IS NOT NULL AND btrim(time_zone) <> ''
                     AND clock_quality IN ('unknown', 'trusted', 'suspect')
                     AND answered_at >= entry_at
@@ -462,7 +477,14 @@ class MoodEntry(Base):
     # Schema 0 keeps the original categorical rows. Schema 1 reuses entry_at for
     # observed_at and created_at for received_at without reconstructing legacy times.
     schema_version: Mapped[int] = mapped_column(sa.SmallInteger, server_default=sa.text("0"))
-    questionnaire_version: Mapped[str | None] = mapped_column(sa.Text)
+    questionnaire_version: Mapped[str | None] = mapped_column(
+        sa.Text,
+        sa.ForeignKey(
+            "questionnaire_versions.version",
+            name="fk_mood_entries_questionnaire_version",
+            ondelete="RESTRICT",
+        ),
+    )
     client_event_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     time_zone: Mapped[str | None] = mapped_column(sa.Text)
     source: Mapped[str | None] = mapped_column(sa.Text)

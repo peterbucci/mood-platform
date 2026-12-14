@@ -20,7 +20,7 @@ from app.repositories.integration_settings_repository import IntegrationSettings
 from app.services.fitbit_api_client import FitbitApiClient
 from app.services.fitbit_integration_settings_service import FitbitIntegrationSettingsService
 from app.services.fitbit_token_service import FitbitTokenService
-from app.settings import Settings, get_settings
+from app.settings import ProviderConfigurationError, Settings, get_settings
 
 logger = logging.getLogger(__name__)
 
@@ -665,13 +665,15 @@ class FitbitSignalPullClient:
         return _missing_signal(reason="request_error")
 
 
-def build_fitbit_client(*, session_factory: sessionmaker[Session]) -> object:
+def build_fitbit_client(*, session_factory: sessionmaker[Session]) -> StaticFitbitPayloadClient:
+    """Keep isolated legacy fixture replay, with no fallback to a live Fitbit client."""
+    del session_factory
     static_client = StaticFitbitPayloadClient()
     if static_client.is_configured:
         logger.info("Using static Fitbit payload client.")
         return static_client
 
-    return FitbitSignalPullClient(session_factory=session_factory)
+    raise ProviderConfigurationError("Fitbit is retired. Use a synthetic fixture for replay.")
 
 
 def _present_signal(*, payload: dict[str, Any], raw_status: int) -> dict[str, Any]:

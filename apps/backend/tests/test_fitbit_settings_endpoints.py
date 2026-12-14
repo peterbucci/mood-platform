@@ -8,7 +8,6 @@ from pathlib import Path
 
 import psycopg
 from app.db import session as db_session
-from app.main import app
 from app.services.encryption_service import build_encryption_service
 from owner_client import owner_client
 from psycopg import sql
@@ -19,7 +18,7 @@ ALEMBIC_CONFIG = ROOT_DIR / "apps" / "backend" / "alembic.ini"
 TEST_ENCRYPTION_KEY = "Qv2K-KSS7eDYAf9H2JWzImrxNr7AWyP3w7k3TKTKuig="
 
 
-def test_get_fitbit_settings_returns_masked_values(monkeypatch) -> None:
+def test_get_fitbit_settings_returns_masked_values(legacy_app, monkeypatch) -> None:
     with _temporary_database() as database_url:
         _run_alembic_upgrade(database_url=database_url)
         _seed_fitbit_integration_settings(
@@ -33,7 +32,7 @@ def test_get_fitbit_settings_returns_masked_values(monkeypatch) -> None:
         )
         _configure_runtime_env(monkeypatch=monkeypatch, database_url=database_url)
 
-        with owner_client(app) as client:
+        with owner_client(legacy_app) as client:
             response = client.get("/settings/fitbit")
 
         assert response.status_code == 200
@@ -50,12 +49,12 @@ def test_get_fitbit_settings_returns_masked_values(monkeypatch) -> None:
         db_session._session_factory.cache_clear()
 
 
-def test_put_fitbit_settings_stores_and_masks_values(monkeypatch) -> None:
+def test_put_fitbit_settings_stores_and_masks_values(legacy_app, monkeypatch) -> None:
     with _temporary_database() as database_url:
         _run_alembic_upgrade(database_url=database_url)
         _configure_runtime_env(monkeypatch=monkeypatch, database_url=database_url)
 
-        with owner_client(app) as client:
+        with owner_client(legacy_app) as client:
             response = client.put(
                 "/settings/fitbit",
                 json={
@@ -110,7 +109,9 @@ def test_put_fitbit_settings_stores_and_masks_values(monkeypatch) -> None:
         db_session._session_factory.cache_clear()
 
 
-def test_put_fitbit_settings_preserves_existing_client_secret_when_omitted(monkeypatch) -> None:
+def test_put_fitbit_settings_preserves_existing_client_secret_when_omitted(
+    legacy_app, monkeypatch
+) -> None:
     with _temporary_database() as database_url:
         _run_alembic_upgrade(database_url=database_url)
         _seed_fitbit_integration_settings(
@@ -124,7 +125,7 @@ def test_put_fitbit_settings_preserves_existing_client_secret_when_omitted(monke
         )
         _configure_runtime_env(monkeypatch=monkeypatch, database_url=database_url)
 
-        with owner_client(app) as client:
+        with owner_client(legacy_app) as client:
             response = client.put(
                 "/settings/fitbit",
                 json={
@@ -156,12 +157,12 @@ def test_put_fitbit_settings_preserves_existing_client_secret_when_omitted(monke
         db_session._session_factory.cache_clear()
 
 
-def test_put_fitbit_settings_validates_required_fields(monkeypatch) -> None:
+def test_put_fitbit_settings_validates_required_fields(legacy_app, monkeypatch) -> None:
     with _temporary_database() as database_url:
         _run_alembic_upgrade(database_url=database_url)
         _configure_runtime_env(monkeypatch=monkeypatch, database_url=database_url)
 
-        with owner_client(app) as client:
+        with owner_client(legacy_app) as client:
             response = client.put(
                 "/settings/fitbit",
                 json={

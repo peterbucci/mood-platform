@@ -8,16 +8,8 @@ from starlette.datastructures import Headers, MutableHeaders
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-# The integration handlers separately check one-time state or a signed request body.
-PUBLIC_ROUTES = frozenset(
-    {
-        ("GET", "/health/live"),
-        ("GET", "/health/ready"),
-        ("GET", "/fitbit/oauth/callback"),
-        ("GET", "/fitbit/webhook"),
-        ("POST", "/fitbit/webhook"),
-    }
-)
+# Retired provider callbacks and webhooks no longer accept unauthenticated requests.
+PUBLIC_ROUTES = frozenset({("GET", "/health/live"), ("GET", "/health/ready")})
 
 
 def _owner_error(scope: Scope) -> JSONResponse | None:

@@ -38,29 +38,23 @@ spoken. With a keyboard, move through the four scales, activate an option, clear
 failed save. Open the saved entry, correct one score and confirm deletion removes it from history.
 Check small displays and large text. These are manual checks beyond the Jest suite.
 
-## Fitbit Connection Status And Settings
+## Wearable sync and history
 
-Implemented:
+After owner enrollment, **Settings → Wearable sync** loads the authenticated
+[wearable status](../backend/README.md#wearable-status). **Refresh status** checks local setup.
+The app handles disconnected, migration required, demo and connected states. If the lookup fails,
+use **Try again** or verify the owner key. Check-ins work without a wearable.
 
-- `Settings` screen loads Fitbit OAuth connection status from the backend
-- UI states for:
-  - loading
-  - disconnected
-  - connected
-  - error
-- Connect action opens Fitbit OAuth start flow
-- Disconnect action calls the backend unlink endpoint
-- Refresh action re-checks status
-- Reusable `FitbitConnectionCard` component for connected and disconnected states
-- Backend-managed Fitbit integration configuration form with masked secret fields
+Fitbit setup and sync have ended. An existing connection will require fresh consent when
+[Google Health access](https://github.com/peterbucci/mood-platform/issues/131) is available.
+Dashboard, Requests and Features still display older records. The
+[history hook](../../apps/frontend/src/hooks/useRequestHistory.ts) loads previous requests
+without polling the retired queue. Use Diary for new observations.
 
-Backend endpoints used:
-
-- `GET /fitbit/oauth/status`
-- `POST /fitbit/oauth/start` returns an HTTPS authorization URL. Only that URL opens in the browser.
-- `POST /fitbit/oauth/unlink`
-- `GET /settings/fitbit`
-- `PUT /settings/fitbit`
+Planned work covers [diary summaries](https://github.com/peterbucci/mood-platform/issues/133),
+[four rating trends](https://github.com/peterbucci/mood-platform/issues/134),
+[Health Data navigation](https://github.com/peterbucci/mood-platform/issues/147) and
+[entry-specific sensor details](https://github.com/peterbucci/mood-platform/issues/148).
 
 ## Frontend API Client And Environment Config
 
@@ -75,7 +69,7 @@ Implemented:
 - Shared error helpers in `src/api/errors.ts`
 - Typed endpoint modules:
   - `src/api/diary.ts`
-  - `src/api/fitbit.ts`
+  - `src/api/wearables.ts`
   - `src/api/requests.ts`
   - `src/api/features.ts`
 
@@ -91,8 +85,9 @@ EXPO_PUBLIC_API_BASE_URL=https://diary.example.test
 ```
 
 For synthetic development, use `http://localhost:8000` or `http://127.0.0.1:8000` on a local
-simulator, or `http://10.0.2.2:8000` on the Android emulator. A physical device needs a trusted
-HTTPS endpoint it can reach. On a physical device localhost refers to the device itself.
+simulator, or `http://10.0.2.2:8000` on the Android emulator. The USB launcher below forwards
+the phone's loopback ports to the development computer. For a phone connecting over a network,
+use a trusted HTTPS endpoint.
 
 1. Configure [owner access on the server](../backend/owner-access.md). Never set an Expo
    environment variable for the key or include it in a deep link.
@@ -110,6 +105,36 @@ requests to the backend. A different server URL requires fresh enrollment. Conti
 synthetic data until the device, network and database are secured and tested.
 
 ## Run
+
+### Android phone over USB
+
+After [first-time setup](../getting-started.md), enable USB debugging in Android Developer
+options. Connect one unlocked phone with a data cable and accept the computer's debugging
+prompt. From the repository root, run this command and leave the terminal open.
+
+```powershell
+python .\scripts\start_local.py --phone
+```
+
+The launcher updates the computer's npm dependencies if needed, waits up to 90 seconds
+for a USB phone and ignores emulators. It keeps any installed Expo Go 58.x. If Expo Go
+is missing or older, it downloads [Expo Go 58.0.7](https://github.com/expo/expo-go-releases/releases/tag/Expo-Go-58.0.7),
+checks the APK's SHA-256 and installs it over USB. Approve the installation if Android asks.
+If direct installation fails, the launcher opens Google Play and waits up to four minutes
+for you to tap **Install** or **Update**. Startup continues after it confirms Expo Go 58.x.
+The launcher never uninstalls Expo Go or downgrades a newer version.
+
+For the Android emulator, run the same command without `--phone`. The launcher uses a
+running emulator or boots the first available Android virtual device. It applies the
+same installation check to that emulator only.
+
+The `mood-platform-diary` Docker project has its own test database. ADB forwards the API
+on port 8000 and Metro on port 8082. Confirm that **Settings → Owner access** shows
+`http://127.0.0.1:8000` before enrolling. Use synthetic entries only. Press Ctrl+C to
+stop Metro and release the USB forwards. To stop the test backend and keep the database,
+run `python .\scripts\start_local.py --stop`.
+
+### Manual Expo startup
 
 From the repo root:
 

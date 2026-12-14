@@ -1,13 +1,15 @@
 """Owner access boundary. All credentials and service results are synthetic."""
 
 import secrets
-from unittest.mock import Mock
+from unittest.mock import MagicMock, Mock, call
+from uuid import uuid4
 
 import pytest
-from app.dependencies import get_feature_request_service, get_health_service
+from app.dependencies import get_diary_service, get_health_service
 from app.main import app
 from fastapi.testclient import TestClient
-from scripts.seed_recent_requests_features_labels import _demo_database_url
+
+from scripts import seed_recent_requests_features_labels as seeder
 
 
 def _bearer(key: str) -> dict[str, str]:
@@ -17,13 +19,7 @@ def _bearer(key: str) -> dict[str, str]:
 def test_all_private_operations_require_a_single_bearer(monkeypatch) -> None:
     key = secrets.token_urlsafe(32)
     monkeypatch.setenv("OWNER_API_KEY", key)
-    public = {
-        ("get", "/health/live"),
-        ("get", "/health/ready"),
-        ("get", "/fitbit/oauth/callback"),
-        ("get", "/fitbit/webhook"),
-        ("post", "/fitbit/webhook"),
-    }
+    public = {("get", "/health/live"), ("get", "/health/ready")}
     operations = {
         (verb, path)
         for path, methods in app.openapi()["paths"].items()
@@ -31,21 +27,28 @@ def test_all_private_operations_require_a_single_bearer(monkeypatch) -> None:
         if verb in {"get", "post", "patch", "put", "delete"}
     }
     assert public <= operations
-    # Also cover unregistered routes. New API paths default to the same protection.
+    # Also cover routes outside OpenAPI, including retired provider callbacks.
     extra = {
         ("get", "/diary/summary"),
+        ("get", "/wearables/status"),
         ("get", "/exports"),
         ("get", "/debug"),
+        ("get", "/docs"),
         ("get", "/openapi.json"),
         ("get", "/health/private"),
-        ("delete", "/fitbit/webhook"),
-        ("post", "/fitbit/oauth/callback"),
+        ("get", "/health/live/"),
+        ("post", "/health/ready"),
+        ("head", "/health/live"),
+        ("get", "/fitbit/webhook"),
+        ("post", "/fitbit/webhook"),
+        ("get", "/fitbit/oauth/callback"),
     }
     with TestClient(app) as client:
         for verb, path in sorted((operations - public) | extra):
             response = client.request(verb, path)
             assert response.status_code == 401, (verb, path)
             assert response.headers["www-authenticate"] == "Bearer"
+            assert response.headers["cache-control"] == "no-store"
 
         probe = client.get("/owner/session", headers=_bearer(key))
         assert probe.status_code == 204
@@ -69,37 +72,52 @@ def test_no_permissive_default(monkeypatch, value: str | None) -> None:
     else:
         monkeypatch.setenv("OWNER_API_KEY", value)
     with TestClient(app) as client:
-        assert client.get("/requests", headers=_bearer(value or "x")).status_code == 503
+        for method, path in (
+            ("GET", "/wearables/status"),
+            ("POST", "/diary"),
+            ("DELETE", f"/diary/{uuid4()}"),
+        ):
+            assert client.request(method, path, headers=_bearer(value or "x")).status_code == 503
         assert client.get("/health/live").json() == {"status": "alive"}
 
 
 def test_demo_and_rotated_keys_cannot_read_write_or_delete(monkeypatch, caplog) -> None:
     service = Mock()
-    service.list_requests.return_value = []
-    service.create_request.return_value = ("test-id", "pending")
-    service.delete_request.return_value = {"id": "test-id"}
-    monkeypatch.setitem(app.dependency_overrides, get_feature_request_service, lambda: service)
+    service.history.return_value = []
+    monkeypatch.setitem(app.dependency_overrides, get_diary_service, lambda: service)
     owner, demo, replacement = (secrets.token_urlsafe(32) for _ in range(3))
+    prompt_id, entry_id = uuid4(), uuid4()
     operations = [
-        ("GET", "/requests"),
-        ("POST", "/features/request"),
-        ("DELETE", "/requests/test-id"),
+        ("GET", "/diary", 200),
+        ("POST", f"/diary/prompts/{prompt_id}/skip", 204),
+        ("DELETE", f"/diary/{entry_id}", 204),
     ]
     with TestClient(app) as client:
         for current, invalid in [(owner, demo), (replacement, owner)]:
             monkeypatch.setenv("OWNER_API_KEY", current)
             service.reset_mock()
-            for method, path in operations:
+            for method, path, _ in operations:
                 response = client.request(method, path, headers=_bearer(invalid))
                 assert response.status_code == 401
                 assert invalid not in response.text
+            # An invalid key is rejected before parsing untrusted input.
+            response = client.post(
+                "/diary",
+                content=b"{",
+                headers={**_bearer(invalid), "Content-Type": "application/json"},
+            )
+            assert response.status_code == 401
             assert not service.mock_calls
 
-            for method, path in operations:
+            for method, path, expected in operations:
                 response = client.request(method, path, headers=_bearer(current))
-                assert response.status_code == 200
+                assert response.status_code == expected
                 assert response.headers["cache-control"] == "no-store"
-            assert len(service.mock_calls) == len(operations)
+            assert service.mock_calls == [
+                call.history(20, 0),
+                call.skip(prompt_id),
+                call.delete(entry_id),
+            ]
     assert all(token not in caplog.text for token in (owner, demo, replacement))
 
 
@@ -120,7 +138,7 @@ def test_demo_requires_separate_database_even_with_different_credentials(monkeyp
     monkeypatch.setenv("DATABASE_URL", "postgresql://owner@localhost/mood_demo_1")
     monkeypatch.delenv("DEMO_DATABASE_URL", raising=False)
     with pytest.raises(ValueError, match="DEMO_DATABASE_URL"):
-        _demo_database_url()
+        seeder._demo_database_url()
 
     for unsafe in (
         "postgresql://demo@localhost/mood_demo_1",
@@ -130,7 +148,31 @@ def test_demo_requires_separate_database_even_with_different_credentials(monkeyp
     ):
         monkeypatch.setenv("DEMO_DATABASE_URL", unsafe)
         with pytest.raises(ValueError):
-            _demo_database_url()
+            seeder._demo_database_url()
 
     monkeypatch.setenv("DEMO_DATABASE_URL", "postgresql://demo@localhost/mood_demo_2")
-    assert _demo_database_url().database == "mood_demo_2"
+    assert seeder._demo_database_url().database == "mood_demo_2"
+
+
+def test_demo_seeder_checks_connected_database_before_cleanup(monkeypatch) -> None:
+    monkeypatch.setenv("DATABASE_URL", "postgresql://owner@localhost/private")
+    monkeypatch.setenv("DEMO_DATABASE_URL", "postgresql://demo@localhost/mood_demo")
+    # Even if a connection is misdirected after validating its URL, no data may be touched.
+    session_factory = MagicMock()
+    session = session_factory.return_value.__enter__.return_value
+    session.scalar.return_value = "private"
+    monkeypatch.setattr(seeder.sa, "create_engine", Mock())
+    monkeypatch.setattr(seeder.sa.orm, "Session", session_factory)
+    config = seeder.SeedConfig(
+        count=1,
+        days=1,
+        user_id=str(uuid4()),
+        source="test",
+        append=False,
+        seed=1,
+        fulfilled_ratio=1.0,
+    )
+    with pytest.raises(ValueError, match="Connected database"):
+        seeder.seed_recent_requests_features_labels(config)
+    assert len(session.method_calls) == 1
+    session.scalar.assert_called_once()
