@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.db import session as db_session
 from app.db.session import get_db_session
+from app.repositories.diary_repository import DiaryRepository
 from app.repositories.feature_repository import FeatureRepository
 from app.repositories.feature_request_repository import FeatureRequestRepository
 from app.repositories.feature_set_repository import FeatureSetRepository
@@ -19,6 +20,7 @@ from app.repositories.postgres import PostgresRepository
 from app.repositories.redis import RedisRepository
 from app.repositories.request_feature_delete_repository import RequestFeatureDeleteRepository
 from app.repositories.webhook_job_repository import WebhookJobRepository
+from app.services.diary_service import DiaryService
 from app.services.feature_request_service import FeatureRequestService
 from app.services.feature_service import FeatureService
 from app.services.fitbit_data_client import build_fitbit_client
@@ -51,6 +53,13 @@ def get_health_service(
     return HealthService(
         postgres_repository=postgres_repository,
         redis_repository=redis_repository,
+    )
+
+
+def get_diary_service(db_session: Annotated[Session, Depends(get_db_session)]) -> DiaryService:
+    return DiaryService(
+        DiaryRepository(db_session, get_owner_user_id()),
+        get_settings().FEATURE_EXTRACTOR_VERSION,
     )
 
 

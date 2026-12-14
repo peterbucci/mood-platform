@@ -1,0 +1,61 @@
+from collections.abc import Generator
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+
+from app.dependencies import get_diary_service
+from app.schemas.diary import CheckIn, Correction, DiaryEntry
+from app.services.diary_service import (
+    DiaryConflict,
+    DiaryService,
+    InvalidCorrection,
+    MissingEntry,
+)
+
+
+def diary_errors() -> Generator[None]:
+    try:
+        yield
+    except MissingEntry as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except DiaryConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except InvalidCorrection as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+router = APIRouter(prefix="/diary", tags=["diary"], dependencies=[Depends(diary_errors)])
+Diary = Annotated[DiaryService, Depends(get_diary_service)]
+
+
+@router.post("", status_code=status.HTTP_201_CREATED)
+def submit(payload: CheckIn, diary: Diary) -> DiaryEntry:
+    return diary.submit(payload)
+
+
+@router.get("")
+def history(
+    diary: Diary, limit: int = Query(20, ge=1, le=100), offset: int = Query(0, ge=0)
+) -> list[DiaryEntry]:
+    return diary.history(limit, offset)
+
+
+@router.get("/{entry_id}")
+def detail(entry_id: UUID, diary: Diary) -> DiaryEntry:
+    return diary.get(entry_id)
+
+
+@router.patch("/{entry_id}")
+def correct(entry_id: UUID, patch: Correction, diary: Diary) -> DiaryEntry:
+    return diary.correct(entry_id, patch)
+
+
+@router.delete("/{entry_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete(entry_id: UUID, diary: Diary) -> None:
+    diary.delete(entry_id)
+
+
+@router.post("/prompts/{prompt_id}/skip", status_code=status.HTTP_204_NO_CONTENT)
+def skip(prompt_id: UUID, diary: Diary) -> None:
+    diary.skip(prompt_id)
