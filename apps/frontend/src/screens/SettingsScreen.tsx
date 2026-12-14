@@ -14,6 +14,7 @@ import LoadingState from "../components/states/LoadingState";
 import AppButton from "../components/ui/AppButton";
 import AppCard from "../components/ui/AppCard";
 import InfoText from "../components/ui/InfoText";
+import OwnerAccessCard from "../components/settings/OwnerAccessCard";
 import SettingsSectionHeader from "../components/settings/SettingsSectionHeader";
 import { isApiError } from "../api/errors";
 import {
@@ -41,6 +42,24 @@ const EMPTY_CONFIG_FORM: FitbitConfigurationFormValues = {
 type SecretFieldName = "clientSecret" | "webhookSecret";
 
 export default function SettingsScreen() {
+  const [enrolled, setEnrolled] = useState(false);
+  const [version, setVersion] = useState(0);
+  const onAccessChange = useCallback((available: boolean) => {
+    setEnrolled(available);
+    // Drop previously loaded Fitbit settings and refresh with the replacement key.
+    setVersion((previous) => previous + 1);
+  }, []);
+
+  return (
+    <View style={styles.container}>
+      <Text style={styles.pageTitle}>Settings</Text>
+      <OwnerAccessCard onAccessChange={onAccessChange} />
+      {enrolled ? <FitbitSettings key={version} /> : null}
+    </View>
+  );
+}
+
+function FitbitSettings() {
   const [status, setStatus] = useState<FitbitConnectionStatus | null>(null);
   const [errorMessage, setErrorMessage] = useState<string>(DEFAULT_CONNECTION_ERROR_MESSAGE);
   const [busyAction, setBusyAction] = useState<"connect" | "disconnect" | null>(null);
@@ -339,8 +358,10 @@ export default function SettingsScreen() {
     <View style={styles.container}>
       <View style={styles.pageHeader}>
         <View style={styles.pageHeaderCopy}>
-          <Text style={styles.pageTitle}>Settings</Text>
-          <Text style={styles.pageSubtitle}>Manage integrations and account connections.</Text>
+          <SettingsSectionHeader
+            title="Fitbit Integration"
+            subtitle="Connection status, OAuth credentials, and webhook configuration."
+          />
         </View>
         <Pressable
           accessibilityRole="button"
@@ -357,11 +378,6 @@ export default function SettingsScreen() {
           </Text>
         </Pressable>
       </View>
-
-      <SettingsSectionHeader
-        title="Fitbit Integration"
-        subtitle="Connection status, OAuth credentials, and webhook configuration."
-      />
 
       {!status && errorMessage ? (
         <AppCard style={styles.stateCard} tone="danger">
@@ -429,10 +445,6 @@ const styles = StyleSheet.create({
   pageHeaderCopy: {
     flex: 1,
     gap: spacing.xxs
-  },
-  pageSubtitle: {
-    ...typography.body,
-    color: colors.textSecondary
   },
   pageTitle: {
     ...typography.title,

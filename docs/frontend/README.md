@@ -40,7 +40,7 @@ Implemented:
 Backend endpoints used:
 
 - `GET /fitbit/oauth/status`
-- `GET /fitbit/oauth/start`
+- `POST /fitbit/oauth/start` returns an HTTPS authorization URL. Only that URL opens in the browser.
 - `POST /fitbit/oauth/unlink`
 - `GET /settings/fitbit`
 - `PUT /settings/fitbit`
@@ -61,33 +61,42 @@ Implemented:
   - `src/api/requests.ts`
   - `src/api/features.ts`
 
-## Environment Variable
+## Server address and owner access
 
-Set:
+Set `EXPO_PUBLIC_API_BASE_URL` in the Expo environment. This URL is public and embedded in
+the app. Use the final HTTPS address of your trusted API with no redirects, credentials, query
+or fragment. On native platforms redirects can be handled below the JavaScript layer. Do not
+rely on the client to stop a redirect at a misconfigured server or reverse proxy.
 
 ```bash
-EXPO_PUBLIC_API_BASE_URL=http://<backend-host>:8000
+EXPO_PUBLIC_API_BASE_URL=https://diary.example.test
 ```
 
-Examples:
+For synthetic development, use `http://localhost:8000` or `http://127.0.0.1:8000` on a local
+simulator, or `http://10.0.2.2:8000` on the Android emulator. A physical device needs a trusted
+HTTPS endpoint it can reach. On a physical device localhost refers to the device itself.
 
-- Android emulator to local machine: `http://10.0.2.2:8000`
-- iOS simulator to local machine: `http://localhost:8000`
-- Physical device on the same LAN: `http://<your-lan-ip>:8000`
-- Tunnel: `https://<subdomain>.ngrok.app`
+1. Configure [owner access on the server](../backend/owner-access.md). Never set an Expo
+   environment variable for the key or include it in a deep link.
+2. In **Settings → Owner access**, confirm the server address. Enter the key in the masked
+   field and choose **Verify and save**. The app checks `GET /owner/session` with a bearer
+   header and requires a 204 response before replacing a saved key. A rejected key leaves
+   the previous credential intact. Requests to private routes use the same header.
+3. After server rotation, repeat enrollment with the new key on each authorized device.
+   **Forget key** removes the local credential only. Rotate it on the server to revoke access
+   for a lost device.
 
-Important:
-
-- `localhost` usually does not work on a physical device.
-- The API base URL must be a full absolute URL including protocol.
-- Frontend startup fails clearly if `EXPO_PUBLIC_API_BASE_URL` is missing or invalid.
+Expo SecureStore holds the key on iOS and Android. Web sessions keep it only in memory and
+require enrollment after reload. Use a same-origin web deployment or a proxy that routes API
+requests to the backend. A different server URL requires fresh enrollment. Continue using
+synthetic data until the device, network and database are secured and tested.
 
 ## Run
 
 From the repo root:
 
 ```bash
-npm install
+npm ci
 npm run --workspace apps/frontend start
 ```
 

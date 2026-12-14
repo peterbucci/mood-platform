@@ -25,4 +25,8 @@ def health_ready(
         return {"status": "ready", "checks": checks}
 
     response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
-    return {"status": "not_ready", "checks": checks}
+    # Public probes must never echo driver exceptions, hostnames or credentials.
+    return {
+        "status": "not_ready",
+        "checks": {key: "ok" if value == "ok" else "unavailable" for key, value in checks.items()},
+    }

@@ -1,3 +1,7 @@
+export {};
+
+jest.mock("./ownerKey", () => ({ readOwnerKey: async () => "t".repeat(32) }));
+
 type MockResponseOptions = {
   body?: unknown;
   status: number;
@@ -17,7 +21,7 @@ function createMockResponse({ body, status }: MockResponseOptions): Response {
 describe("requests api module", () => {
   beforeEach(() => {
     jest.resetModules();
-    process.env.EXPO_PUBLIC_API_BASE_URL = "http://api.example.test";
+    process.env.EXPO_PUBLIC_API_BASE_URL = "https://api.example.test";
     global.fetch = jest.fn();
   });
 
@@ -32,7 +36,7 @@ describe("requests api module", () => {
 
     expect(response).toEqual({ requestId: "r-1", status: "pending" });
     expect(global.fetch).toHaveBeenCalledWith(
-      "http://api.example.test/features/request",
+      "https://api.example.test/features/request",
       expect.objectContaining({ method: "POST" })
     );
   });
@@ -52,7 +56,7 @@ describe("requests api module", () => {
     });
 
     expect(global.fetch).toHaveBeenCalledWith(
-      "http://api.example.test/features/request",
+      "https://api.example.test/features/request",
       expect.objectContaining({
         body: JSON.stringify({
           clientFeatures: {
@@ -96,10 +100,10 @@ describe("requests api module", () => {
     expect(requests).toHaveLength(1);
     expect(pendingCount).toBe(3);
     expect((global.fetch as jest.Mock).mock.calls[0][0]).toBe(
-      "http://api.example.test/requests?limit=5&offset=2"
+      "https://api.example.test/requests?limit=5&offset=2"
     );
     expect((global.fetch as jest.Mock).mock.calls[1][0]).toBe(
-      "http://api.example.test/requests/pending/count"
+      "https://api.example.test/requests/pending/count"
     );
   });
 
@@ -117,7 +121,7 @@ describe("requests api module", () => {
 
     expect(deleted).toEqual({ id: "r-delete" });
     expect(global.fetch).toHaveBeenCalledWith(
-      "http://api.example.test/requests/r-delete",
+      "https://api.example.test/requests/r-delete",
       expect.objectContaining({ method: "DELETE" })
     );
   });

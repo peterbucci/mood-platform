@@ -10,7 +10,7 @@ from pathlib import Path
 import psycopg
 from app.db import session as db_session
 from app.main import app
-from fastapi.testclient import TestClient
+from owner_client import owner_client
 from psycopg import sql
 from sqlalchemy.engine import make_url
 
@@ -31,7 +31,7 @@ def test_delete_feature_success(monkeypatch) -> None:
             created_at=1700001000,
         )
 
-        with TestClient(app) as client:
+        with owner_client(app) as client:
             response = client.delete("/features/feat_delete_1")
 
         assert response.status_code == 200
@@ -51,7 +51,7 @@ def test_delete_feature_returns_404_when_missing(monkeypatch) -> None:
         _run_alembic_upgrade(database_url=database_url)
         _configure_runtime_env(monkeypatch=monkeypatch, database_url=database_url)
 
-        with TestClient(app) as client:
+        with owner_client(app) as client:
             response = client.delete("/features/does-not-exist")
 
         assert response.status_code == 404
@@ -73,7 +73,7 @@ def test_delete_feature_returns_404_for_other_user(monkeypatch) -> None:
             created_at=1700001001,
         )
 
-        with TestClient(app) as client:
+        with owner_client(app) as client:
             response = client.delete("/features/feat_delete_other_user")
 
         assert response.status_code == 404
@@ -121,7 +121,7 @@ def test_delete_feature_deletes_linked_request_and_label(monkeypatch) -> None:
             request_id=request_id,
         )
 
-        with TestClient(app) as client:
+        with owner_client(app) as client:
             response = client.delete(f"/features/{feature_id}")
 
         assert response.status_code == 200
@@ -180,7 +180,7 @@ def test_delete_feature_deletes_all_requests_linked_to_snapshot(monkeypatch) -> 
             feature_id=feature_id,
         )
 
-        with TestClient(app) as client:
+        with owner_client(app) as client:
             response = client.delete(f"/features/{feature_id}")
 
         assert response.status_code == 200

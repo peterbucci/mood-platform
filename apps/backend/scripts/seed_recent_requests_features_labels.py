@@ -5,6 +5,7 @@ import argparse
 import json
 import os
 import random
+import re
 import sys
 import uuid
 from dataclasses import dataclass
@@ -16,12 +17,10 @@ import sqlalchemy as sa
 # Allow running as a script from repo root:
 # python apps/backend/scripts/seed_recent_requests_features_labels.py
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
-REPO_ROOT = Path(__file__).resolve().parents[3]
 if str(BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(BACKEND_ROOT))
 
 from app.db.models import Feature, FeatureRequest, Label, User
-from app.db.session import _session_factory
 from app.services.mood_entry_service import get_owner_user_id
 
 FULFILLED_STATUS = "fulfilled"
@@ -93,34 +92,23 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _extract_database_url_from_env_file(env_path: Path) -> str | None:
-    if not env_path.exists():
-        return None
+def _demo_database_url() -> sa.engine.URL:
+    """Never fall back to the server's database or its cached session factory."""
+    raw = os.getenv("DEMO_DATABASE_URL", "").strip()
+    if not raw:
+        raise ValueError("Set DEMO_DATABASE_URL explicitly for the disposable demo.")
+    target = sa.engine.make_url(raw)
+    if (
+        target.drivername not in {"postgresql", "postgresql+psycopg"}
+        or not re.fullmatch(r"mood_demo(?:_[a-z0-9]+)*", target.database or "")
+        or set(target.query) - {"sslmode", "sslrootcert"}
+    ):
+        raise ValueError("Use a dedicated PostgreSQL database named mood_demo or mood_demo_*.")
 
-    for raw_line in env_path.read_text(encoding="utf-8").splitlines():
-        line = raw_line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        key, value = line.split("=", 1)
-        if key.strip() != "DATABASE_URL":
-            continue
-        cleaned = value.strip().strip('"').strip("'")
-        if cleaned:
-            return cleaned
-    return None
-
-
-def _ensure_database_url_available() -> None:
-    if os.getenv("DATABASE_URL", "").strip():
-        return
-
-    candidate_paths = [REPO_ROOT / ".env", BACKEND_ROOT / ".env"]
-    for env_path in candidate_paths:
-        extracted = _extract_database_url_from_env_file(env_path)
-        if extracted:
-            os.environ["DATABASE_URL"] = extracted
-            print(f"Loaded DATABASE_URL from {env_path}.")
-            return
+    configured = os.getenv("DATABASE_URL", "").strip()
+    if configured and sa.engine.make_url(configured).database == target.database:
+        raise ValueError("Demo and application database names must be different.")
+    return target.set(drivername="postgresql+psycopg")
 
 
 def _validate_config(args: argparse.Namespace) -> SeedConfig:
@@ -293,8 +281,11 @@ def seed_recent_requests_features_labels(config: SeedConfig) -> None:
     statuses = [FULFILLED_STATUS] * fulfilled_count + [CANCELED_STATUS] * canceled_count
     rng.shuffle(statuses)
 
-    session_factory = _session_factory()
-    with session_factory() as session:
+    demo_url = _demo_database_url()
+    engine = sa.create_engine(demo_url, poolclass=sa.pool.NullPool)
+    with sa.orm.Session(engine, autoflush=False) as session:
+        if session.scalar(sa.select(sa.func.current_database())) != demo_url.database:
+            raise ValueError("Connected database differs from the specified demo database.")
         if not config.append:
             deleted_requests, deleted_features, deleted_labels = _cleanup_previous_seed_rows(
                 session=session,
@@ -393,7 +384,6 @@ def seed_recent_requests_features_labels(config: SeedConfig) -> None:
 def main() -> int:
     parser = _build_parser()
     args = parser.parse_args()
-    _ensure_database_url_available()
 
     try:
         config = _validate_config(args)
@@ -401,8 +391,8 @@ def main() -> int:
     except ValueError as exc:
         parser.error(str(exc))
         return 2
-    except Exception as exc:  # noqa: BLE001
-        print(f"Seeding failed: {exc}", file=sys.stderr)
+    except Exception:  # noqa: BLE001
+        print("Seeding failed. Check the demo connection and schema.", file=sys.stderr)
         return 1
 
     return 0

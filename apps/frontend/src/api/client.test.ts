@@ -1,3 +1,7 @@
+export {};
+
+jest.mock("./ownerKey", () => ({ readOwnerKey: async () => "t".repeat(32) }));
+
 type MockResponseOptions = {
   body?: unknown;
   status: number;
@@ -17,7 +21,7 @@ function createMockResponse({ body, status }: MockResponseOptions): Response {
 describe("api client", () => {
   beforeEach(() => {
     jest.resetModules();
-    process.env.EXPO_PUBLIC_API_BASE_URL = "http://api.example.test";
+    process.env.EXPO_PUBLIC_API_BASE_URL = "https://api.example.test";
     global.fetch = jest.fn();
   });
 
@@ -27,11 +31,11 @@ describe("api client", () => {
     );
 
     // eslint-disable-next-line @typescript-eslint/no-var-requires
-    const { apiGet } = require("./client");
+    const { apiGet } = require("./client") as typeof import("./client");
     return apiGet<{ ok: boolean }>("/health/live").then((payload: { ok: boolean }) => {
       expect(payload.ok).toBe(true);
       expect(global.fetch).toHaveBeenCalledWith(
-        "http://api.example.test/health/live",
+        "https://api.example.test/health/live",
         expect.objectContaining({ method: "GET" })
       );
     });
@@ -43,7 +47,7 @@ describe("api client", () => {
     );
 
     // eslint-disable-next-line @typescript-eslint/no-var-requires
-    const { apiPost } = require("./client");
+    const { apiPost } = require("./client") as typeof import("./client");
     return apiPost<{ success: boolean }>("/features/request", { source: "mobile-app" }).then(
       () => {
         const [, init] = (global.fetch as jest.Mock).mock.calls[0] as [string, RequestInit];
@@ -64,7 +68,7 @@ describe("api client", () => {
     );
 
     // eslint-disable-next-line @typescript-eslint/no-var-requires
-    const { apiGet } = require("./client");
+    const { apiGet } = require("./client") as typeof import("./client");
 
     return expect(apiGet("/features/latest")).rejects.toMatchObject({
       code: "E_INTERNAL",
@@ -80,7 +84,7 @@ describe("api client", () => {
     );
 
     // eslint-disable-next-line @typescript-eslint/no-var-requires
-    const { apiGet } = require("./client");
+    const { apiGet } = require("./client") as typeof import("./client");
     return expect(apiGet("/requests")).rejects.toMatchObject({
       message: "Received malformed JSON response from API.",
       name: "ApiError"

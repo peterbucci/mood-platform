@@ -9,6 +9,8 @@ import {
   unlinkFitbit,
   updateFitbitSettings
 } from "../api/fitbit";
+import { verifyAndSaveOwnerKey } from "../api/client";
+import { forgetOwnerKey, readOwnerKey } from "../api/ownerKey";
 import SettingsScreen from "./SettingsScreen";
 
 jest.mock("@react-navigation/native", () => ({
@@ -18,6 +20,8 @@ jest.mock("@react-navigation/native", () => ({
 }));
 
 jest.mock("../api/fitbit");
+jest.mock("../api/client", () => ({ verifyAndSaveOwnerKey: jest.fn() }));
+jest.mock("../api/ownerKey", () => ({ readOwnerKey: jest.fn(), forgetOwnerKey: jest.fn() }));
 
 const mockedGetFitbitStatus = jest.mocked(getFitbitStatus);
 const mockedGetFitbitSettings = jest.mocked(getFitbitSettings);
@@ -40,11 +44,30 @@ const DEFAULT_SETTINGS_PAYLOAD = {
 describe("SettingsScreen", () => {
   beforeEach(() => {
     jest.resetAllMocks();
+    jest.mocked(readOwnerKey).mockResolvedValue("t".repeat(32));
     mockedUseIsFocused.mockReturnValue(true);
     mockedGetFitbitSettings.mockResolvedValue(DEFAULT_SETTINGS_PAYLOAD);
     mockedStartFitbitOAuth.mockResolvedValue();
     mockedUnlinkFitbit.mockResolvedValue({ success: true });
     mockedUpdateFitbitSettings.mockResolvedValue(DEFAULT_SETTINGS_PAYLOAD);
+  });
+
+  it("enrolls before loading protected settings and forgets the local key", async () => {
+    jest.mocked(readOwnerKey).mockResolvedValue(null);
+    mockedGetFitbitStatus.mockResolvedValue({ connected: false });
+    const { getByLabelText, getByText, queryByText } = render(<SettingsScreen />);
+    await waitFor(() => expect(getByLabelText("Owner key").props.editable).toBe(true));
+    expect(mockedGetFitbitSettings).not.toHaveBeenCalled();
+    const field = getByLabelText("Owner key");
+    expect(field.props.secureTextEntry).toBe(true);
+    fireEvent.changeText(field, "a".repeat(35));
+    fireEvent.press(getByText("Verify and save"));
+    await waitFor(() => expect(getByText("Fitbit not connected")).toBeTruthy());
+    expect(verifyAndSaveOwnerKey).toHaveBeenCalledWith("a".repeat(35));
+    expect(getByLabelText("Owner key").props.value).toBe("");
+    fireEvent.press(getByText("Forget key"));
+    await waitFor(() => expect(queryByText("Fitbit not connected")).toBeNull());
+    expect(forgetOwnerKey).toHaveBeenCalledTimes(1);
   });
 
   it("renders connect prompt when disconnected", async () => {

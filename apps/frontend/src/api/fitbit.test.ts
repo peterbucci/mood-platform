@@ -1,5 +1,7 @@
 import { Linking } from "react-native";
 
+jest.mock("./ownerKey", () => ({ readOwnerKey: async () => "t".repeat(32) }));
+
 type MockResponseOptions = {
   body?: unknown;
   status: number;
@@ -18,8 +20,7 @@ function createMockResponse({ body, status }: MockResponseOptions): Response {
 
 describe("fitbit api module", () => {
   beforeEach(() => {
-    jest.resetModules();
-    process.env.EXPO_PUBLIC_API_BASE_URL = "http://api.example.test";
+    process.env.EXPO_PUBLIC_API_BASE_URL = "https://api.example.test";
     global.fetch = jest.fn();
     jest.spyOn(Linking, "canOpenURL").mockResolvedValue(true);
     jest.spyOn(Linking, "openURL").mockResolvedValue();
@@ -48,18 +49,34 @@ describe("fitbit api module", () => {
 
     expect(status.connected).toBe(true);
     expect(global.fetch).toHaveBeenCalledWith(
-      "http://api.example.test/fitbit/oauth/status",
+      "https://api.example.test/fitbit/oauth/status",
       expect.objectContaining({ method: "GET" })
     );
   });
 
-  it("opens Fitbit OAuth start URL using configured base URL", async () => {
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
+  it("authenticates the start request and opens only the returned provider URL", async () => {
     const { startFitbitOAuth } = require("./fitbit");
+    const authorizationUrl = "https://www.fitbit.com/oauth2/authorize?state=example";
+    (global.fetch as jest.Mock).mockResolvedValueOnce(
+      createMockResponse({ body: { authorizationUrl }, status: 200 })
+    );
     await startFitbitOAuth();
 
-    expect(Linking.canOpenURL).toHaveBeenCalledWith("http://api.example.test/fitbit/oauth/start");
-    expect(Linking.openURL).toHaveBeenCalledWith("http://api.example.test/fitbit/oauth/start");
+    expect(global.fetch).toHaveBeenCalledWith(
+      "https://api.example.test/fitbit/oauth/start",
+      expect.objectContaining({ method: "POST" })
+    );
+    expect(Linking.canOpenURL).toHaveBeenCalledWith(authorizationUrl);
+    expect(Linking.openURL).toHaveBeenCalledWith(authorizationUrl);
+  });
+
+  it("never opens arbitrary device protocols returned by the API", async () => {
+    const { startFitbitOAuth } = require("./fitbit");
+    (global.fetch as jest.Mock).mockResolvedValueOnce(
+      createMockResponse({ body: { authorizationUrl: "file:///local" }, status: 200 })
+    );
+    await expect(startFitbitOAuth()).rejects.toThrow("Invalid Fitbit authorization URL");
+    expect(Linking.openURL).not.toHaveBeenCalled();
   });
 
   it("calls unlink endpoint", async () => {
@@ -73,7 +90,7 @@ describe("fitbit api module", () => {
 
     expect(payload.success).toBe(true);
     expect(global.fetch).toHaveBeenCalledWith(
-      "http://api.example.test/fitbit/oauth/unlink",
+      "https://api.example.test/fitbit/oauth/unlink",
       expect.objectContaining({ method: "POST" })
     );
   });
@@ -102,7 +119,7 @@ describe("fitbit api module", () => {
     expect(settings.clientId).toBe("fitbit-client-id");
     expect(settings.clientSecretMasked).toBe("********1234");
     expect(global.fetch).toHaveBeenCalledWith(
-      "http://api.example.test/settings/fitbit",
+      "https://api.example.test/settings/fitbit",
       expect.objectContaining({ method: "GET" })
     );
   });
@@ -137,7 +154,7 @@ describe("fitbit api module", () => {
 
     expect(payload.clientId).toBe("fitbit-client-id");
     expect(global.fetch).toHaveBeenCalledWith(
-      "http://api.example.test/settings/fitbit",
+      "https://api.example.test/settings/fitbit",
       expect.objectContaining({
         body: JSON.stringify({
           clientId: "fitbit-client-id",

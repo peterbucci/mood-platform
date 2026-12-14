@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from app.main import app
 from fastapi.testclient import TestClient
+from owner_client import owner_client
 
 
 def test_fitbit_webhook_returns_verification_challenge_as_plain_text() -> None:
@@ -22,7 +23,7 @@ def test_fitbit_webhook_returns_400_when_verification_challenge_missing() -> Non
 
 
 def test_fitbit_webhook_endpoint_is_visible_in_openapi() -> None:
-    with TestClient(app) as client:
+    with owner_client(app) as client:
         response = client.get("/openapi.json")
 
     assert response.status_code == 200

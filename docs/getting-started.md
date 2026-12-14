@@ -23,12 +23,12 @@ with a tested backup and restore procedure.
    Fernet key from `cryptography.fernet.Fernet.generate_key()`. Keep the same key across upgrades.
    Never replace a key used for existing encrypted settings. Migration 000018 validates a supplied
    key even on a fresh database. Use the same environment for any host-side Alembic commands.
-4. Set `API_HEALTH_URL=http://localhost:8000/health/ready` for verification. The checker also
-   requires `OWNER_API_KEY` and a host-accessible `DATABASE_URL`. Configure these privately.
-   Passing the checker does not establish access control. Follow [owner access](https://github.com/peterbucci/mood-platform/issues/50)
-   before using personal data.
+4. Generate a private `OWNER_API_KEY` and follow [Owner access](backend/owner-access.md) to
+   enroll the client after startup. The verifier uses `API_HEALTH_URL=http://localhost:8000/health/ready`
+   and a host-accessible `DATABASE_URL`.
 5. Set the public `EXPO_PUBLIC_API_BASE_URL` for the Expo process following the
-   [device examples](frontend/README.md). Use only public client configuration there.
+   [device examples](frontend/README.md). Use HTTPS outside the synthetic emulator or loopback
+   environment. Never place owner credentials in the app environment.
 
 ## Local Development Stack
 
@@ -101,6 +101,7 @@ Required for normal local runtime:
 
 - `DATABASE_URL`
 - `EXPO_PUBLIC_API_BASE_URL`
+- `OWNER_API_KEY` for private API access
 - `APP_SECRET_ENCRYPTION_KEY` for encrypted integration-secret storage
 
 The current settings screen covers the legacy Fitbit integration. Keep development on synthetic data.

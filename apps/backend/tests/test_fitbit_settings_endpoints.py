@@ -10,7 +10,7 @@ import psycopg
 from app.db import session as db_session
 from app.main import app
 from app.services.encryption_service import build_encryption_service
-from fastapi.testclient import TestClient
+from owner_client import owner_client
 from psycopg import sql
 from sqlalchemy.engine import make_url
 
@@ -33,7 +33,7 @@ def test_get_fitbit_settings_returns_masked_values(monkeypatch) -> None:
         )
         _configure_runtime_env(monkeypatch=monkeypatch, database_url=database_url)
 
-        with TestClient(app) as client:
+        with owner_client(app) as client:
             response = client.get("/settings/fitbit")
 
         assert response.status_code == 200
@@ -55,7 +55,7 @@ def test_put_fitbit_settings_stores_and_masks_values(monkeypatch) -> None:
         _run_alembic_upgrade(database_url=database_url)
         _configure_runtime_env(monkeypatch=monkeypatch, database_url=database_url)
 
-        with TestClient(app) as client:
+        with owner_client(app) as client:
             response = client.put(
                 "/settings/fitbit",
                 json={
@@ -124,7 +124,7 @@ def test_put_fitbit_settings_preserves_existing_client_secret_when_omitted(monke
         )
         _configure_runtime_env(monkeypatch=monkeypatch, database_url=database_url)
 
-        with TestClient(app) as client:
+        with owner_client(app) as client:
             response = client.put(
                 "/settings/fitbit",
                 json={
@@ -161,7 +161,7 @@ def test_put_fitbit_settings_validates_required_fields(monkeypatch) -> None:
         _run_alembic_upgrade(database_url=database_url)
         _configure_runtime_env(monkeypatch=monkeypatch, database_url=database_url)
 
-        with TestClient(app) as client:
+        with owner_client(app) as client:
             response = client.put(
                 "/settings/fitbit",
                 json={

@@ -34,6 +34,17 @@ describe("env configuration", () => {
     ).toThrow("Missing EXPO_PUBLIC_API_BASE_URL");
   });
 
+  it.each([
+    "http://api.example.test",
+    "http://localhost.example.test",
+    "https://name@api.example.test",
+    "https://api.example.test?value=1",
+    "https://api.example.test#fragment"
+  ])("rejects unsafe base URLs such as %s", (value) => {
+    process.env.EXPO_PUBLIC_API_BASE_URL = value;
+    expect(() => jest.isolateModules(() => require("./env"))).toThrow("EXPO_PUBLIC_API_BASE_URL");
+  });
+
   it("throws a clear error when API base URL is invalid", () => {
     process.env.EXPO_PUBLIC_API_BASE_URL = "not-a-valid-url";
 

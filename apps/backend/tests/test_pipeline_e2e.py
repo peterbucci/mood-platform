@@ -11,7 +11,7 @@ from pathlib import Path
 import psycopg
 from app.db import session as db_session
 from app.main import app
-from fastapi.testclient import TestClient
+from owner_client import owner_client
 from psycopg import sql
 from sqlalchemy.engine import make_url
 
@@ -28,7 +28,7 @@ def test_feature_request_pipeline_e2e(monkeypatch) -> None:
         monkeypatch.setenv("OWNER_USER_ID", CURRENT_USER_ID)
         db_session._session_factory.cache_clear()
 
-        with TestClient(app) as client:
+        with owner_client(app) as client:
             create_response = client.post("/features/request")
 
             assert create_response.status_code == 200

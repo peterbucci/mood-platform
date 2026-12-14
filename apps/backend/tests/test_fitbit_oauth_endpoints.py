@@ -12,7 +12,7 @@ from app.db import session as db_session
 from app.main import app
 from app.services.encryption_service import build_encryption_service
 from app.services.fitbit_oauth_service import FitbitOAuthService
-from fastapi.testclient import TestClient
+from owner_client import owner_client
 from psycopg import sql
 from sqlalchemy.engine import make_url
 
@@ -28,7 +28,7 @@ def test_fitbit_oauth_start_redirects_to_fitbit(monkeypatch) -> None:
         _seed_fitbit_integration_settings(database_url=database_url)
         _configure_runtime_env(monkeypatch=monkeypatch, database_url=database_url)
 
-        with TestClient(app) as client:
+        with owner_client(app) as client:
             response = client.get("/fitbit/oauth/start", follow_redirects=False)
 
         assert response.status_code == 307
@@ -69,7 +69,7 @@ def test_fitbit_oauth_start_returns_500_when_not_configured(monkeypatch) -> None
         _run_alembic_upgrade(database_url=database_url)
         _configure_runtime_env(monkeypatch=monkeypatch, database_url=database_url)
 
-        with TestClient(app) as client:
+        with owner_client(app) as client:
             response = client.get("/fitbit/oauth/start", follow_redirects=False)
 
         assert response.status_code == 500
@@ -95,13 +95,18 @@ def test_fitbit_oauth_callback_exchanges_code_and_persists_tokens(monkeypatch) -
 
         monkeypatch.setattr(FitbitOAuthService, "_request_tokens", _mock_request_tokens)
 
-        with TestClient(app) as client:
-            start_response = client.get("/fitbit/oauth/start", follow_redirects=False)
-            state = parse_qs(urlparse(start_response.headers["location"]).query)["state"][0]
-            callback_response = client.get(
-                "/fitbit/oauth/callback",
-                params={"code": "oauth-code-1", "state": state},
-            )
+        with owner_client(app) as client:
+            start_response = client.post("/fitbit/oauth/start")
+            assert start_response.status_code == 200
+            url = start_response.json()["authorizationUrl"]
+            assert urlparse(url).netloc == "www.fitbit.com"
+            assert client.headers["Authorization"].split()[1] not in url
+            state = parse_qs(urlparse(url).query)["state"][0]
+            # This redirect is handled by the browser without the app's owner credential.
+            del client.headers["Authorization"]
+            params = {"code": "oauth-code-1", "state": state}
+            callback_response = client.get("/fitbit/oauth/callback", params=params)
+            assert client.get("/fitbit/oauth/callback", params=params).status_code == 400
 
         assert callback_response.status_code == 200
         callback_payload = callback_response.json()
@@ -146,7 +151,7 @@ def test_fitbit_oauth_status_reports_connection_state(monkeypatch) -> None:
 
         monkeypatch.setattr(FitbitOAuthService, "_request_tokens", _mock_request_tokens)
 
-        with TestClient(app) as client:
+        with owner_client(app) as client:
             initial_status = client.get("/fitbit/oauth/status")
             assert initial_status.status_code == 200
             assert initial_status.json() == {
@@ -197,7 +202,7 @@ def test_fitbit_oauth_unlink_clears_connection(monkeypatch) -> None:
 
         monkeypatch.setattr(FitbitOAuthService, "_request_tokens", _mock_request_tokens)
 
-        with TestClient(app) as client:
+        with owner_client(app) as client:
             start_response = client.get("/fitbit/oauth/start", follow_redirects=False)
             state = parse_qs(urlparse(start_response.headers["location"]).query)["state"][0]
             callback_response = client.get(

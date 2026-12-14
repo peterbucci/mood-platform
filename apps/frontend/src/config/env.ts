@@ -1,37 +1,31 @@
+import { Platform } from "react-native";
+
 const API_BASE_URL_ENV_KEY = "EXPO_PUBLIC_API_BASE_URL";
 
-function validateBaseUrl(rawValue: string): string {
-  const trimmed = rawValue.trim();
-  if (!trimmed) {
-    throw new Error(
-      `${API_BASE_URL_ENV_KEY} is empty. Set it to your backend URL (example: http://192.168.1.10:8000).`
-    );
+function validateBaseUrl(rawValue: string | undefined): string {
+  const value = rawValue?.trim();
+  if (!value) {
+    throw new Error(`Missing ${API_BASE_URL_ENV_KEY}. Set the API server URL before starting Expo.`);
   }
 
-  let parsed: URL;
+  let url: URL;
   try {
-    parsed = new URL(trimmed);
+    url = new URL(value);
   } catch {
-    throw new Error(
-      `${API_BASE_URL_ENV_KEY} must be a valid absolute URL (example: https://moodbackend.ngrok.app).`
-    );
+    throw new Error(`${API_BASE_URL_ENV_KEY} must be a valid absolute URL.`);
   }
 
-  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-    throw new Error(`${API_BASE_URL_ENV_KEY} must use http or https.`);
+  const local =
+    ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) ||
+    (Platform.OS === "android" && url.hostname === "10.0.2.2");
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && local)) {
+    throw new Error(`${API_BASE_URL_ENV_KEY} requires HTTPS outside local development.`);
   }
-
-  return trimmed.replace(/\/+$/, "");
+  if (url.username || url.password || /[?#]/.test(value)) {
+    throw new Error(`${API_BASE_URL_ENV_KEY} cannot include credentials, a query or a fragment.`);
+  }
+  return url.href.replace(/\/+$/, "");
 }
 
-function resolveApiBaseUrl(): string {
-  const rawValue = process.env[API_BASE_URL_ENV_KEY];
-  if (!rawValue || !rawValue.trim()) {
-    throw new Error(
-      `Missing ${API_BASE_URL_ENV_KEY}. Add it to your frontend environment before starting Expo.`
-    );
-  }
-  return validateBaseUrl(rawValue);
-}
-
-export const API_BASE_URL = resolveApiBaseUrl();
+// Metro only inlines public environment variables accessed with static dot notation.
+export const API_BASE_URL = validateBaseUrl(process.env.EXPO_PUBLIC_API_BASE_URL);

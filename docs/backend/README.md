@@ -3,6 +3,9 @@
 This directory contains the FastAPI backend, repositories, services, DB migrations,
 and the fulfillment worker runtime.
 
+Follow [Owner access](owner-access.md) to enroll a device, rotate credentials and see which
+calls require a bearer key. See [Diary contract](../../apps/backend/diary.md) for observations.
+
 ## Database + Migrations
 
 Canonical command from repo root:
@@ -54,10 +57,19 @@ How to rebuild datasets after extractor changes:
 
 ## Feature Request Endpoint
 
-Create a feature-generation request:
+For a local synthetic server, load the private key in the client process environment
+and create a feature request.
 
-```bash
-curl -X POST http://localhost:8000/features/request
+```python
+import os
+
+import httpx
+
+response = httpx.post(
+    "http://localhost:8000/features/request",
+    headers={"Authorization": f"Bearer {os.environ['OWNER_API_KEY']}"},
+)
+response.raise_for_status()
 ```
 
 Expected response:
@@ -76,7 +88,8 @@ Each request persists a row in `requests` with:
 
 ## Seed Demo Data
 
-Populate synthetic request, feature, and label history over the last 30 days:
+In an [isolated demo environment](owner-access.md#isolate-demonstrations), populate
+synthetic request, feature and label history over the last 30 days.
 
 ```bash
 python apps/backend/scripts/seed_recent_requests_features_labels.py --count 100 --days 30
@@ -91,7 +104,7 @@ Useful options:
 
 Notes:
 
-- Requires `DATABASE_URL` to be set.
+- Set `DEMO_DATABASE_URL` explicitly for the seed process. Only a dedicated demo database is accepted.
 - By default, previously seeded rows for the same user and source are replaced.
 
 Feature read/delete endpoints:
@@ -121,7 +134,8 @@ Request status/delete endpoints:
 
 The backend supports Fitbit OAuth connect and disconnect endpoints:
 
-- `GET /fitbit/oauth/start`
+- `POST /fitbit/oauth/start` returns the provider URL for the mobile app
+- `GET /fitbit/oauth/start` redirects legacy clients
 - `GET /fitbit/oauth/callback`
 - `GET /fitbit/oauth/status`
 - `POST /fitbit/oauth/unlink`
@@ -146,9 +160,10 @@ Configuration loading flow:
 5. OAuth start/callback, token refresh, webhook verification, and worker Fitbit pulls all read the same stored configuration.
 6. If no saved configuration exists, Fitbit OAuth and webhook flows return `Fitbit integration not configured.`
 
-Required secret-management environment variable:
+Required private environment variables
 
-- `APP_SECRET_ENCRYPTION_KEY`
+- `OWNER_API_KEY` for owner authentication
+- `APP_SECRET_ENCRYPTION_KEY` for integration settings
 
 Managed in the database through `PUT /settings/fitbit`:
 

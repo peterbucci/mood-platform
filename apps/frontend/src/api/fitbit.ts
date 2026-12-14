@@ -6,7 +6,7 @@ import type {
   FitbitSettingsUpdatePayload,
   FitbitUnlinkResponse
 } from "../types/fitbit";
-import { apiGet, apiPost, apiPut, buildApiUrl } from "./client";
+import { apiGet, apiPost, apiPut } from "./client";
 import { createApiError, normalizeApiError } from "./errors";
 
 export async function getFitbitStatus(): Promise<FitbitConnectionStatus> {
@@ -29,7 +29,11 @@ export async function getFitbitStatus(): Promise<FitbitConnectionStatus> {
 }
 
 export async function startFitbitOAuth(): Promise<void> {
-  const oauthStartUrl = buildApiUrl("/fitbit/oauth/start");
+  const payload = await apiPost<{ authorizationUrl: string }>("/fitbit/oauth/start");
+  const oauthStartUrl = payload?.authorizationUrl;
+  if (typeof oauthStartUrl !== "string" || !/^https:\/\//i.test(oauthStartUrl)) {
+    throw createApiError({ message: "Invalid Fitbit authorization URL." });
+  }
   try {
     const canOpen = await Linking.canOpenURL(oauthStartUrl);
     if (!canOpen) {

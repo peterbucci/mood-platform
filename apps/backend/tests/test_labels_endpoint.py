@@ -10,7 +10,7 @@ from pathlib import Path
 import psycopg
 from app.db import session as db_session
 from app.main import app
-from fastapi.testclient import TestClient
+from owner_client import owner_client
 from psycopg import sql
 from sqlalchemy.engine import make_url
 
@@ -44,7 +44,7 @@ def test_post_labels_creates_label_for_owned_feature(monkeypatch) -> None:
             feature_id=feature_id,
         )
 
-        with TestClient(app) as client:
+        with owner_client(app) as client:
             response = client.post(
                 "/labels",
                 json={
@@ -113,7 +113,7 @@ def test_post_labels_rejects_feature_not_owned_by_current_user(monkeypatch) -> N
             feature_id=feature_id,
         )
 
-        with TestClient(app) as client:
+        with owner_client(app) as client:
             response = client.post(
                 "/labels",
                 json={
@@ -143,7 +143,7 @@ def test_post_labels_validates_category_taxonomy(monkeypatch) -> None:
         _run_alembic_upgrade(database_url=database_url)
         _configure_runtime_env(monkeypatch=monkeypatch, database_url=database_url)
 
-        with TestClient(app) as client:
+        with owner_client(app) as client:
             response = client.post(
                 "/labels",
                 json={
@@ -183,7 +183,7 @@ def test_labels_cascade_when_feature_deleted(monkeypatch) -> None:
         )
         _create_label_via_api(feature_id=feature_id)
 
-        with TestClient(app) as client:
+        with owner_client(app) as client:
             response = client.delete(f"/features/{feature_id}")
 
         assert response.status_code == 200
@@ -223,7 +223,7 @@ def test_labels_cascade_when_request_deleted(monkeypatch) -> None:
         )
         _create_label_via_api(feature_id=feature_id)
 
-        with TestClient(app) as client:
+        with owner_client(app) as client:
             response = client.delete(f"/requests/{request_id}")
 
         assert response.status_code == 200
@@ -242,7 +242,7 @@ def test_labels_cascade_when_request_deleted(monkeypatch) -> None:
 
 
 def _create_label_via_api(*, feature_id: str) -> None:
-    with TestClient(app) as client:
+    with owner_client(app) as client:
         response = client.post(
             "/labels",
             json={

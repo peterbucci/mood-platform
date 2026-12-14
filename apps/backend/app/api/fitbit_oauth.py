@@ -20,19 +20,29 @@ from app.services.mood_entry_service import get_owner_user_id
 router = APIRouter(prefix="/fitbit/oauth", tags=["fitbit-oauth"])
 
 
-@router.get("/start")
-def start_fitbit_oauth(
-    fitbit_oauth_service: Annotated[FitbitOAuthService, Depends(get_fitbit_oauth_service)],
-) -> RedirectResponse:
+def _authorization_url(fitbit_oauth_service: FitbitOAuthService) -> str:
     try:
-        authorization_url = fitbit_oauth_service.start_authorization(user_id=get_owner_user_id())
+        return fitbit_oauth_service.start_authorization(user_id=get_owner_user_id())
     except FitbitOAuthConfigurationError as exc:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=str(exc),
         ) from exc
 
-    return RedirectResponse(url=authorization_url)
+
+@router.get("/start")
+def start_fitbit_oauth(
+    fitbit_oauth_service: Annotated[FitbitOAuthService, Depends(get_fitbit_oauth_service)],
+) -> RedirectResponse:
+    return RedirectResponse(url=_authorization_url(fitbit_oauth_service))
+
+
+@router.post("/start")
+def prepare_fitbit_oauth(
+    fitbit_oauth_service: Annotated[FitbitOAuthService, Depends(get_fitbit_oauth_service)],
+) -> dict[str, str]:
+    """The app opens the provider URL separately so the browser never gets the owner key."""
+    return {"authorizationUrl": _authorization_url(fitbit_oauth_service)}
 
 
 @router.get("/callback", response_model=FitbitOAuthCallbackResponse)

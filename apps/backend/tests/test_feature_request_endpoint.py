@@ -9,7 +9,7 @@ from pathlib import Path
 import psycopg
 from app.db import session as db_session
 from app.main import app
-from fastapi.testclient import TestClient
+from owner_client import owner_client
 from psycopg import sql
 from sqlalchemy.engine import make_url
 
@@ -25,7 +25,7 @@ def test_post_features_request_persists_pending_request(monkeypatch) -> None:
         monkeypatch.setenv("OWNER_USER_ID", "00000000-0000-0000-0000-00000000aa01")
         db_session._session_factory.cache_clear()
 
-        with TestClient(app) as client:
+        with owner_client(app) as client:
             response = client.post("/features/request")
 
         assert response.status_code == 200

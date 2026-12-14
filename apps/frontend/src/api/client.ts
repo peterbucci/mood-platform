@@ -3,9 +3,9 @@ import type { ApiParseMode, ApiRequestOptions } from "../types/api";
 import {
   createApiError,
   extractApiErrorCode,
-  extractApiErrorMessage,
-  normalizeApiError
+  extractApiErrorMessage
 } from "./errors";
+import { readOwnerKey, saveVerifiedKey, validOwnerKey } from "./ownerKey";
 
 function normalizePath(path: string): string {
   return path.startsWith("/") ? path : `/${path}`;
@@ -63,6 +63,48 @@ type InternalRequestOptions = ApiRequestOptions & {
   path: string;
 };
 
+// The server checks the candidate without sending any diary data. A failed rotation
+// leaves the existing key intact. Never include the key in an error object or URL.
+export async function verifyAndSaveOwnerKey(input: string): Promise<void> {
+  const key = input.trim();
+  if (!validOwnerKey(key)) {
+    throw createApiError({ message: "Use the 32 to 128 character key generated on your server." });
+  }
+  const response = await send("/owner/session", { method: "GET" }, key);
+  if (response.status !== 204) {
+    throw createApiError({ message: "Could not verify owner access. Check your server." });
+  }
+  await saveVerifiedKey(key);
+}
+
+async function send(path: string, init: RequestInit, key: string | null): Promise<Response> {
+  const headers = toRequestInitHeaders(init.headers, init.body !== undefined);
+  headers.delete("Authorization");
+  if (key) headers.set("Authorization", `Bearer ${key}`);
+  let response: Response;
+  try {
+    response = await fetch(buildApiUrl(path), {
+      ...init,
+      headers,
+      credentials: "omit",
+      redirect: "error",
+      cache: "no-store"
+    });
+  } catch {
+    throw createApiError({ message: "Network request failed." });
+  }
+  if (response.redirected || (response.status >= 300 && response.status < 400)) {
+    throw createApiError({ message: "Use the final API server address without a redirect." });
+  }
+  if (response.status === 401) {
+    throw createApiError({
+      message: "Owner key rejected. Update it in Settings.",
+      status: 401
+    });
+  }
+  return response;
+}
+
 async function apiRequest<T>({
   method,
   path,
@@ -71,17 +113,16 @@ async function apiRequest<T>({
   parseAs = "json",
   ...requestInit
 }: InternalRequestOptions): Promise<T | null> {
-  let response: Response;
-  try {
-    response = await fetch(buildApiUrl(path), {
-      ...requestInit,
-      body: body === undefined ? undefined : JSON.stringify(body),
-      headers: toRequestInitHeaders(requestInit.headers, body !== undefined),
-      method
-    });
-  } catch (error) {
-    throw normalizeApiError(error, "Network request failed.");
+  const publicProbe = method === "GET" && ["/health/live", "/health/ready"].includes(path);
+  const key = publicProbe ? null : await readOwnerKey();
+  if (!publicProbe && !key) {
+    throw createApiError({ message: "Add your owner key in Settings to continue.", status: 401 });
   }
+  const response = await send(
+    path,
+    { ...requestInit, body: body === undefined ? undefined : JSON.stringify(body), method },
+    key
+  );
 
   if (allow404 && response.status === 404) {
     return null;

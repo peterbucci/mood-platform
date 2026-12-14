@@ -86,13 +86,8 @@ class FeatureRequestService:
             "createdAt": request.created_at,
         }
 
-    def get_pending_request_count(self, *, user_id: str | None = None) -> int:
-        target_user_id = str(self._owner_user_id)
-        if isinstance(user_id, str):
-            stripped_user_id = user_id.strip()
-            if stripped_user_id:
-                target_user_id = stripped_user_id
-        return self._repository.count_pending_requests(user_id=target_user_id)
+    def get_pending_request_count(self) -> int:
+        return self._repository.count_pending_requests(user_id=str(self._owner_user_id))
 
     def delete_request(
         self,
