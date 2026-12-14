@@ -1,0 +1,50 @@
+# Research data dictionary
+
+**Draft 0.1.** The [diary contract](../apps/backend/diary.md) defines persistence. The tables here
+define the planned private research export. Prompt delivery logs, clock evidence, normalized
+sensor readings and the export pipeline require separate implementation before the main study.
+
+## Observations and audit fields
+
+Use one owner-scoped event per record. Join by stable ID and assert identical ordering before
+converting outcomes and predictors to arrays. Keep a separate prompt log so missed opportunities
+never require empty observation rows.
+
+| Field                                            | Meaning and use                                                                                                                    |
+| ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Study ID and phase                               | Separate pilot, rehearsal and prospective sources before any feature computation.                                                  |
+| Event ID and client event ID                     | Server UUID for joins and owner-scoped client UUID for retries. Neither is a predictor.                                            |
+| `schema_version`, `questionnaire_version`        | Storage version 1 and instrument ID `v1` for the initial questionnaire. Legacy records remain unscored.                            |
+| `source`, `prompt_id`                            | Personal, prompt or retrospective capture. A prompt requires its own UUID.                                                         |
+| `scheduled_at`, `delivered_at`                   | Scheduler instant and observed delivery instant. Missing delivery stays null.                                                      |
+| `observed_at`, `time_zone`                       | Start of an active check-in or explicitly recalled instant. Store the UTC instant in `entry_at` and retain the original IANA zone. |
+| `answered_at`, `received_at`                     | Device submission and immutable first server receipt. The latter maps to `created_at` for schema 1.                                |
+| `clock_quality`                                  | Trusted, unknown or suspect. Check sync evidence against the protocol.                                                             |
+| `revision`, `revised_at`                         | Initial revision 1, then successive versions with server correction times. Keep original observation and questionnaire identity.   |
+| `pleasantness`, `activation`, `energy`, `stress` | Four independent outcome columns. Integers 1–7 or null. Match the [instrument](questionnaires/v1.md).                              |
+| Optional details                                 | Emotion selections, notes, activity, social setting and location category stay outside the model dataset.                          |
+| Completion and eligibility                       | Derive four-answer completeness separately from protocol eligibility, exclusion reason and sensor support.                         |
+
+## Predictors and provenance
+
+For each signal record its source, unit, interval bounds, first availability of that revision,
+support fraction, latest eligible instant, omission reason and extractor version. `fulfilled_at`
+records when a worker completed its snapshot. It cannot establish when a reading was available.
+Never infer zero from missing, stale, denied or unsupported readings.
+
+The [evaluation plan](evaluation.md) allows only time features, eligible past answers and specific
+wearable summaries. Keep identifiers, current answers and context, arbitrary sensor JSON, timing
+after the cutoff, eligibility flags and outcome revisions out of the predictor matrix. Missing
+history and sensor support determine the stated fallback rules.
+
+**Synthetic example.** A 09:55 reading first available at 10:02 cannot contribute to an
+observation begun at 10:00, even if the snapshot finishes at 10:05.
+
+## Private run manifest
+
+Record the protocol, questionnaire, schema, extractor and code versions, environment, input
+fingerprint, owner-scoped event and revision keys, support and exclusion reasons, day assignments,
+folds, preprocessing, feature lists, seeds and frozen model choices. Reject duplicated or
+misaligned IDs, incompatible instruments, overlapping folds and later data. Repeated synthetic
+runs with the same inputs must reproduce the same manifest and scores. Invalidate old manifests
+and derived files after edits or deletions. Store private artifacts outside the checkout.
