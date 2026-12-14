@@ -1,0 +1,35 @@
+name: Mobile CI
+
+on:
+  pull_request:
+    paths:
+      - "apps/frontend/**"
+      - "package*.json"
+      - ".github/workflows/mobile.yml"
+  push:
+    branches: [main]
+    paths:
+      - "apps/frontend/**"
+      - "package*.json"
+      - ".github/workflows/mobile.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  mobile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - id: install
+        run: npm ci --no-audit --no-fund
+      - name: TypeScript
+        run: npm exec --workspace apps/frontend -- tsc --noEmit
+      - name: Jest
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm test --workspace apps/frontend -- --runInBand
