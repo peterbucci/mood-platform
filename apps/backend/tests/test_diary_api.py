@@ -11,6 +11,7 @@ import pytest
 from app.db.session import _session_factory
 from app.main import app
 from app.repositories.diary_repository import DiaryRepository
+from app.worker import process_pending_once
 from fastapi.testclient import TestClient
 
 
@@ -172,3 +173,41 @@ def test_chronological_history_legacy_and_invalid_input(client):
     )
     assert client.delete("/diary/" + old_id).status_code == 204
     assert client.delete("/diary/" + new["id"]).status_code == 204
+
+
+def test_worker_resumes_without_legacy_requests_and_handles_delete_during_extraction(
+    client, owner, migrated_diary_database
+):
+    first = client.post("/diary", json=check_in()).json()
+    deleted = client.post("/diary", json=check_in(observed_at="2026-07-07T14:00:01Z")).json()
+    seen = []
+
+    def synthetic_extract(user, cutoff):
+        assert user == owner
+        seen.append(cutoff)
+        if cutoff.second == 1:
+            # The owner deletes the entry after the job was read but before completion.
+            assert client.delete("/diary/" + deleted["id"]).status_code == 204
+        return {"steps": 42}
+
+    def run_job(extractor=None):
+        return process_pending_once(
+            session_factory=_session_factory(),
+            fitbit_client=None,
+            user_batch_size=1,
+            request_batch_size=5,
+            lock_owner_id="fixture",
+            lock_ttl_seconds=10,
+            lock_prefix="fixture",
+            diary_extractor=extractor,
+        )
+
+    assert run_job() == 0
+    assert run_job(synthetic_extract) == 1
+    assert run_job(synthetic_extract) == 0
+    assert seen == [datetime(2026, 7, 7, 14, 0, s, tzinfo=UTC) for s in (0, 1)]
+    assert client.get("/diary").json() == [first]
+    with psycopg.connect(migrated_diary_database) as conn:
+        assert conn.execute(
+            "select entry_id, data, fulfilled_at is not null from mood_snapshots"
+        ).fetchall() == [(UUID(first["id"]), {"steps": 42}, True)]

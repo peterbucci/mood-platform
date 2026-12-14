@@ -60,6 +60,8 @@ def test_explicit_integer_only(field, value):
         {"emotions": ["Unlisted"]},
         {"location": "12 Maple St"},
         {"note": "  "},
+        {"note": "before\x00after"},
+        {"observed_at": "0001-01-01T00:00:00+04:00"},
     ],
 )
 def test_inconsistent_submissions(patch):
@@ -68,6 +70,8 @@ def test_inconsistent_submissions(patch):
 
 
 def test_correction_distinguishes_clear_from_omission():
+    with pytest.raises(ValidationError):
+        Correction(expected_revision=1, note="before\x00after")
     update = Correction(expected_revision=1, stress=None)
     assert update.model_dump(exclude_unset=True) == {"expected_revision": 1, "stress": None}
     for key in ["observed_at", "answered_at", "questionnaire_version", "client_event_id", "source"]:

@@ -2,6 +2,7 @@ import { fireEvent, render, waitFor } from "@testing-library/react-native";
 import { randomUUID } from "expo-crypto";
 
 import { apiPost } from "../api/client";
+import { createApiError } from "../api/errors";
 import Header from "../components/layout/Header";
 import { questions } from "../utils/questionnaire";
 import QuickCapturePage from "./QuickCapturePage";
@@ -20,7 +21,7 @@ const clientId = "112af780-37fa-4124-b1ad-64a273d21a84";
 const promptId = "dc050094-4b53-4721-a665-0d5a8b8f9b0e";
 
 function renderPage(id?: string) {
-  const navigation = { replace: jest.fn(), canGoBack: () => false };
+  const navigation = { push: jest.fn(), replace: jest.fn(), canGoBack: () => false };
   const route = {
     key: "capture",
     name: "QuickCapture" as const,
@@ -110,6 +111,18 @@ it("starts at the first choice, retains the exact payload on retry and links to 
   expect(randomUUID).toHaveBeenCalledTimes(1);
   fireEvent.press(await screen.findByText("View entry"));
   expect(screen.navigation.replace).toHaveBeenCalledWith("DiaryEntry", { id: "saved" });
+});
+
+it("preserves the submitted draft while directing an unenrolled owner to Settings", async () => {
+  post.mockRejectedValueOnce(createApiError({ message: "Key required", status: 401 }));
+  const screen = renderPage();
+  const label = "Energy, 4 of 7, Moderate energy";
+  fireEvent.press(screen.getByLabelText(label));
+  fireEvent.press(screen.getByText("Save check-in"));
+  fireEvent.press(await screen.findByText("Open Settings"));
+  expect(screen.navigation.push).toHaveBeenCalledWith("Settings", { fromCapture: true });
+  expect(screen.getByLabelText(label).props.accessibilityState.checked).toBe(true);
+  expect(screen.getByText("Retry save")).toBeTruthy();
 });
 
 it("requires all four prompt ratings and blocks duplicate taps while saving", async () => {

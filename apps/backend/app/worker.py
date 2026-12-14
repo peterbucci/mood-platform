@@ -5,7 +5,8 @@ import logging
 import os
 import signal
 import uuid
-from datetime import UTC
+from collections.abc import Callable
+from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
 from typing import Any
@@ -14,11 +15,14 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.db.session import get_database_url_from_env
+from app.repositories.diary_repository import DiaryRepository
 from app.repositories.feature_request_repository import FeatureRequestRepository
 from app.repositories.worker_lock_repository import WorkerLockRepository
 from app.services.fitbit_data_client import build_fitbit_client
+from app.services.mood_entry_service import get_owner_user_id
 from app.services.request_fulfillment_service import FitbitClientProtocol, RequestFulfillmentService
 from app.services.worker_runtime import WorkerRuntime
+from app.settings import get_settings
 
 logger = logging.getLogger(__name__)
 
@@ -103,13 +107,41 @@ class WorkerHealthServer:
 
 
 def build_session_factory() -> sessionmaker[Session]:
-    engine = create_engine(get_database_url_from_env(), pool_pre_ping=True)
+    engine = create_engine(get_database_url_from_env(), pool_pre_ping=True, hide_parameters=True)
     return sessionmaker(
         bind=engine,
         autocommit=False,
         autoflush=False,
         expire_on_commit=False,
     )
+
+
+# A diary extractor gets the owner and cutoff only. It must read stored, eligible
+# measurements. Never call the legacy request-time Fitbit fetcher for diary jobs.
+DiaryExtractor = Callable[[uuid.UUID, datetime], dict[str, object]]
+
+
+def process_diary_once(
+    session_factory: sessionmaker[Session], extract: DiaryExtractor, limit: int
+) -> int:
+    owner = get_owner_user_id()
+    version = get_settings().FEATURE_EXTRACTOR_VERSION
+    with session_factory() as session:
+        pending = DiaryRepository(session, owner).pending(version, limit)
+    completed = 0
+    for entry_id, cutoff in pending:
+        # No open database transaction during extraction. A competing worker
+        # or deletion may win before the conditional update.
+        try:
+            snapshot = extract(owner, cutoff)
+        except Exception:
+            # Keep this job pending. Do not log payloads or delay other entries.
+            logger.warning("Diary snapshot unavailable. Retrying on a later iteration.")
+            continue
+        with session_factory.begin() as session:
+            if DiaryRepository(session, owner).fulfill(entry_id, version, snapshot):
+                completed += 1
+    return completed
 
 
 def process_pending_once(
@@ -121,14 +153,20 @@ def process_pending_once(
     lock_owner_id: str,
     lock_ttl_seconds: float,
     lock_prefix: str,
+    diary_extractor: DiaryExtractor | None = None,
 ) -> int:
+    completed = (
+        process_diary_once(session_factory, diary_extractor, request_batch_size)
+        if diary_extractor is not None
+        else 0
+    )
     with session_factory() as discovery_session:
         discovery_repository = FeatureRequestRepository(session=discovery_session)
         pending_user_ids = discovery_repository.list_pending_user_ids(limit=user_batch_size)
 
     if not pending_user_ids:
         logger.debug("No users with pending requests found.")
-        return 0
+        return completed
 
     total_processed_requests = 0
     for user_id in pending_user_ids:
@@ -191,7 +229,7 @@ def process_pending_once(
         len(pending_user_ids),
         total_processed_requests,
     )
-    return total_processed_requests
+    return total_processed_requests + completed
 
 
 def run_worker(
@@ -208,6 +246,7 @@ def run_worker(
     lock_prefix: str = DEFAULT_WORKER_LOCK_PREFIX,
     health_host: str = DEFAULT_WORKER_HEALTH_HOST,
     health_port: int = DEFAULT_WORKER_HEALTH_PORT,
+    diary_extractor: DiaryExtractor | None = None,
 ) -> None:
     runtime = WorkerRuntime(
         run_once_fn=lambda: process_pending_once(
@@ -218,6 +257,7 @@ def run_worker(
             lock_owner_id=lock_owner_id,
             lock_ttl_seconds=lock_ttl_seconds,
             lock_prefix=lock_prefix,
+            diary_extractor=diary_extractor,
         ),
         base_idle_sleep_seconds=base_idle_sleep_seconds,
         max_idle_sleep_seconds=max_idle_sleep_seconds,

@@ -1,6 +1,7 @@
 import { fireEvent, render, waitFor } from "@testing-library/react-native";
 
 import { apiDelete, apiGet, apiPatch } from "../api/client";
+import { createApiError } from "../api/errors";
 import type { DiaryEntry } from "../types/diary";
 import { initialAnswers } from "../utils/questionnaire";
 import DiaryPage from "./DiaryPage";
@@ -32,21 +33,35 @@ beforeEach(() => {
   jest.resetAllMocks();
 });
 
-it("preserves legacy labels separately from ratings and opens an individual entry", async () => {
+it("guides a new device to enrollment without reporting an empty diary", async () => {
   const navigation = { navigate: jest.fn() };
   jest
     .mocked(apiGet)
-    .mockResolvedValueOnce([
-      entry,
-      {
-        ...entry,
-        id: "old",
-        schema_version: 0,
-        pleasantness: null,
-        label_category_key: "calm",
-        label_emotion: "Peaceful"
-      }
-    ]);
+    .mockRejectedValueOnce(createApiError({ message: "Key required", status: 401 }));
+  const screen = render(
+    <DiaryPage
+      route={{ key: "list", name: "Diary", params: undefined }}
+      navigation={navigation as never}
+    />
+  );
+  fireEvent.press(await screen.findByText("Open Settings"));
+  expect(navigation.navigate).toHaveBeenCalledWith("Settings");
+  expect(screen.queryByText("Use Check in to start your diary.")).toBeNull();
+});
+
+it("preserves legacy labels separately from ratings and opens an individual entry", async () => {
+  const navigation = { navigate: jest.fn() };
+  jest.mocked(apiGet).mockResolvedValueOnce([
+    entry,
+    {
+      ...entry,
+      id: "old",
+      schema_version: 0,
+      pleasantness: null,
+      label_category_key: "calm",
+      label_emotion: "Peaceful"
+    }
+  ]);
   const screen = render(
     <DiaryPage
       route={{ key: "list", name: "Diary", params: undefined }}

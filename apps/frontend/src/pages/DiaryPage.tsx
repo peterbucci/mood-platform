@@ -33,13 +33,23 @@ function summary(entry: DiaryEntry) {
 
 export default function DiaryPage({ navigation }: Props) {
   const [offset, setOffset] = useState(0);
-  const { data, failed, retry } = useDiaryResource(
+  const { data, failed, needsAccess, retry } = useDiaryResource(
     useCallback((signal: AbortSignal) => getDiary(offset, pageSize + 1, signal), [offset])
   );
   return (
     <View style={styles.page}>
       <SectionHeader title="Diary" subtitle="Your check-ins, newest first" />
-      {failed ? (
+      {needsAccess ? (
+        <AppCard>
+          <Text accessibilityRole="header" style={styles.date}>
+            Connect your diary
+          </Text>
+          <InfoText>
+            Verify your owner key in Settings to read and save check-ins. No wearable is required.
+          </InfoText>
+          <AppButton label="Open Settings" onPress={() => navigation.navigate("Settings")} />
+        </AppCard>
+      ) : failed ? (
         <>
           <ErrorState message="Could not load your diary." />
           <AppButton label="Retry" onPress={retry} />

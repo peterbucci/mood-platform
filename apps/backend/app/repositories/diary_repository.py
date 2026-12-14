@@ -100,21 +100,17 @@ class DiaryRepository:
 
     def pending(self, version: str, limit: int = 25) -> Sequence[tuple[UUID, datetime]]:
         """Only hand IDs and cutoffs to the extractor, never answers or free text."""
-        return (
-            self.session.execute(
-                sa.select(MoodEntry.id, MoodEntry.entry_at)
-                .join(MoodSnapshot, MoodEntry.id == MoodSnapshot.entry_id)
-                .where(
-                    MoodEntry.user_id == self.owner,
-                    MoodSnapshot.extractor_version == version,
-                    MoodSnapshot.fulfilled_at.is_(None),
-                )
-                .order_by(MoodEntry.entry_at, MoodEntry.id)
-                .limit(limit)
+        return self.session.execute(
+            sa.select(MoodEntry.id, MoodEntry.entry_at)
+            .join(MoodSnapshot, MoodEntry.id == MoodSnapshot.entry_id)
+            .where(
+                MoodEntry.user_id == self.owner,
+                MoodSnapshot.extractor_version == version,
+                MoodSnapshot.fulfilled_at.is_(None),
             )
-            .tuples()
-            .all()
-        )
+            .order_by(MoodEntry.entry_at, MoodEntry.id)
+            .limit(limit)
+        ).all()
 
     def fulfill(self, entry_id: UUID, version: str, data: dict[str, object]) -> bool:
         """The worker commits this conditional update. A late job never inserts a row."""

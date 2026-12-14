@@ -5,7 +5,9 @@ const API_BASE_URL_ENV_KEY = "EXPO_PUBLIC_API_BASE_URL";
 function validateBaseUrl(rawValue: string | undefined): string {
   const value = rawValue?.trim();
   if (!value) {
-    throw new Error(`Missing ${API_BASE_URL_ENV_KEY}. Set the API server URL before starting Expo.`);
+    throw new Error(
+      `Missing ${API_BASE_URL_ENV_KEY}. Set the API server URL before starting Expo.`
+    );
   }
 
   let url: URL;
@@ -29,7 +31,8 @@ function validateBaseUrl(rawValue: string | undefined): string {
 
 // Metro only inlines public environment variables accessed with static dot notation.
 // Jest injects the test URL after Babel has transformed the module.
-const server = process.env.NODE_ENV === "test"
-  ? process.env[API_BASE_URL_ENV_KEY]
-  : process.env.EXPO_PUBLIC_API_BASE_URL;
+const server =
+  process.env.NODE_ENV === "test"
+    ? process.env[API_BASE_URL_ENV_KEY]
+    : process.env.EXPO_PUBLIC_API_BASE_URL;
 export const API_BASE_URL = validateBaseUrl(server);

@@ -72,7 +72,7 @@ export default function AppRouter() {
   return (
     <SafeAreaProvider>
       <NavigationContainer linking={linking}>
-        <Stack.Navigator initialRouteName="Dashboard" screenOptions={{ headerShown: false }}>
+        <Stack.Navigator initialRouteName="Diary" screenOptions={{ headerShown: false }}>
           <Stack.Screen name="Dashboard" component={DashboardScreen} />
           <Stack.Screen name="Diary" component={DiaryScreen} />
           <Stack.Screen name="DiaryEntry" component={DiaryEntryScreen} />

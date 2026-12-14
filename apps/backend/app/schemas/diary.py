@@ -53,6 +53,13 @@ class Answers(BaseModel):
     location: Literal["home", "work", "school", "outdoors", "transit", "other"] | None = None
     note: Note | None = None
 
+    @field_validator("note")
+    @classmethod
+    def storable_note(cls, value: str | None) -> str | None:
+        if value is not None and "\x00" in value:
+            raise ValueError("Notes cannot contain a null character.")
+        return value
+
     @field_validator("emotions")
     @classmethod
     def distinct_emotions(cls, value: list[Emotion]) -> list[Emotion]:
@@ -94,7 +101,10 @@ class CheckIn(Answers):
     @field_validator("observed_at", "answered_at")
     @classmethod
     def utc_instant(cls, value: datetime) -> datetime:
-        return value.astimezone(UTC)
+        try:
+            return value.astimezone(UTC)
+        except OverflowError as exc:
+            raise ValueError("Timestamp falls outside the supported UTC range.") from exc
 
     @model_validator(mode="after")
     def coherent_response(self) -> Self:
