@@ -1,22 +1,24 @@
 import type { ReactNode } from "react";
+import { useNavigation } from "@react-navigation/native";
+import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { StyleSheet, Text, View } from "react-native";
 
+import type { RootStackParamList } from "../../router/AppRouter";
 import { colors, spacing, typography } from "../../theme";
+import AppButton from "../ui/AppButton";
 
 type HeaderProps = {
   appName?: string;
   children?: ReactNode;
 };
 
-export default function Header({
-  appName = "Mood Platform",
-  children
-}: HeaderProps) {
+export default function Header({ appName = "Mood Platform", children }: HeaderProps) {
+  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   return (
     <View style={styles.container}>
       <View style={styles.titleBlock}>
         <Text style={styles.title}>{appName}</Text>
-        <Text style={styles.subtitle}>Track mood and understand your daily signals.</Text>
+        <AppButton label="Check in" onPress={() => navigation.navigate("QuickCapture")} />
       </View>
       {children}
     </View>
@@ -30,15 +32,15 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     paddingBottom: spacing.md
   },
-  subtitle: {
-    ...typography.body,
-    color: colors.textMuted
-  },
   title: {
     ...typography.title,
     color: colors.textPrimary
   },
   titleBlock: {
-    gap: spacing.xxs
+    alignItems: "center",
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: spacing.sm,
+    justifyContent: "space-between"
   }
 });

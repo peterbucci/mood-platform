@@ -9,6 +9,7 @@ type NavigationProps = {
 
 const LINKS = [
   { routeName: "Dashboard", label: "Dashboard" },
+  { routeName: "Diary", label: "Diary" },
   { routeName: "Requests", label: "Requests" },
   { routeName: "Features", label: "Features" },
   { routeName: "Settings", label: "Settings" }

@@ -22,7 +22,11 @@ export default function AppLayout({ children }: AppLayoutProps) {
           <Navigation currentRouteName={currentRouteName} />
         </Header>
       </View>
-      <ScrollView contentContainerStyle={styles.pageContainer}>
+      <ScrollView
+        automaticallyAdjustKeyboardInsets
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={styles.pageContainer}
+      >
         <View style={styles.pageContent}>{children}</View>
       </ScrollView>
     </SafeAreaView>

@@ -1,0 +1,190 @@
+import { useCallback, useRef, useState } from "react";
+import { useFocusEffect } from "@react-navigation/native";
+import { randomUUID } from "expo-crypto";
+import { StyleSheet, Text, View } from "react-native";
+
+import { correctEntry, saveEntry, skipPrompt } from "../../api/diary";
+import { isApiError } from "../../api/errors";
+import { colors, spacing, typography } from "../../theme";
+import type { Answers, DiaryEntry, Submission } from "../../types/diary";
+import { initialAnswers, questions } from "../../utils/questionnaire";
+import AppButton from "../ui/AppButton";
+import SectionHeader from "../ui/SectionHeader";
+import Questionnaire from "./Questionnaire";
+
+type Props = {
+  entry?: DiaryEntry;
+  promptId?: string;
+  onSaved: (entry: DiaryEntry) => void;
+  onSkipped?: () => void;
+  onCancel: () => void;
+  onOpenSettings?: () => void;
+};
+
+type Action = "save" | "skip";
+
+export default function CheckInForm({
+  entry,
+  promptId,
+  onSaved,
+  onSkipped,
+  onCancel,
+  onOpenSettings
+}: Props) {
+  const [answers, setAnswers] = useState(() => initialAnswers(entry));
+  const [busy, setBusy] = useState<Action | null>(null);
+  const [retry, setRetry] = useState<Action | null>(null);
+  const [error, setError] = useState("");
+  const [needsAccess, setNeedsAccess] = useState(false);
+  const start = useRef<{ observed_at: string; time_zone: string }>();
+  const submission = useRef<Submission>();
+  const request = useRef<AbortController>();
+  const research = !!promptId || entry?.source === "prompt";
+  const count = questions.filter(({ key }) => answers[key] !== null).length;
+  const hasContent = !!(
+    count ||
+    answers.emotions.length ||
+    answers.activity ||
+    answers.social ||
+    answers.location ||
+    answers.note?.trim()
+  );
+  const canSave = research ? count === 4 : hasContent;
+
+  useFocusEffect(
+    useCallback(() => {
+      setBusy(null);
+      return () => {
+        request.current?.abort();
+        request.current = undefined;
+      };
+    }, [])
+  );
+
+  function update(patch: Partial<Answers>) {
+    if (request.current || retry) return;
+    if (!entry && !start.current) {
+      start.current = {
+        observed_at: new Date().toISOString(),
+        time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone
+      };
+    }
+    setAnswers((previous) => ({ ...previous, ...patch }));
+    setError("");
+  }
+
+  async function submit(action: Action) {
+    if (request.current || (retry && retry !== action) || (action === "save" && !canSave)) return;
+    request.current = new AbortController();
+    const { signal } = request.current;
+    setBusy(action);
+    setError("");
+    setNeedsAccess(false);
+    setRetry(action);
+
+    try {
+      if (action === "skip" && promptId && onSkipped) {
+        await skipPrompt(promptId, signal);
+        if (!signal.aborted) onSkipped();
+        return;
+      }
+
+      let saved: DiaryEntry;
+      const cleaned = { ...answers, note: answers.note?.trim() || null };
+      if (entry) {
+        saved = await correctEntry(entry, cleaned, signal);
+      } else {
+        if (!start.current?.time_zone) {
+          setRetry(null);
+          setError("Check your device time zone before starting a new check-in.");
+          return;
+        }
+        // An ambiguous network failure may have committed. Retry exactly the same submission.
+        submission.current ??= {
+          ...cleaned,
+          ...start.current,
+          answered_at: new Date().toISOString(),
+          client_event_id: randomUUID(),
+          questionnaire_version: "v1",
+          ...(promptId
+            ? { source: "prompt" as const, prompt_id: promptId }
+            : { source: "personal" as const, prompt_id: null })
+        };
+        saved = await saveEntry(submission.current, signal);
+      }
+      if (!signal.aborted) onSaved(saved);
+    } catch (reason) {
+      if (signal.aborted) return;
+      if (isApiError(reason) && reason.status === 401) {
+        setNeedsAccess(true);
+        setError(reason.message);
+      } else if (isApiError(reason) && reason.status === 422) {
+        setRetry(null);
+        submission.current = undefined;
+        setError(reason.message);
+      } else if (isApiError(reason) && reason.status === 409) {
+        setError(
+          "This entry has changed or the prompt was answered. Check your diary before retrying."
+        );
+      } else {
+        setError("Could not confirm your check-in. Your answers are still here. Retry to confirm.");
+      }
+    } finally {
+      if (!signal.aborted) {
+        request.current = undefined;
+        setBusy(null);
+      }
+    }
+  }
+
+  return (
+    <View style={styles.form}>
+      <SectionHeader
+        title={entry ? "Correct entry" : "Quick Capture"}
+        subtitle={
+          entry
+            ? "Correct how you felt at the original check-in."
+            : research
+              ? "Answer all four questions or skip this prompt."
+              : "Choose any ratings. Tap a selected number again to clear it."
+        }
+      />
+      <Questionnaire answers={answers} disabled={!!busy || !!retry} onChange={update} />
+      <Text accessibilityLiveRegion="polite" style={styles.count}>
+        {count} of 4 answered
+      </Text>
+      {error ? (
+        <Text accessibilityRole="alert" style={styles.error}>
+          {error}
+        </Text>
+      ) : null}
+      {needsAccess && onOpenSettings && (
+        <AppButton label="Open Settings" onPress={onOpenSettings} />
+      )}
+      <AppButton
+        label={
+          retry === "save" && !busy ? "Retry save" : entry ? "Save correction" : "Save check-in"
+        }
+        disabled={!canSave || !!busy || retry === "skip"}
+        isLoading={busy === "save"}
+        onPress={() => submit("save")}
+      />
+      {promptId && (
+        <AppButton
+          variant="outline"
+          label={retry === "skip" && !busy ? "Retry skip" : "Skip prompt"}
+          disabled={!!busy || retry === "save"}
+          isLoading={busy === "skip"}
+          onPress={() => submit("skip")}
+        />
+      )}
+      <AppButton label="Cancel" disabled={!!busy} variant="outline" onPress={onCancel} />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  form: { gap: spacing.md },
+  count: { ...typography.bodyStrong, color: colors.textSecondary },
+  error: { ...typography.bodyStrong, color: colors.dangerText }
+});
