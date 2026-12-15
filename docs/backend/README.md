@@ -45,6 +45,45 @@ A failed status lookup returns 503. It does not establish that the owner is disc
 The [retired routes](owner-access.md#retired-routes) return 410 after authentication.
 Existing rows remain available, including any historical requests marked pending.
 
+## Replay synthetic wearable readings
+
+With the backend Python dependencies installed, run either command from the repository root.
+Both print JSON without starting services, reading credentials or writing to the diary.
+
+```bash
+python scripts/replay_wearables.py
+python scripts/replay_wearables.py --on-time
+```
+
+Each run shows 24 hours of raw input at two fixed check-in times on January 15, 2026 in
+`America/New_York`. The first command simulates a delayed sync. The second moves only the
+arrival of the 09:55 heart-rate sample from 10:02 to 09:56.
+
+| Check-in          | Delayed sync                                                        | On-time sync                                                  |
+| ----------------- | ------------------------------------------------------------------- | ------------------------------------------------------------- |
+| 10:00 (15:00 UTC) | The 09:55 sample is absent. The morning step count is 12.           | The sample is visible. The step count is still 12.            |
+| 14:00 (19:00 UTC) | The sample, the corrected 15 steps and the later spike are visible. | The same readings are visible, with the earlier receipt time. |
+
+Both runs retain the previous night's sleep, a measured zero and a gap with a null value.
+The duplicated pulse appears once. These are synthetic inputs for testing, separate from the
+[planned feature windows](../../research/evaluation.md#inputs-available-when-answering-begins).
+
+### Read contract
+
+Pass explicit readings to `StaticFitbitPayloadClient(readings=...)`, then call
+`WearableReader.read` with a [WearableQuery](../../apps/backend/app/schemas/wearable.py).
+An empty fixture stays empty. The legacy `FITBIT_STATIC_PAYLOAD` format has no dated read path.
+
+- Request one subject and an explicit signal set. Steps use counts, heart rate uses bpm and
+  sleep uses minutes asleep. Timestamps require offsets and normalize to UTC. The original
+  IANA zone is preserved.
+- For each subject, source, signal and record ID, choose the highest revision first available
+  by `as_of`, then apply the time window. Repeated copies of a revision keep the earliest
+  receipt. Conflicting copies are rejected. A correction never rewrites an earlier read.
+- Points fall in `[start, end)`. Complete buckets must fit inside the window. A sleep session
+  is included when it ends in `(start, end]`, even if it began the night before. The replay
+  sets both `end` and `as_of` to the start of the check-in.
+
 ## Snapshot versions
 
 Legacy features retain `extractor_version`, `window_start`, `window_end` and `source_timezone`.
