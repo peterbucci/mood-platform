@@ -142,11 +142,47 @@ These owner-scoped endpoints manage historical requests.
 
 ## Diary worker
 
-The worker runs independently of the API. It starts with `DATABASE_URL` and no live extractor.
-It ignores historical requests, Fitbit credentials and `FITBIT_STATIC_PAYLOAD`. New check-ins
-appear in the diary immediately. Their snapshot jobs wait for an extractor without delaying
-reads, edits or deletion. A permanent provider configuration error pauses extraction until
-the configuration is corrected and the worker is restarted.
+Check-ins save even when the worker is stopped. By default snapshot jobs wait. To exercise
+stored readings in an isolated environment, upgrade through Alembic `20261214_000023`, set
+`FEATURE_EXTRACTOR_VERSION=diary-window-v1` for both the API and worker, then restart both.
+Only entries queued for that version are processed. Other versions and historical Fitbit
+requests stay untouched. Neither Fitbit credentials nor `FITBIT_STATIC_PAYLOAD` enable sync.
+
+The migration creates an empty `wearable_readings` table. Downgrade stops if the table contains
+data. The [repository](../../apps/backend/app/repositories/wearable_repository.py) records each
+owner's source revisions independently of diary saves. The writer supplies the time this system
+first learned of a revision. Retrying an insert cannot move that time, even backwards.
+The worker only reads this table. It never contacts a provider or imports the replay fixture.
+With no eligible readings it records a missing result. A later sync cannot fill in that snapshot.
+
+### Measurement windows
+
+The worker uses the original `observed_at`, even after an offline upload. It selects the highest
+revision available **at or before** that instant, then checks the measurement window. For a
+10:00:37 start, the last 30 completed UTC minutes run from 09:30:00 through 10:00:00.
+
+- Points must fall in `[09:30, 10:00)`. One-minute buckets must start on a minute boundary
+  at or after 09:30 and finish by 10:00. A 09:59 bucket received at 10:00:15 counts.
+  A 10:00:10 point is in an unfinished minute. UTC arithmetic preserves the preceding
+  minutes across local midnight and clock changes.
+- Group readings by source and minute. A complete bucket takes priority over points in that
+  minute. Repeated samples count once. Conflicting copies invalidate that minute. Sum step
+  increments and average heart-rate points within a minute. Give each observed minute equal
+  weight. A measured zero counts toward coverage. A gap contributes no value.
+- Prefer a source meeting both thresholds below, then the most observed minutes, the newest
+  reading and the alphabetically first source ID. Never add overlapping devices together.
+- `signals` retains the step total and mean bpm, including partial results, alongside each
+  source, unit, number of observed minutes, coverage fraction, latest measurement, latest
+  availability and any omission reason. A missing value stays null.
+- Following the [draft evaluation plan](../../research/evaluation.md#inputs-available-when-answering-begins),
+  each signal needs at least 24 observed minutes and a latest point or bucket end within five
+  minutes of observation start. Only `steps_per_observed_minute` and `mean_heart_rate_bpm` can
+  enter `predictors`. Retrospective entries keep their summaries with no predictors. A usable
+  window alone does not establish study eligibility.
+
+Historical replay uses the same minute boundaries. Time-only samples refer to the supplied
+local date, defaulting to the anchor's date. Supply explicit offsets for repeated wall times.
+Undated legacy receipts, daily totals, composite scores and sleep are outside this extractor.
 
 ### Test with synthetic data
 
@@ -158,6 +194,8 @@ or wearable credentials.
 ```sh
 python -m pytest apps/backend/tests/test_owner_access.py apps/backend/tests/test_diary_api.py -q
 python -m pytest apps/backend/tests/test_wearables.py apps/backend/tests/test_worker_retirement.py -q
+python -m pytest apps/backend/tests/test_sensor_windows.py apps/backend/tests/test_legacy_intraday_cutoff.py -q
+python -m pytest apps/backend/tests/test_stored_window_worker.py apps/backend/tests/test_wearable_repository.py -q
 ```
 
 The diary tests save and replay synthetic observations and inject an extractor that receives

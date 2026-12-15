@@ -59,9 +59,9 @@ Explicit deletion must invalidate derived exports and prevent a late job from re
 ### 2. Sync readings and build snapshots
 
 The [worker](../apps/backend/app/worker.py) leaves historical Fitbit requests untouched.
-With no live extractor configured, diary snapshot jobs remain pending. The
-[synthetic tests](backend/README.md#diary-worker) inject an extractor with just the owner and
-observation cutoff. Job completion alone cannot establish model eligibility.
+Diary snapshot jobs wait by default. The [stored-reading extractor](backend/README.md#diary-worker)
+receives just the owner and observation cutoff. Job completion alone cannot establish model
+eligibility.
 
 The owner-only [wearable status endpoint](backend/README.md#wearable-status) uses local
 configuration and database metadata. Fitbit credentials cannot authorize a new connection.
@@ -78,12 +78,13 @@ availability to this system. Preserve old versions. Advance a checkpoint only af
 Use bounded retries, cancellation and owner-scoped locking. Normalize Google Health and synthetic
 inputs to one contract. Start with steps, heart rate and sleep.
 
-For [#127](https://github.com/peterbucci/mood-platform/issues/127) and
-[#129](https://github.com/peterbucci/mood-platform/issues/129), read eligible stored versions at
-`observed_at`. A reading must have occurred and become available by the cutoff. Require completed
-intervals. Specify boundary inclusion for each signal. Select the last completed main sleep by end
-time. Keep missing, stale, denied and zero distinct. Store source, window, coverage and extractor
-version with each snapshot. A late reading can inform a later observation.
+For [#127](https://github.com/peterbucci/mood-platform/issues/127) the
+[repository](../apps/backend/app/repositories/wearable_repository.py) selects the latest
+revision available at `observed_at`. The [extractor](../apps/backend/app/services/features/snapshot.py)
+summarizes completed minutes for steps and heart rate, with separate coverage and freshness
+checks. A late reading can inform a later observation. Main sleep selection by end time
+follows in [#128](https://github.com/peterbucci/mood-platform/issues/128) and the versioned
+predictor contract in [#129](https://github.com/peterbucci/mood-platform/issues/129).
 
 **Regression example.** A check-in starts at 10:00. A 09:55 reading first received at 10:02 is
 ineligible even if the job runs at 10:05. Replaying after a noon sync must produce the original

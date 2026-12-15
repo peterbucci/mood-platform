@@ -73,7 +73,7 @@ def test_worker_stopped_and_late_completion(client, owner, migrated_diary_databa
     with _session_factory()() as session:
         worker = DiaryRepository(session, owner)
         assert worker.pending("test-extractor") == [
-            (entry_id, datetime(2026, 7, 7, 14, tzinfo=UTC))
+            (entry_id, datetime(2026, 7, 7, 14, tzinfo=UTC), False)
         ]
         assert worker.manifest_current({entry_id: 1})
         assert not DiaryRepository(session, uuid4()).fulfill(entry_id, "test-extractor", {})

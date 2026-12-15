@@ -10,7 +10,7 @@ def enrich_context_features(
     *,
     client_features: dict[str, Any] | None,
     anchor_datetime: datetime,
-    source_timezone: str,
+    source_timezone: str | None,
 ) -> tuple[dict[str, Any], list[str]]:
     """Enrich client context with backend-computed geo/time fields.
 
@@ -19,7 +19,7 @@ def enrich_context_features(
     features: dict[str, Any] = dict(client_features or {})
     notes: list[str] = []
 
-    local_anchor = _to_local(anchor_datetime=anchor_datetime, source_timezone=source_timezone)
+    local_anchor = to_local(anchor_datetime=anchor_datetime, source_timezone=source_timezone)
     hour = local_anchor.hour
     weekday = local_anchor.weekday()  # Monday=0
     day_of_week = (weekday + 1) % 7  # align with JS 0=Sunday
@@ -60,12 +60,14 @@ def _to_float(value: Any) -> float | None:
         return None
 
 
-def _to_local(*, anchor_datetime: datetime, source_timezone: str) -> datetime:
+def to_local(*, anchor_datetime: datetime, source_timezone: str | None) -> datetime:
     if anchor_datetime.tzinfo is None:
         anchor_datetime = anchor_datetime.replace(tzinfo=UTC)
+    if source_timezone is None:
+        return anchor_datetime
     try:
         tzinfo = ZoneInfo(source_timezone)
-    except ZoneInfoNotFoundError:
+    except (ValueError, ZoneInfoNotFoundError):
         tzinfo = UTC
     return anchor_datetime.astimezone(tzinfo)
 
