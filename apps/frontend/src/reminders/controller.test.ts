@@ -107,6 +107,24 @@ it("requires opt-in and respects notification denial without re-prompting on res
   expect(sync).not.toHaveBeenCalled();
 });
 
+it("identifies a permission failure and lets the user retry without a partial schedule", async () => {
+  driver.authorized.mockRejectedValueOnce(new Error("native details"));
+  await expect(enable()).rejects.toMatchObject({ step: "permission" });
+  expect(view.preferences?.enabled).toBe(false);
+  expect(driver.schedule).not.toHaveBeenCalled();
+  await enable();
+  expect(view.status).toBe("ready");
+});
+
+it("does not enable reminders on resume if saving the opt-in failed", async () => {
+  jest.mocked(saveReminders).mockRejectedValueOnce(new Error("private details"));
+  await expect(enable()).rejects.toMatchObject({ step: "storage" });
+  expect(view.preferences?.enabled).toBe(false);
+  await controller.resume();
+  expect(driver.schedule).not.toHaveBeenCalled();
+  expect(sync).not.toHaveBeenCalled();
+});
+
 it("reuses the same identities across repeated refreshes and restores only missing OS alarms", async () => {
   await enable();
   expect(view.status).toBe("ready");

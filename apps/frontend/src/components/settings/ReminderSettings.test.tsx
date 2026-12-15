@@ -1,6 +1,8 @@
 import { fireEvent, render } from "@testing-library/react-native";
+import { Linking } from "react-native";
 
 import { useReminders } from "../../hooks/useReminders";
+import { ReminderSetupError } from "../../reminders/model";
 import { defaultPreferences } from "../../reminders/schedule";
 import ReminderSettings from "./ReminderSettings";
 
@@ -90,6 +92,27 @@ it("keeps a failed edit for retry without showing private errors", async () => {
   await fireEvent.press(screen.getByText("Save schedule"));
   expect(apply).toHaveBeenCalledTimes(2);
   expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("offers app settings on permission errors and keeps the draft for retry", async () => {
+  const open = jest.spyOn(Linking, "openSettings").mockResolvedValue(undefined);
+  try {
+    apply.mockRejectedValueOnce(new ReminderSetupError("permission"));
+    const screen = await render(<ReminderSettings />);
+    await fireEvent.press(screen.getByText("Set up reminders"));
+    await fireEvent.changeText(screen.getByLabelText("Window 1 start"), "0900");
+    await fireEvent.press(screen.getByText("Turn on reminders"));
+    expect(screen.getByRole("alert")).toHaveTextContent(/notification access/);
+    expect(open).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByText("Open app settings"));
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(screen.getByLabelText("Window 1 start")).toHaveDisplayValue("09:00");
+    await fireEvent.press(screen.getByText("Turn on reminders"));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByText("Open app settings")).toBeNull();
+  } finally {
+    open.mockRestore();
+  }
 });
 
 it.each([

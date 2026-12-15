@@ -17,6 +17,13 @@ export type ReminderState = {
   events: Reminder[];
 };
 
+// Only expose the failed operation. Native errors can contain private data.
+export class ReminderSetupError extends Error {
+  constructor(readonly step: "channel" | "permission" | "clock" | "storage" | "schedule") {
+    super(`Reminder setup failed at ${step}.`);
+  }
+}
+
 export type PromptEvent = Omit<Reminder, "day" | "armed" | "dirty" | "finished">;
 
 export function promptEvent(reminder: Reminder): PromptEvent {

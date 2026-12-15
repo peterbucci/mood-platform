@@ -6,6 +6,7 @@ import { currentQuestionnaire } from "../utils/questionnaire";
 import {
   type NotificationDriver,
   type Reminder,
+  ReminderSetupError,
   type ReminderState,
   type ReminderView,
   promptEvent
@@ -22,6 +23,15 @@ const horizon = 14;
 const retainMs = 14 * 86_400_000;
 const instant = (item: Reminder) => Date.parse(item.scheduled_at);
 const pendingSync = (item: Reminder) => item.armed && item.dirty;
+
+async function setupStep<T>(step: ReminderSetupError["step"], run: () => T | Promise<T>) {
+  try {
+    return await run();
+  } catch (error) {
+    if (error instanceof ReminderSetupError) throw error;
+    throw new ReminderSetupError(step);
+  }
+}
 
 export class ReminderController {
   private state?: ReminderState;
@@ -75,14 +85,14 @@ export class ReminderController {
   refresh = (edit?: Preferences) =>
     this.change(async () => {
       if (edit && validatePreferences(edit)) throw new Error("Invalid reminder preferences.");
-      const enrolled = !!(await readOwnerKey());
+      const enrolled = !!(await setupStep("storage", readOwnerKey));
       this.enrolled = enrolled;
       if (!enrolled) {
         this.request?.abort();
         clearTimeout(this.retry);
       }
       const state = this.state ??
-        (await readReminders()) ?? {
+        (await setupStep("storage", readReminders)) ?? {
           deviceId: randomUUID(),
           preferences: defaultPreferences(randomUUID()),
           events: []
@@ -90,14 +100,17 @@ export class ReminderController {
       this.state = state;
       const prefs = edit ?? state.preferences;
       const requested = enrolled && prefs.enabled;
-      const allowed = requested && (await this.driver.authorized(!!edit));
+      const allowed =
+        requested && (await setupStep("permission", () => this.driver.authorized(!!edit)));
       const preferences = { ...prefs, enabled: allowed, seed: state.preferences.seed };
       const now = this.now();
-      const plans = planReminders(preferences, now, this.zone(), horizon);
-      const scheduled = new Set(await this.driver.pending());
-      const events = state.events.filter(
-        (event) => event.dirty || instant(event) >= now.getTime() - retainMs
-      );
+      const plans = allowed
+        ? await setupStep("clock", () => planReminders(preferences, now, this.zone(), horizon))
+        : [];
+      const scheduled = new Set(await setupStep("schedule", () => this.driver.pending()));
+      const events = state.events
+        .filter((event) => event.dirty || instant(event) >= now.getTime() - retainMs)
+        .map((event) => ({ ...event }));
       const keep = new Set<string>();
 
       for (const event of events) {
@@ -146,20 +159,22 @@ export class ReminderController {
         preferences,
         events: events.filter((event) => event.armed || keep.has(event.prompt_id))
       };
+      if (edit || events.length || state.preferences.enabled)
+        await setupStep("storage", () => saveReminders(next));
       this.state = next;
-      if (edit || events.length || state.preferences.enabled) await saveReminders(next);
-      for (const id of scheduled) if (!keep.has(id)) await this.driver.cancel(id);
+      for (const id of scheduled)
+        if (!keep.has(id)) await setupStep("schedule", () => this.driver.cancel(id));
       let changed = false;
       try {
         for (const event of next.events) {
           if (!keep.has(event.prompt_id) || scheduled.has(event.prompt_id)) continue;
           if (instant(event) <= this.now().getTime()) continue;
-          await this.driver.schedule(event);
+          await setupStep("schedule", () => this.driver.schedule(event));
           event.armed = true;
           changed = true;
         }
       } finally {
-        if (changed) await saveReminders(next);
+        if (changed) await setupStep("storage", () => saveReminders(next));
       }
       this.publish(allowed ? "ready" : requested ? "denied" : "off");
       if (enrolled && (allowed || next.events.some(pendingSync))) this.send();
