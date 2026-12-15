@@ -7,13 +7,14 @@ import random
 import threading
 import time
 import uuid
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import UTC, date, datetime, timedelta
 from typing import Any, Protocol
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import httpx
+from pydantic import ValidationError
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.repositories.fitbit_token_repository import FitbitTokenRepository
@@ -38,10 +39,31 @@ class WearableReader(Protocol):
     def read(self, query: WearableQuery) -> tuple[WearableReading, ...]: ...
 
 
-def _fixture_revisions(readings: Iterable[WearableReading]) -> tuple[WearableReading, ...]:
+def normalize_wearable_reading(record: Mapping[str, object]) -> WearableReading:
+    """Keep a bad measurement as a dated omission only if its provenance is valid."""
+    try:
+        return WearableReading.model_validate(record)
+    except ValidationError:
+        # Never relabel an explicit omission or guess when a sleep session ended.
+        if record.get("missing_reason") is not None or (
+            record.get("signal") == "sleep" and record.get("end_at") is None
+        ):
+            raise
+        missing = dict(record, value=None, missing_reason="malformed")
+        if record.get("signal") == "sleep":
+            missing.pop("is_main_sleep", None)
+        # Validate the complete envelope again, including identity, unit, revision,
+        # time zone, interval and first availability. Unknown keys still fail.
+        return WearableReading.model_validate(missing)
+
+
+def _fixture_revisions(
+    readings: Iterable[WearableReading | Mapping[str, object]],
+) -> tuple[WearableReading, ...]:
     # The same revision may be seen again on a later sync. Its first receipt wins.
     versions: dict[tuple[str, str, str, str, int], WearableReading] = {}
-    for row in readings:
+    for record in readings:
+        row = record if isinstance(record, WearableReading) else normalize_wearable_reading(record)
         key = (*row.identity, row.revision)
         previous = versions.get(key)
         if previous is not None:
@@ -54,7 +76,9 @@ def _fixture_revisions(readings: Iterable[WearableReading]) -> tuple[WearableRea
 
 
 class StaticFitbitPayloadClient:
-    def __init__(self, *, readings: Iterable[WearableReading] | None = None) -> None:
+    def __init__(
+        self, *, readings: Iterable[WearableReading | Mapping[str, object]] | None = None
+    ) -> None:
         self._payload: dict[str, Any] = {}
         self._readings = None if readings is None else _fixture_revisions(readings)
         if self._readings is not None:

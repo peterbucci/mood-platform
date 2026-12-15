@@ -8,6 +8,7 @@ from app.schemas.diary import CheckIn
 from app.schemas.prompts import Instant
 
 Signal = Literal["steps", "heart_rate", "sleep"]
+MissingReason = Literal["gap", "absent", "denied", "unsupported", "stale", "malformed"]
 Identifier = Annotated[str, Field(min_length=1, pattern=r"^\S+$")]
 UNITS = {"steps": "steps", "heart_rate": "bpm", "sleep": "minutes"}
 
@@ -28,7 +29,7 @@ class WearableReading(BaseModel):
     time_zone: Annotated[str, Field(max_length=100), AfterValidator(CheckIn.valid_zone)]
     value: Annotated[float, Field(strict=True, ge=0)] | None
     unit: Literal["steps", "bpm", "minutes"]
-    missing_reason: Literal["gap", "absent", "denied", "unsupported", "stale"] | None = None
+    missing_reason: MissingReason | None = None
     is_main_sleep: StrictBool | None = None
 
     @property

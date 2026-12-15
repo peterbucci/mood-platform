@@ -155,3 +155,49 @@ def test_invalid_measurements_are_rejected(changes):
 def test_invalid_query_is_not_silently_broadened(changes):
     with pytest.raises(ValidationError):
         query(**changes)
+
+
+@pytest.mark.parametrize("value", ["invalid", "0", False, -1, float("nan")])
+def test_malformed_step_value_preserves_provenance_and_a_measured_zero(value):
+    omitted = reading(signal="steps", unit="steps", value=None, missing_reason="malformed")
+    raw = {**omitted.model_dump(mode="json"), "value": value, "missing_reason": None}
+    zero = reading(
+        signal="steps",
+        unit="steps",
+        record_id="next",
+        start_at="2026-01-15T09:31:00-05:00",
+        value=0,
+    )
+    client = StaticFitbitPayloadClient(readings=[raw, zero.model_dump(mode="json")])
+    assert client.read(query(signals=["steps"])) == (omitted, zero)
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"record_id": ""},
+        {"revision": 0},
+        {"start_at": "2026-01-15T09:30:00"},
+        {"available_at": "2026-01-15T09:29:00-05:00"},
+        {"end_at": START},
+        {"unit": "minutes"},
+        {"time_zone": "Invalid/Zone"},
+        {"unknown": {"note": "synthetic"}},
+        {"value": 1, "missing_reason": "denied"},
+        {"signal": "sleep", "unit": "minutes", "is_main_sleep": True, "end_at": None},
+    ],
+)
+def test_replay_rejects_untrustworthy_provenance_or_conflicting_omissions(changes):
+    raw = {**reading().model_dump(mode="json"), "value": "invalid", **changes}
+    with pytest.raises(ValidationError):
+        StaticFitbitPayloadClient(readings=[raw])
+
+
+def test_malformed_revision_supersedes_the_old_value_only_after_receipt():
+    original = reading()
+    omitted = reading(revision=2, available_at=SYNC, value=None, missing_reason="malformed")
+    correction = {**omitted.model_dump(mode="json"), "value": "invalid", "missing_reason": None}
+    client = StaticFitbitPayloadClient(readings=[correction, original])
+    assert client.read(query()) == (original,)
+    assert client.read(query(as_of=SYNC)) == (omitted,)
+    assert client.read(query()) == (original,)

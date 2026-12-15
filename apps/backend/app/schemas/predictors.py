@@ -16,7 +16,7 @@ from pydantic import (
 
 from app.schemas.diary import CheckIn
 from app.schemas.prompts import Instant
-from app.schemas.wearable import Identifier
+from app.schemas.wearable import Identifier, MissingReason
 
 VERSION = "diary-window-v3"
 WINDOW_MINUTES = 30
@@ -25,11 +25,7 @@ MAX_AGE = timedelta(minutes=5)
 
 Number = Annotated[float, Field(strict=True, ge=0)]
 Omission = Literal[
-    "absent",
-    "gap",
-    "denied",
-    "unsupported",
-    "stale",
+    MissingReason,
     "unsupported_interval",
     "conflicting_samples",
     "insufficient_coverage",
