@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from app.dependencies import get_diary_service
 from app.schemas.diary import CheckIn, Correction, DiaryEntry
+from app.schemas.prompts import PromptReceipt, PromptReport, PromptSync
 from app.schemas.rating_export import RatingExport, RatingSelection
 from app.services.diary_service import (
     DiaryConflict,
@@ -71,3 +72,15 @@ def delete(entry_id: UUID, diary: Diary) -> None:
 @router.post("/prompts/{prompt_id}/skip", status_code=status.HTTP_204_NO_CONTENT)
 def skip(prompt_id: UUID, diary: Diary) -> None:
     diary.skip(prompt_id)
+
+
+@router.post("/prompts/sync")
+def sync_prompts(batch: PromptSync, diary: Diary) -> PromptReceipt:
+    """Register schedules, optional observed events and a device clock comparison."""
+    return diary.sync_prompts(batch)
+
+
+@router.get("/prompts/report")
+def review_prompts(diary: Diary) -> PromptReport:
+    """Review per-window opportunities and timing, independent of mood ratings."""
+    return diary.review_prompts()

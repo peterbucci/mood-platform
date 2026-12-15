@@ -20,7 +20,7 @@ The live sensor pipeline and evaluation remain planned.
 | Snapshot job              | Cutoff, allowed inputs, coverage, missing reasons and extractor version                | An auditable predictor snapshot for an observation          |
 | Offline research          | Eligibility, local-day splits, model fitting, scoring and reproducibility              | Aggregate results and synthetic examples                    |
 
-The API and jobs share domain services and repositories. Put scheduling in the worker, provider
+The API and jobs share domain services and repositories. Put ingestion scheduling in the worker, provider
 protocols in adapters, and deterministic window calculations in feature functions. Keep SQL in
 repositories. Use the existing app and worker processes until a measured scaling need justifies
 another service.
@@ -49,7 +49,12 @@ Explicit deletion must invalidate derived exports and prevent a late job from re
   PostgreSQL pins the digest of each release and keeps all revisions bound to that instrument.
 - [#124](https://github.com/peterbucci/mood-platform/issues/124) stores [pending submissions](frontend/README.md#offline-check-ins)
   in protected native storage. Foreground retries send the original payload with its stable
-  event ID. [#125](https://github.com/peterbucci/mood-platform/issues/125) owns prompt outcomes.
+  event ID.
+- [#125](https://github.com/peterbucci/mood-platform/issues/125) schedules opt-in
+  [local reminders](frontend/README.md#check-in-reminders) on the device. The API joins
+  prompt metadata, skips and submissions by owner and prompt ID, in any arrival order.
+  The [timing report](../apps/backend/diary.md#prompt-timing-report) tracks missed
+  opportunities without creating empty diary entries or deciding study enrollment.
 
 ### 2. Sync readings and build snapshots
 

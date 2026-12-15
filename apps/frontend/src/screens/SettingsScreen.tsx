@@ -3,6 +3,7 @@ import { StyleSheet, Text, View } from "react-native";
 
 import { getWearableStatus, type WearableStatus } from "../api/wearables";
 import OwnerAccessCard from "../components/settings/OwnerAccessCard";
+import ReminderSettings from "../components/settings/ReminderSettings";
 import SettingsSectionHeader from "../components/settings/SettingsSectionHeader";
 import LoadingState from "../components/states/LoadingState";
 import AppButton from "../components/ui/AppButton";
@@ -44,7 +45,12 @@ export default function SettingsScreen({ onForget }: { onForget?: () => void }) 
         Settings
       </Text>
       <OwnerAccessCard onAccessChange={onAccessChange} onForget={onForget} />
-      {version !== null ? <WearableSettings key={version} /> : null}
+      {version !== null && (
+        <>
+          <ReminderSettings key={`reminders-${version}`} />
+          <WearableSettings key={version} />
+        </>
+      )}
     </View>
   );
 }

@@ -21,7 +21,8 @@ as having full read, update and delete access. There are no user signups or per-
    A successful check returns 204 with no data. It creates no cookie or secondary token.
 4. The native client keeps the credential in Expo SecureStore, scoped to the configured API
    base URL. The web client holds it in memory for the current session only. Re-enroll after
-   changing the server address. **Forget key** removes local access and pauses uploads.
+   changing the server address. **Forget key** removes local access, turns off local
+   reminders and pauses uploads. It leaves existing server history in place.
    [Saved pending entries](../frontend/README.md#offline-check-ins) stay protected on the
    device and can resume after verifying a key for the same server. Keep each server URL
    dedicated to one owner.
@@ -46,6 +47,7 @@ They return process status or coarse dependency health without driver errors. Ke
 | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
 | GET `/owner/session`                                                                               | Check access without reading a diary                                           |
 | GET and POST `/diary`, GET, PATCH and DELETE `/diary/{id}`, POST `/diary/prompts/{prompt_id}/skip` | Check-ins, history, corrections, deletion and skips                            |
+| POST `/diary/prompts/sync`, GET `/diary/prompts/report`                                            | [Reminders, clocks and timing](../../apps/backend/diary.md#prompt-sync)        |
 | POST `/diary/ratings/export`                                                                       | Selected owner ratings and questionnaire definitions                           |
 | GET `/wearables/status`                                                                            | [Local connection status](README.md#wearable-status)                           |
 | POST `/moods` and `/labels`                                                                        | Legacy writes                                                                  |

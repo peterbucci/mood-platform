@@ -1,13 +1,16 @@
+from collections.abc import Callable
 from datetime import UTC, datetime
 from uuid import UUID
 
 from pydantic import ValidationError
 
 from app import questionnaires
-from app.db.models import MoodEntry
+from app.db.models import DiaryPrompt, MoodEntry
 from app.repositories.diary_repository import DiaryRepository
 from app.schemas.diary import Answers, CheckIn, Correction, DiaryEntry
+from app.schemas.prompts import PromptReceipt, PromptReport, PromptSync
 from app.schemas.rating_export import ExportedQuestionnaire, RatingExport, RatingRow
+from app.services.prompt_report import prompt_report
 
 
 class MissingEntry(Exception):
@@ -81,9 +84,15 @@ def _view(row: MoodEntry, releases: dict[str, questionnaires.Questionnaire]) -> 
 
 
 class DiaryService:
-    def __init__(self, repository: DiaryRepository, extractor_version: str) -> None:
+    def __init__(
+        self,
+        repository: DiaryRepository,
+        extractor_version: str,
+        clock: Callable[[], datetime] | None = None,
+    ) -> None:
         self.repo = repository
         self.extractor_version = extractor_version
+        self.clock = clock or (lambda: datetime.now(UTC))
 
     def _find(self, entry_id: UUID) -> MoodEntry:
         row = self.repo.get(entry_id)
@@ -138,7 +147,7 @@ class DiaryService:
         )
 
     def submit(self, payload: CheckIn) -> DiaryEntry:
-        received_at = datetime.now(UTC)
+        received_at = self.clock()
         with self.repo.write():
             if self.repo.deleted(payload.client_event_id):
                 raise DiaryConflict("This event has already been deleted.")
@@ -187,7 +196,7 @@ class DiaryService:
             except ValidationError as exc:
                 raise InvalidCorrection("The correction would leave an invalid check-in.") from exc
             if any(previous[key] != value for key, value in changes.items()):
-                at = datetime.now(UTC)
+                at = self.clock()
                 self.repo.archive(row, previous, at)
                 for field, value in changes.items():
                     setattr(row, field, value)
@@ -205,3 +214,44 @@ class DiaryService:
                 raise DiaryConflict("This prompt was already answered.")
             if not self.repo.skipped(prompt_id):
                 self.repo.skip(prompt_id)
+
+    def sync_prompts(self, batch: PromptSync) -> PromptReceipt:
+        server_time = self.clock()
+        conflicts: list[UUID] = []
+        with self.repo.write():
+            if batch.device_id is not None:
+                self.repo.compare_clock(batch.device_id, batch.device_time, server_time)
+            self._releases({event.questionnaire_version for event in batch.events})
+            previous = self.repo.prompts([event.prompt_id for event in batch.events])
+            for event in batch.events:
+                row = previous.get(event.prompt_id)
+                if row is None:
+                    self.repo.add_prompt(
+                        DiaryPrompt(
+                            device_id=batch.device_id,
+                            window_number=event.window,
+                            **event.model_dump(exclude={"window"}),
+                        )
+                    )
+                    continue
+                if (
+                    row.device_id != batch.device_id
+                    or row.window_number != event.window
+                    or row.time_zone != event.time_zone
+                    or row.questionnaire_version != event.questionnaire_version
+                    # Compare instants, including both folds of a repeated local minute.
+                    or row.scheduled_at.astimezone(UTC) != event.scheduled_at
+                ):
+                    conflicts.append(event.prompt_id)
+                    continue
+                # Retries may be out of order. Preserve the earliest observed event,
+                # and never turn an absence of evidence into a notification delivery.
+                for field in ("delivered_at", "started_at", "cancelled_at"):
+                    value = getattr(event, field)
+                    original = getattr(row, field)
+                    if value is not None and (original is None or value < original):
+                        setattr(row, field, value)
+        return PromptReceipt(server_time=server_time, conflicts=conflicts)
+
+    def review_prompts(self) -> PromptReport:
+        return prompt_report(self.repo.prompt_facts(), self.clock())

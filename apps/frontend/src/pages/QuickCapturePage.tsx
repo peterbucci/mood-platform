@@ -9,7 +9,7 @@ import AppCard from "../components/ui/AppCard";
 import { usePendingCheckIns } from "../hooks/usePendingCheckIns";
 import type { RootStackParamList } from "../router/AppRouter";
 import { colors, spacing, typography } from "../theme";
-import { currentQuestionnaire } from "../utils/questionnaire";
+import { currentQuestionnaire, questionnaireFor } from "../utils/questionnaire";
 
 type Props = NativeStackScreenProps<RootStackParamList, "QuickCapture">;
 
@@ -19,7 +19,10 @@ export default function QuickCapturePage(props: Props) {
 
 function Capture({ navigation, route }: Props) {
   // One release per draft, including retries and returns from owner enrollment.
-  const [definition] = useState(currentQuestionnaire);
+  const [definition] = useState(() => {
+    const version = route.params?.promptId && route.params.questionnaireVersion;
+    return version ? questionnaireFor(version) : currentQuestionnaire();
+  });
   const { entries, lastSent } = usePendingCheckIns();
   const [result, setResult] = useState<{ id?: string; eventId?: string }>();
   const sentId =
@@ -61,6 +64,11 @@ function Capture({ navigation, route }: Props) {
                 <AppButton label="View diary" onPress={() => navigation.popTo("Diary")} />
               ) : null}
               <AppButton label="Done" variant="outline" onPress={close} />
+            </AppCard>
+          ) : !definition ? (
+            <AppCard tone="warning">
+              <Text>Update the app to open the original questionnaire for this reminder.</Text>
+              <AppButton label="Done" onPress={close} />
             </AppCard>
           ) : (
             <CheckInForm
