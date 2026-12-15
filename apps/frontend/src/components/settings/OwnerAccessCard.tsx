@@ -6,6 +6,7 @@ import { isApiError } from "../../api/errors";
 import { forgetOwnerKey, readOwnerKey } from "../../api/ownerKey";
 import { API_BASE_URL } from "../../config/env";
 import { usePendingCheckIns } from "../../hooks/usePendingCheckIns";
+import { useReminders } from "../../hooks/useReminders";
 import { colors, radius, spacing, typography } from "../../theme";
 import AppButton from "../ui/AppButton";
 import AppCard from "../ui/AppCard";
@@ -16,6 +17,7 @@ type Props = { onAccessChange: (available: boolean) => void; onForget?: () => vo
 
 export default function OwnerAccessCard({ onAccessChange, onForget }: Props) {
   const { accessChanged } = usePendingCheckIns();
+  const reminders = useReminders();
   const [candidate, setCandidate] = useState("");
   const [enrolled, setEnrolled] = useState(false);
   const [busy, setBusy] = useState(true);
@@ -54,9 +56,11 @@ export default function OwnerAccessCard({ onAccessChange, onForget }: Props) {
       if (save) {
         await verifyAndSaveOwnerKey(candidate);
         accessChanged(true);
+        reminders.ownerChanged();
       } else {
         await forgetOwnerKey();
         accessChanged(false);
+        reminders.ownerChanged();
         onForget?.();
       }
       if (!mounted.current) return;

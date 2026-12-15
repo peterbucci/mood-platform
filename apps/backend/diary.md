@@ -26,10 +26,9 @@ in 1–7. Reject numeric strings, booleans and fractions before PostgreSQL can c
 | `revision`, `revised_at`                             | Original revision 1. Corrections archive the previous answers in `mood_revisions` with the server replacement instant.                                                                               |
 | `complete`, `eligibility`                            | Computed at read time. Four answers can be complete while eligibility remains unevaluated. The study protocol makes the final decision.                                                              |
 
-Prompt scheduling and observed delivery belong to the prompt lifecycle (#125). Unknown delivery
-remains unknown. Retain late, offline and suspect-clock entries for the diary. Evaluate timing
-limits separately. Preserve the event ID, original times, source and instrument on every retry.
-Never infer a missing time from a server receipt or a scheduled reminder.
+Retain late, offline and suspect-clock entries for the diary. Evaluate timing separately in
+the [prompt report](#prompt-timing-report). Preserve the event ID, original times, source and
+instrument on every retry. Never infer a missing time from a server receipt or schedule.
 
 The [native queue](../../docs/frontend/README.md#offline-check-ins) can deliver a submission
 after a restart or a questionnaire upgrade. A lost response can also cause the client to
@@ -57,10 +56,10 @@ finishes cannot change this rule. Never pass the current answers, emotions, note
 the extractor. Prior answers are limited to versions already received at the relevant cutoff.
 
 Deletion physically removes the observation, revisions and pending or completed snapshots.
-Keep only owner, entry and client IDs and deletion time in `mood_deletions`. Reject resubmission
-of that event. Future dataset exports must track dependencies by entry ID and revision, check
-for invalidations before reuse and purge affected private copies. The server cannot erase
-a previously downloaded file.
+Keep owner, entry and client IDs, deletion time and any prompt ID in `mood_deletions`. Reject
+resubmission of that event or a second response to the same prompt. Future dataset exports
+must track dependencies by entry ID and revision, check for invalidations before reuse and
+purge affected private copies. The server cannot erase a previously downloaded file.
 
 ## HTTP examples
 
@@ -88,13 +87,92 @@ synthetic body for `POST /diary` deliberately leaves energy and stress unanswere
 | GET `/diary/{id}`                      | The current observation. Missing or foreign IDs return 404.                                                                                                               |
 | PATCH `/diary/{id}`                    | Send `{"expected_revision": 1, "stress": 2}`. Omitted fields stay unchanged. Use null to clear a nullable field. Stale revisions return 409.                              |
 | DELETE `/diary/{id}`                   | 204 after deleting the entry and its dependents.                                                                                                                          |
-| POST `/diary/prompts/{prompt_id}/skip` | 204 with no body, including retries. A conflicting answer or skip returns 409.                                                                                            |
+| POST `/diary/prompts/sync`             | 200 with server time and conflicting prompt IDs.                                                                                                                          |
+| GET `/diary/prompts/report`            | 200 with per-window counts and timing for each synchronized prompt.                                                                                                       |
+| POST `/diary/prompts/{prompt_id}/skip` | 204 with no body, including retries. An answered prompt returns 409.                                                                                                      |
 | POST `/diary/ratings/export`           | 200 with selected ratings and the definitions used at capture.                                                                                                            |
 
 Invalid questionnaires, values and corrections return 422. The worker can process pending
 jobs through an injected extractor that receives only the owner and observation cutoff. The
 integration test uses synthetic inputs. No live diary extractor is configured until the stored
 measurement pipeline is available (#127 and #132). Pending jobs do not delay history or edits.
+
+## Prompt sync
+
+The [native app](../../docs/frontend/README.md#check-in-reminders) sends reminder metadata
+separately from answers. Send `POST /diary/prompts/sync` with up to 100 distinct prompt
+UUIDs per request, a device timestamp and the installation's random `device_id`. For example,
+this synthetic request records a scheduled opportunity with no observed delivery.
+
+```json
+{
+  "device_id": "32f13f7a-475b-48c8-b76b-b05d0b35a51f",
+  "device_time": "2026-12-14T13:15:00Z",
+  "events": [
+    {
+      "prompt_id": "24c5783a-d53d-4b1d-9cca-e0e7ef212832",
+      "window": 1,
+      "scheduled_at": "2026-12-14T14:30:00Z",
+      "time_zone": "America/New_York",
+      "questionnaire_version": "v1",
+      "delivered_at": null
+    }
+  ]
+}
+```
+
+Use window 1, 2 or 3 and an IANA zone. Send timestamps with explicit offsets. Reuse the
+same prompt ID to add optional `delivered_at`, `started_at` and `cancelled_at` instants.
+Retries preserve the earliest observed value of each field. Omission or null leaves previous
+evidence intact. Neither scheduling nor tapping establishes when the OS delivered a reminder.
+
+The response includes `server_time` and a `conflicts` array. Reusing a prompt ID with a
+different device, window, schedule, zone or instrument leaves that prompt unchanged and
+returns its ID in the array. Other valid events still sync. With a device ID, even an empty
+`events` array records a clock comparison. Omitting the ID leaves clock evidence unavailable.
+
+Submit all four ratings through `POST /diary` with `source` set to `prompt` and the same
+`prompt_id`, or use the skip route. Only one answer or skip can succeed per owner and
+prompt. Either may arrive before the schedule. A prompt ID alone creates no scheduled
+opportunity. Turning reminders off or deleting a diary entry leaves independent scheduling
+metadata in `diary_prompts` and clock comparisons in `prompt_clock_checks`. These private
+records have no automatic server expiry.
+
+## Prompt timing report
+
+`GET /diary/prompts/report` returns `generated_at`, counts for each of the three `windows`
+and one row in `rows` per synchronized prompt. Rows carry UTC timestamps, the original zone,
+status, `expires_at`, `timing_eligible` and `exclusions`. The response omits ratings, notes
+and device IDs. Keep the report private.
+
+The first deliberate questionnaire interaction sets `started_at`. Use the earlier of
+the synchronized start and the entry's original `observed_at` when both exist, so reopening
+a draft cannot reset the clock. Measure `time_to_start_seconds` and
+`time_to_answer_seconds` from schedule, `delivery_to_start_seconds` from observed delivery
+to start and `completion_seconds` from start to answer. Missing endpoints leave durations
+null. Recompute the report after delayed uploads using the original event times.
+
+- `scheduled` counts opportunities due by report time, excluding cancelled and deleted
+  rows. Split these into `delivered` and `unknown_delivery`. Count cancellations separately
+  and exclude deleted rows from all counts. `pending` includes future prompts.
+- After the start deadline, an unanswered prompt with no start is `expired`. Once started,
+  a prompt without a submission becomes `incomplete` after two minutes. `missing` sums these
+  two counts. An explicit skip is `skipped`. None supplies a mood value.
+- `completed` counts submitted responses, including `late` ones. `timely` counts responses
+  within the limits and in chronological order. Clock and instrument checks can still
+  exclude a timely response.
+
+The [draft protocol](../../research/protocols/prospective.md#one-response-per-prompt)
+allows 0–15 minutes from schedule to start and, when delivery is known, 0–10 minutes
+from delivery to start. Known delivery must fall between schedule and start. Allow
+0–2 minutes to answer and 0–24 hours from answer to first server receipt. Exceeding any
+upper limit makes the response late. Keep it in the diary.
+
+The provisional `timing_eligible` flag also requires matching questionnaire versions,
+a clock comparison on that installation in the preceding 24 hours with absolute offset at
+most 60 seconds and no known clock discontinuity. A later sync cannot verify an earlier
+observation. Study enrollment, phase, frozen instrument and final eligibility require
+separate review.
 
 ## Export selected ratings
 
@@ -127,8 +205,13 @@ Use a verified backup and a disposable rehearsal database. Stop writers before a
 Run `python -m alembic -c apps/backend/alembic.ini upgrade head` from the repository root.
 Revision `20261214_000019` follows `20260309_000018`. Revision `20261214_000020` registers
 the v1 digest in `questionnaire_versions` and binds existing entries without rewriting answers.
+Revision `20261214_000021` adds prompt schedules, clock comparisons and a nullable prompt ID
+on deletion records. It leaves earlier observations and skips without invented schedules.
 Compare original IDs, counts, timestamps and foreign keys before restarting writers. Supply
 the existing application encryption key.
+
+Downgrading to `20261214_000020` locks the affected tables and stops if any prompt schedule,
+clock comparison or deletion record with a prompt ID exists.
 
 Downgrading to `20261214_000019` is blocked once any later questionnaire is registered, even
 if all its submissions are still pending on devices.

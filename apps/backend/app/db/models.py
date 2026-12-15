@@ -572,6 +572,9 @@ class MoodDeletion(Base):
     """Identifiers only, to suppress retries and invalidate exports after physical deletion."""
 
     __tablename__ = "mood_deletions"
+    __table_args__ = (
+        sa.UniqueConstraint("user_id", "prompt_id", name="uq_mood_deletions_user_prompt"),
+    )
 
     user_id: Mapped[uuid.UUID] = mapped_column(
         sa.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
@@ -581,6 +584,7 @@ class MoodDeletion(Base):
     deleted_at: Mapped[datetime] = mapped_column(
         sa.DateTime(timezone=True), server_default=sa.text("now()")
     )
+    prompt_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
 
 
 class PromptSkip(Base):
@@ -595,3 +599,47 @@ class PromptSkip(Base):
     skipped_at: Mapped[datetime] = mapped_column(
         sa.DateTime(timezone=True), server_default=sa.text("now()")
     )
+
+
+class DiaryPrompt(Base):
+    """An opportunity exists independently of its optional diary response."""
+
+    __tablename__ = "diary_prompts"
+    __table_args__ = (
+        sa.CheckConstraint("window_number BETWEEN 1 AND 3", name="ck_diary_prompts_window"),
+        sa.CheckConstraint("btrim(time_zone) <> ''", name="ck_diary_prompts_time_zone"),
+        sa.Index("ix_diary_prompts_user_scheduled", "user_id", "scheduled_at"),
+    )
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        sa.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    prompt_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    device_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    window_number: Mapped[int] = mapped_column(sa.SmallInteger)
+    scheduled_at: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True))
+    time_zone: Mapped[str] = mapped_column(sa.Text)
+    questionnaire_version: Mapped[str] = mapped_column(
+        sa.ForeignKey("questionnaire_versions.version", ondelete="RESTRICT")
+    )
+    delivered_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    started_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    cancelled_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+
+
+class PromptClockCheck(Base):
+    """Preserve the device and server instants for each clock comparison."""
+
+    __tablename__ = "prompt_clock_checks"
+    __table_args__ = (
+        sa.Index(
+            "ix_prompt_clock_checks_user_device_server", "user_id", "device_id", "server_time"
+        ),
+    )
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        sa.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    device_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    device_time: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True), primary_key=True)
+    server_time: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True))

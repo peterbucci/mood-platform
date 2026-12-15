@@ -66,6 +66,17 @@ const capture = (
   />
 );
 
+const promptId = "dc050094-4b53-4721-a665-0d5a8b8f9b0e";
+
+function openReminder(questionnaireVersion: string) {
+  return render(
+    <QuickCapturePage
+      route={{ key: "capture", name: "QuickCapture", params: { promptId, questionnaireVersion } }}
+      navigation={{} as never}
+    />
+  );
+}
+
 afterEach(() => {
   jest.restoreAllMocks();
   jest.resetAllMocks();
@@ -126,6 +137,39 @@ it("uses the new release's anchors, contexts, note limit and minimum on fresh ca
     }),
     expect.anything()
   );
+});
+
+it("opens and submits the scheduled v1 questionnaire after the app moves to v2", async () => {
+  expect(instruments.currentQuestionnaire().version).toBe("v2");
+  jest.mocked(apiPost).mockResolvedValueOnce({ id: "saved" });
+  const screen = await openReminder("v1");
+  expect(screen.queryByText("Synthetic energy question?")).toBeNull();
+  await fireEvent.press(screen.getByLabelText("Energy, 4 of 7, Moderate energy"));
+  await fireEvent.press(screen.getByLabelText("Pleasantness, 1 of 7, Extremely unpleasant"));
+  await fireEvent.press(
+    screen.getByLabelText("Emotional activation, 7 of 7, Very high activation")
+  );
+  await fireEvent.press(screen.getByLabelText("Stress, 4 of 7, Moderate stress"));
+  await fireEvent.press(screen.getByText("Save check-in"));
+  expect(await screen.findByText("Saved to your diary")).toBeTruthy();
+  expect(apiPost).toHaveBeenCalledWith(
+    "/diary",
+    expect.objectContaining({
+      prompt_id: promptId,
+      source: "prompt",
+      questionnaire_version: "v1",
+      energy: 4
+    }),
+    expect.anything()
+  );
+});
+
+it("asks for an update when the reminder's original questionnaire is unavailable", async () => {
+  const screen = await openReminder("future");
+  expect(screen.getByText(/Update the app to open the original questionnaire/)).toBeTruthy();
+  expect(screen.queryByRole("radio")).toBeNull();
+  expect(screen.queryByText("Save check-in")).toBeNull();
+  expect(apiPost).not.toHaveBeenCalled();
 });
 
 it("summarizes each record with its own version in a mixed diary", async () => {

@@ -123,6 +123,22 @@ Fitbit sync has ended. Keep existing history and the original encryption key. Go
 will require fresh consent when it becomes available. No wearable credentials are needed for
 the [synthetic replay tests](backend/README.md#test-with-synthetic-data).
 
+## Test local reminders
+
+Use the enrolled test phone and synthetic records above. Leave the API running.
+
+1. Open **Settings** and choose **Set up reminders**. Enable one window a few minutes
+   ahead, outside quiet hours. Set its end one minute after its start. Select
+   **Turn on reminders**. Deny permission first and confirm manual check-ins still work.
+2. Allow notifications in the phone settings. Set a fresh future window and save again.
+   Reopen the app, then lock the phone. Check that only one reminder appears and that the
+   text reveals no diary details. The OS can delay delivery.
+3. Tap the reminder, choose four example ratings and save. Confirm one entry in **Diary**.
+   Check the owner-only [timing report](../apps/backend/diary.md#prompt-timing-report)
+   for the matching window and response. Delivery time can be unknown.
+4. Try **Skip prompt** on a second reminder in another window. Confirm a skip adds no diary entry.
+   Choose **Turn off reminders** and confirm the setting stays off after reopening.
+
 ## Test offline capture on Android
 
 Use the [USB launcher](frontend/README.md#android-phone-over-usb) and the enrolled test device

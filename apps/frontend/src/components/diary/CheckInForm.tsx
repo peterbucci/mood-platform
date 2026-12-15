@@ -6,6 +6,7 @@ import { StyleSheet, Text, View } from "react-native";
 import { correctEntry, saveEntry, skipPrompt } from "../../api/diary";
 import { isApiError } from "../../api/errors";
 import { usePendingCheckIns } from "../../hooks/usePendingCheckIns";
+import { useReminders } from "../../hooks/useReminders";
 import { QueueFull } from "../../offline/storage";
 import { colors, spacing, typography } from "../../theme";
 import type { Answers, DiaryEntry, Submission } from "../../types/diary";
@@ -38,6 +39,7 @@ export default function CheckInForm({
   onOpenSettings
 }: Props) {
   const { enqueue } = usePendingCheckIns();
+  const reminders = useReminders();
   const [answers, setAnswers] = useState(() => initialAnswers(entry));
   const [busy, setBusy] = useState<Action | null>(null);
   const [retry, setRetry] = useState<Action | null>(null);
@@ -78,6 +80,7 @@ export default function CheckInForm({
         observed_at: new Date().toISOString(),
         time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone
       };
+      if (promptId) reminders.started(promptId, start.current.observed_at);
     }
     setAnswers((previous) => ({ ...previous, ...patch }));
     setError("");
@@ -95,6 +98,7 @@ export default function CheckInForm({
     try {
       if (action === "skip" && promptId && onSkipped) {
         await skipPrompt(promptId, signal);
+        reminders.finished(promptId);
         if (!signal.aborted) onSkipped();
         return;
       }
@@ -122,10 +126,12 @@ export default function CheckInForm({
         };
         if (enqueue && onQueued) {
           await enqueue(submission.current);
+          if (promptId) reminders.finished(promptId);
           if (!signal.aborted) onQueued(submission.current.client_event_id);
           return;
         }
         saved = await saveEntry(submission.current, signal);
+        if (promptId) reminders.finished(promptId);
       }
       if (!signal.aborted) onSaved(saved);
     } catch (reason) {

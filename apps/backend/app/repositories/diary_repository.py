@@ -8,10 +8,12 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.db.models import (
+    DiaryPrompt,
     MoodDeletion,
     MoodEntry,
     MoodRevision,
     MoodSnapshot,
+    PromptClockCheck,
     PromptSkip,
     QuestionnaireVersion,
     User,
@@ -84,12 +86,100 @@ class DiaryRepository:
         return self.session.get(MoodDeletion, (self.owner, event_id)) is not None
 
     def prompt_answered(self, prompt_id: UUID) -> bool:
-        return (
+        # A fresh client UUID must not resurrect a deleted response on a second tap.
+        return bool(
             self.session.scalar(
-                sa.select(MoodEntry.id).filter_by(user_id=self.owner, prompt_id=prompt_id)
+                sa.select(
+                    sa.exists().where(
+                        MoodEntry.user_id == self.owner, MoodEntry.prompt_id == prompt_id
+                    )
+                    | sa.exists().where(
+                        MoodDeletion.user_id == self.owner, MoodDeletion.prompt_id == prompt_id
+                    )
+                )
             )
-            is not None
         )
+
+    def compare_clock(self, device_id: UUID, device_time: datetime, server_time: datetime) -> None:
+        self.session.execute(
+            insert(PromptClockCheck)
+            .values(
+                user_id=self.owner,
+                device_id=device_id,
+                device_time=device_time,
+                server_time=server_time,
+            )
+            .on_conflict_do_nothing()
+        )
+
+    def prompts(self, ids: Sequence[UUID]) -> dict[UUID, DiaryPrompt]:
+        prompts = self.session.scalars(
+            sa.select(DiaryPrompt).where(
+                DiaryPrompt.user_id == self.owner, DiaryPrompt.prompt_id.in_(ids)
+            )
+        )
+        return {row.prompt_id: row for row in prompts}
+
+    def add_prompt(self, prompt: DiaryPrompt) -> None:
+        prompt.user_id = self.owner
+        self.session.add(prompt)
+
+    def prompt_facts(self) -> Sequence[sa.RowMapping]:
+        # The event and schedule can arrive in either order. A single snapshot
+        # joins them without loading ratings, free text or raw device identifiers.
+        p, e, clock = DiaryPrompt, MoodEntry, PromptClockCheck
+        # On restart the saved check-in may reflect a later attempt. PostgreSQL
+        # LEAST ignores NULLs, so a lone start from either source also works.
+        first_start = sa.func.least(p.started_at, e.entry_at)
+        comparison = (
+            sa.select(clock.device_time, clock.server_time)
+            .where(
+                clock.user_id == self.owner,
+                clock.device_id == p.device_id,
+                e.entry_at.is_not(None),
+                clock.server_time <= first_start,
+            )
+            .order_by(clock.server_time.desc(), clock.device_time.desc())
+            .limit(1)
+            .correlate(p, e)
+            .lateral()
+        )
+        deleted = MoodDeletion.prompt_id.is_not(None)
+        start = sa.case((deleted, None), else_=first_start)
+        query = (
+            sa.select(
+                p.prompt_id,
+                p.window_number.label("window"),
+                p.scheduled_at,
+                p.time_zone,
+                p.questionnaire_version,
+                p.delivered_at,
+                p.cancelled_at,
+                start.label("started_at"),
+                e.answered_at,
+                e.created_at.label("received_at"),
+                e.questionnaire_version.label("answer_version"),
+                e.clock_quality,
+                PromptSkip.skipped_at,
+                deleted.label("deleted"),
+                comparison.c.device_time.label("clock_device_time"),
+                comparison.c.server_time.label("clock_server_time"),
+            )
+            .select_from(p)
+            .outerjoin(e, sa.and_(e.user_id == p.user_id, e.prompt_id == p.prompt_id))
+            .outerjoin(
+                PromptSkip,
+                sa.and_(PromptSkip.user_id == p.user_id, PromptSkip.prompt_id == p.prompt_id),
+            )
+            .outerjoin(
+                MoodDeletion,
+                sa.and_(MoodDeletion.user_id == p.user_id, MoodDeletion.prompt_id == p.prompt_id),
+            )
+            .outerjoin(comparison, sa.true())
+            .where(p.user_id == self.owner)
+            .order_by(p.scheduled_at, p.prompt_id)
+        )
+        return self.session.execute(query).mappings().all()
 
     def skipped(self, prompt_id: UUID) -> bool:
         return self.session.get(PromptSkip, (self.owner, prompt_id)) is not None
@@ -119,7 +209,10 @@ class DiaryRepository:
         if row.client_event_id is not None:
             self.session.add(
                 MoodDeletion(
-                    user_id=self.owner, client_event_id=row.client_event_id, entry_id=row.id
+                    user_id=self.owner,
+                    client_event_id=row.client_event_id,
+                    entry_id=row.id,
+                    prompt_id=row.prompt_id,
                 )
             )
         self.session.delete(row)

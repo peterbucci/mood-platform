@@ -27,15 +27,43 @@ Implemented foundation:
 
 **Check in** opens a focused screen from the header. The first rating or detail starts the
 observation. Saving fixes the answer time and event ID. No notification permission or
-wearable account is required. The prompt route accepts an existing prompt UUID for testing.
-Scheduling, delivery confirmation and clock evidence belong to #125. A supplied ID by itself
-does not prove that a prompt was scheduled.
+wearable account is required. Personal check-ins may be partial. A prompted response requires
+all four ratings and keeps its prompt ID and questionnaire version across retries.
 
 For a device smoke test, deny notifications, stop the worker and enroll using synthetic data.
 With VoiceOver or TalkBack, check that the dimension, value, anchor and selection state are
 spoken. With a keyboard, move through the four scales, activate an option, clear it and retry a
 failed save. Open the saved entry, correct one score and confirm deletion removes it from history.
 Check small displays and large text. These are manual checks beyond the Jest suite.
+
+## Check-in reminders
+
+After [owner enrollment](#server-address-and-owner-access) on Android or iOS, open
+**Settings** and choose **Set up reminders** under **Check-in reminders**. Reminders start
+off. Choose one to three non-overlapping windows in local 24-hour time, then select
+**Turn on reminders** and allow notifications. The defaults are 08:00–11:00, 12:00–15:00
+and 17:00–20:00, with quiet hours from 22:00 to 07:00. Each window must end the same day
+and include time outside quiet hours. If permission is blocked, allow notifications in the
+device settings and save again. Manual check-ins remain available, including on the web.
+
+The [scheduler](../../apps/frontend/src/reminders/schedule.ts) draws one random minute per
+enabled window and local day, excluding quiet hours and nonexistent minutes during a clock
+change. A repeated minute counts once, at its first occurrence. Restarting preserves the
+draw. If the minute has passed or no valid minutes exist, the app skips that slot.
+
+The phone schedules up to 14 local days including today. Open the app after travel and
+before the 14 days run out. Startup, return to the foreground and changes of date or time
+zone while active refresh the schedule. While closed, the phone uses the last schedule.
+The OS may delay or suppress a notification. Its text is neutral and contains no answers.
+Tapping opens the questionnaire. Only an observed notification event supplies a delivery
+time, and the first deliberate answer interaction starts the observation.
+
+**Turn off reminders** cancels future reminders. Forgetting the key also stops scheduling
+and pauses uploads. SecureStore keeps preferences, a random installation ID and prompt
+metadata per server, separately from saved responses. On refresh the app drops synchronized
+events more than 14 days past their scheduled time and keeps unsent changes for retry.
+See [prompt sync](../../apps/backend/diary.md#prompt-sync) for what the server retains and
+the [device test](../getting-started.md#test-local-reminders) to check the full flow.
 
 ## Offline check-ins
 
@@ -87,6 +115,7 @@ Implemented:
 - Shared error helpers in `src/api/errors.ts`
 - Typed endpoint modules:
   - `src/api/diary.ts`
+  - `src/api/prompts.ts`
   - `src/api/wearables.ts`
   - `src/api/requests.ts`
   - `src/api/features.ts`
@@ -114,8 +143,8 @@ use a trusted HTTPS endpoint.
    header and requires a 204 response before replacing a saved key. A rejected key leaves
    the previous credential intact. Requests to private routes use the same header.
 3. After server rotation, repeat enrollment with the new key on each authorized device.
-   **Forget key** removes the local credential only. Rotate it on the server to revoke access
-   for a lost device.
+   **Forget key** removes the local credential, pauses uploads and turns reminders off.
+   Rotate the key on the server to revoke access for a lost device.
 
 Expo SecureStore holds the key on iOS and Android. Web sessions keep it only in memory and
 require enrollment after reload. Use a same-origin web deployment or a proxy that routes API

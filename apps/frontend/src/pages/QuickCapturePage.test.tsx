@@ -8,6 +8,7 @@ import { createApiError } from "../api/errors";
 import { readOwnerKey } from "../api/ownerKey";
 import Header from "../components/layout/Header";
 import { PendingCheckInsProvider } from "../hooks/usePendingCheckIns";
+import { ReminderContext } from "../hooks/useReminders";
 import { currentQuestionnaire } from "../utils/questionnaire";
 import QuickCapturePage from "./QuickCapturePage";
 
@@ -31,8 +32,17 @@ jest.mock("@react-navigation/native", () => ({
 jest.mock("react-native-safe-area-context", () => ({ SafeAreaView: require("react-native").View }));
 
 const post = jest.mocked(apiPost);
+const initialAppState = AppState.currentState;
 const clientId = "112af780-37fa-4124-b1ad-64a273d21a84";
 const promptId = "dc050094-4b53-4721-a665-0d5a8b8f9b0e";
+const reminders = {
+  status: "ready" as const,
+  preferences: null,
+  apply: jest.fn(),
+  ownerChanged: jest.fn(),
+  started: jest.fn(),
+  finished: jest.fn()
+};
 
 async function renderPage(id?: string, nativeQueue = false) {
   const navigation = { push: jest.fn(), replace: jest.fn(), canGoBack: () => false };
@@ -41,7 +51,11 @@ async function renderPage(id?: string, nativeQueue = false) {
     name: "QuickCapture" as const,
     params: id ? { promptId: id } : undefined
   };
-  const page = <QuickCapturePage route={route} navigation={navigation as never} />;
+  const page = (
+    <ReminderContext.Provider value={reminders}>
+      <QuickCapturePage route={route} navigation={navigation as never} />
+    </ReminderContext.Provider>
+  );
   return {
     ...(await render(
       nativeQueue ? <PendingCheckInsProvider>{page}</PendingCheckInsProvider> : page
@@ -56,12 +70,15 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  AppState.currentState = initialAppState;
+  jest.restoreAllMocks();
   jest.useRealTimers();
 });
 
-it("confirms protected local capture first and shows a sent receipt only after native sync", async () => {
-  jest.useFakeTimers();
+function mockDevice() {
   const device = new Map<string, string>();
+  AppState.currentState = "active";
+  jest.spyOn(AppState, "addEventListener").mockReturnValue({ remove: jest.fn() });
   jest.mocked(readOwnerKey).mockResolvedValue("synthetic-access");
   jest.mocked(SecureStore.getItemAsync).mockImplementation(async (key) => device.get(key) ?? null);
   jest.mocked(SecureStore.setItemAsync).mockImplementation(async (key, value) => {
@@ -70,36 +87,57 @@ it("confirms protected local capture first and shows a sent receipt only after n
   jest.mocked(SecureStore.deleteItemAsync).mockImplementation(async (key) => {
     device.delete(key);
   });
-  const previous = AppState.currentState;
-  AppState.currentState = "active";
-  try {
-    post.mockRejectedValueOnce(new Error("Airplane mode")).mockResolvedValueOnce({
-      id: "received",
-      client_event_id: clientId
-    });
-    const screen = await renderPage(undefined, true);
-    await fireEvent.press(screen.getByLabelText("Energy, 4 of 7, Moderate energy"));
-    await fireEvent.press(screen.getByText("Save check-in"));
-    expect(screen.getByText(/Saved on this device/)).toBeTruthy();
-    expect(screen.queryByText("View entry")).toBeNull();
-    expect(device.size).toBeGreaterThan(0);
-    await act(async () => {
-      await jest.advanceTimersByTimeAsync(1);
-    });
-    expect(post).toHaveBeenCalledTimes(1);
-    expect(screen.queryByText("Saved to your diary")).toBeNull();
-    await act(async () => {
-      await jest.advanceTimersByTimeAsync(2_100);
-    });
-    expect(post.mock.calls[1][1]).toEqual(post.mock.calls[0][1]);
-    expect(screen.getByText("Saved to your diary")).toBeTruthy();
-    expect(device.size).toBe(0);
-    await fireEvent.press(screen.getByText("View entry"));
-    expect(screen.navigation.replace).toHaveBeenCalledWith("DiaryEntry", { id: "received" });
-    await screen.unmount();
-  } finally {
-    AppState.currentState = previous;
+  return device;
+}
+
+it("confirms protected local capture first and shows a sent receipt only after native sync", async () => {
+  jest.useFakeTimers();
+  const device = mockDevice();
+  post.mockRejectedValueOnce(new Error("Airplane mode")).mockResolvedValueOnce({
+    id: "received",
+    client_event_id: clientId
+  });
+  const screen = await renderPage(undefined, true);
+  await fireEvent.press(screen.getByLabelText("Energy, 4 of 7, Moderate energy"));
+  await fireEvent.press(screen.getByText("Save check-in"));
+  expect(screen.getByText(/Saved on this device/)).toBeTruthy();
+  expect(screen.queryByText("View entry")).toBeNull();
+  expect(device.size).toBeGreaterThan(0);
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(1);
+  });
+  expect(post).toHaveBeenCalledTimes(1);
+  expect(screen.queryByText("Saved to your diary")).toBeNull();
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(2_100);
+  });
+  expect(post.mock.calls[1][1]).toEqual(post.mock.calls[0][1]);
+  expect(screen.getByText("Saved to your diary")).toBeTruthy();
+  expect(reminders.started).not.toHaveBeenCalled();
+  expect(reminders.finished).not.toHaveBeenCalled();
+  expect(device.size).toBe(0);
+  await fireEvent.press(screen.getByText("View entry"));
+  expect(screen.navigation.replace).toHaveBeenCalledWith("DiaryEntry", { id: "received" });
+  await screen.unmount();
+});
+
+it("finishes an offline prompt only after the protected queue accepts it", async () => {
+  jest.useFakeTimers();
+  mockDevice();
+  jest.mocked(SecureStore.setItemAsync).mockRejectedValueOnce(new Error("Device locked"));
+  const screen = await renderPage(promptId, true);
+  for (const { title, anchors } of currentQuestionnaire().questions) {
+    await fireEvent.press(screen.getByLabelText(`${title}, 4 of 7, ${anchors[3]}`));
   }
+  await fireEvent.press(screen.getByText("Save check-in"));
+  expect(screen.getByText(/Could not confirm protected storage/)).toBeTruthy();
+  expect(reminders.finished).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByText("Retry save"));
+  expect(screen.getByText(/Saved on this device/)).toBeTruthy();
+  expect(reminders.started).toHaveBeenCalledTimes(1);
+  expect(reminders.finished).toHaveBeenCalledTimes(1);
+  expect(reminders.finished).toHaveBeenCalledWith(promptId);
+  expect(post).not.toHaveBeenCalled();
 });
 
 it("opens Quick Capture directly from the header", async () => {
@@ -189,7 +227,9 @@ it("requires all four prompt ratings and blocks duplicate taps while saving", as
   const save = Promise.withResolvers<{ id: string }>();
   post.mockReturnValueOnce(save.promise);
   const screen = await renderPage(promptId);
+  expect(reminders.started).not.toHaveBeenCalled();
   await fireEvent.press(screen.getByLabelText("Pleasantness, 1 of 7, Extremely unpleasant"));
+  expect(reminders.started).toHaveBeenCalledWith(promptId, expect.any(String));
   await fireEvent.press(
     screen.getByLabelText("Emotional activation, 7 of 7, Very high activation")
   );
@@ -201,12 +241,15 @@ it("requires all four prompt ratings and blocks duplicate taps while saving", as
   const pending = screen.getByRole("button", { name: "Save check-in..." });
   expect(pending).toBeDisabled();
   await fireEvent.press(pending);
+  expect(reminders.started).toHaveBeenCalledTimes(1);
+  expect(reminders.finished).not.toHaveBeenCalled();
   expect(post).toHaveBeenCalledTimes(1);
   expect(post).toHaveBeenCalledWith(
     "/diary",
     expect.objectContaining({
       prompt_id: promptId,
       source: "prompt",
+      observed_at: reminders.started.mock.calls[0][1],
       pleasantness: 1,
       activation: 7,
       energy: 2,
@@ -216,6 +259,8 @@ it("requires all four prompt ratings and blocks duplicate taps while saving", as
   );
   await act(() => save.resolve({ id: "saved" }));
   expect(await screen.findByText("Saved to your diary")).toBeTruthy();
+  expect(reminders.finished).toHaveBeenCalledTimes(1);
+  expect(reminders.finished).toHaveBeenCalledWith(promptId);
 });
 
 it("skips without transmitting any draft ratings", async () => {
@@ -231,4 +276,23 @@ it("skips without transmitting any draft ratings", async () => {
     expect.anything()
   );
   expect(randomUUID).not.toHaveBeenCalled();
+  expect(reminders.started).toHaveBeenCalledTimes(1);
+  expect(reminders.finished).toHaveBeenCalledWith(promptId);
+});
+
+it("retries an unanswered skip without inventing a start or finishing early", async () => {
+  post.mockRejectedValueOnce(new Error("Offline")).mockResolvedValueOnce(undefined);
+  const screen = await renderPage(promptId);
+  await fireEvent.press(screen.getByText("Skip prompt"));
+  const retry = await screen.findByText("Retry skip");
+  expect(reminders.finished).not.toHaveBeenCalled();
+  await fireEvent.press(retry);
+  expect(await screen.findByText("Prompt skipped")).toBeTruthy();
+  expect(reminders.started).not.toHaveBeenCalled();
+  expect(reminders.finished).toHaveBeenCalledTimes(1);
+  expect(reminders.finished).toHaveBeenCalledWith(promptId);
+  expect(post.mock.calls.map(([path, payload]) => [path, payload])).toEqual([
+    [`/diary/prompts/${promptId}/skip`, undefined],
+    [`/diary/prompts/${promptId}/skip`, undefined]
+  ]);
 });

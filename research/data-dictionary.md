@@ -1,8 +1,9 @@
 # Research data dictionary
 
 **Draft 0.1.** The [diary contract](../apps/backend/diary.md) defines persistence. The tables here
-define the planned private research export. Prompt delivery logs, clock evidence, normalized
-sensor readings and the export pipeline require separate implementation before the main study.
+define the planned private research export. The [prompt timing report](../apps/backend/diary.md#prompt-timing-report)
+provides operational counts and a provisional timing check. Normalized sensor readings and
+the study export pipeline still require implementation.
 
 The [private rating export](../apps/backend/diary.md#export-selected-ratings) returns the
 current revision of each selected entry, including partial answers. For study scoring use
@@ -30,6 +31,21 @@ never require empty observation rows.
 | `pleasantness`, `activation`, `energy`, `stress` | Four independent outcome columns. Integers 1–7 or null. Match the [instrument](questionnaires/v1.md).                              |
 | Optional details                                 | Emotion selections, notes, activity, social setting and location category stay outside the model dataset.                          |
 | Completion and eligibility                       | Derive four-answer completeness separately from protocol eligibility, exclusion reason and sensor support.                         |
+
+## Prompt audit
+
+Join synchronized opportunities by owner and prompt ID. Preserve the window number,
+scheduled UTC instant, original zone, questionnaire version and any observed delivery,
+start, skip or cancellation times. Keep unknown delivery separate from absence of a
+response. An expired opportunity had no start by its deadline. An incomplete one had a
+start but no submission by its deadline. Recheck both after offline uploads. Count skips
+separately and never impute ratings for any of these outcomes.
+
+Keep clock comparisons, response delays and exclusion reasons for audit only.
+`timing_eligible` applies [proposed timing rules](protocols/prospective.md#one-response-per-prompt)
+to a linked response. Study inclusion still requires the frozen sampling plan, study phase,
+instrument and original outcome. Exclude pilot, rehearsal, deleted and unlinked records.
+Enabling local reminders does not enroll a participant.
 
 ## Predictors and provenance
 

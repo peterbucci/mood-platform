@@ -51,6 +51,45 @@ class FrontendTests(unittest.TestCase):
         self.assertEqual(local.prepare_frontend(), (self.root / CLI, "58"))
         self.npm.assert_called_once_with("npm", "ci", "--no-audit", "--no-fund")
 
+    def require_notifications(self, *, workspace: bool = False) -> Path:
+        self.install("58.1.3")
+        self.manifest["dependencies"]["expo-notifications"] = "~58.1.11"
+        (self.root / "apps/frontend/package.json").write_text(json.dumps(self.manifest))
+        module = "node_modules/expo-notifications"
+        packages = {"apps/frontend": self.manifest, module: {"version": "58.1.11"}}
+        if workspace:
+            module = f"apps/frontend/{module}"
+            packages[module] = {"version": "58.1.12"}
+        self.lock.write_text(json.dumps({"packages": packages}))
+        path = self.root / module / "package.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        return path
+
+    def test_adds_missing_notifications_once_without_reinstalling_expo(self) -> None:
+        path = self.require_notifications()
+        self.npm.side_effect = lambda *_: path.write_text('{"version": "58.1.11"}')
+        self.assertEqual(local.prepare_frontend(), (self.root / CLI, "58"))
+        self.assertEqual(local.prepare_frontend(), (self.root / CLI, "58"))
+        self.npm.assert_called_once_with("npm", "install", "--no-audit", "--no-fund")
+
+    def test_workspace_notifications_take_precedence_over_hoisted_copy(self) -> None:
+        path = self.require_notifications(workspace=True)
+        hoisted = self.root / "node_modules/expo-notifications/package.json"
+        hoisted.parent.mkdir(parents=True)
+        hoisted.write_text('{"version": "58.1.11"}')
+        path.write_text('{"version": "58.1.10"}')
+        self.npm.side_effect = lambda *_: path.write_text('{"version": "58.1.12"}')
+        self.assertEqual(local.prepare_frontend(), (self.root / CLI, "58"))
+        self.assertEqual(local.prepare_frontend(), (self.root / CLI, "58"))
+        self.npm.assert_called_once_with("npm", "install", "--no-audit", "--no-fund")
+
+    def test_never_launches_with_incorrect_notifications_after_install(self) -> None:
+        path = self.require_notifications()
+        path.write_text('{"version": "58.1.10"}')
+        with self.assertRaisesRegex(RuntimeError, "expo-notifications"):
+            local.prepare_frontend()
+        self.npm.assert_called_once_with("npm", "install", "--no-audit", "--no-fund")
+
     def test_stale_workspace_updates_computer_dependencies(self) -> None:
         self.install("51.0.39")
         old = {"dependencies": {"expo": "~51.0.39"}}

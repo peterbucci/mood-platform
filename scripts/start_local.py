@@ -112,39 +112,63 @@ def start_backend() -> None:
     raise RuntimeError(f"API did not become ready. Check '{' '.join(COMPOSE)} logs --tail 40 api'.")
 
 
-def installed_cli(sdk: str, expected_version: str | None = None) -> Path | None:
-    # npm can install Expo inside the workspace or hoist it to the root.
+def installed_package(name: str) -> tuple[Path, str] | None:
+    # Match Node's resolution order. A workspace copy shadows a hoisted version.
     for base in (ROOT / "apps/frontend", ROOT):
-        expo = base / "node_modules/expo"
-        manifest = expo / "package.json"
+        package = base / "node_modules" / name
+        manifest = package / "package.json"
         if manifest.is_file():
-            version = json.loads(manifest.read_text(encoding="utf-8"))["version"]
-            if expected_version and version != expected_version:
-                return None
-            cli = expo / "bin/cli"
-            return cli if version.startswith(f"{sdk}.") and cli.is_file() else None
+            return package, json.loads(manifest.read_text(encoding="utf-8")).get("version", "")
     return None
+
+
+def installed_cli(sdk: str, expected_version: str | None = None) -> Path | None:
+    installed = installed_package("expo")
+    if not installed:
+        return None
+    expo, version = installed
+    if expected_version and version != expected_version:
+        return None
+    cli = expo / "bin/cli"
+    return cli if version.startswith(f"{sdk}.") and cli.is_file() else None
 
 
 def prepare_frontend() -> tuple[Path, str]:
     manifest = json.loads((ROOT / "apps/frontend/package.json").read_text(encoding="utf-8"))
     sdk = manifest["dependencies"]["expo"].lstrip("~^").split(".")[0]
     lock = ROOT / "package-lock.json"
-    packages = json.loads(lock.read_text(encoding="utf-8"))["packages"] if lock.exists() else {}
-    locked = packages.get("apps/frontend", {})
-    matches = all(manifest.get(k) == locked.get(k) for k in ("dependencies", "devDependencies"))
-    expo = packages.get("apps/frontend/node_modules/expo") or packages.get("node_modules/expo", {})
-    expected_version = expo.get("version") if matches else None
-    cli = installed_cli(sdk, expected_version)
-    if not cli or not matches:
+
+    def check_installation() -> tuple[Path | None, bool, bool]:
+        packages = json.loads(lock.read_text(encoding="utf-8"))["packages"] if lock.exists() else {}
+        locked = packages.get("apps/frontend", {})
+        matches = all(manifest.get(k) == locked.get(k) for k in ("dependencies", "devDependencies"))
+
+        def version(name: str) -> str | None:
+            package = packages.get(f"apps/frontend/node_modules/{name}") or packages.get(
+                f"node_modules/{name}", {}
+            )
+            return package.get("version")
+
+        cli = installed_cli(sdk, version("expo") if matches else None)
+        if "expo-notifications" not in manifest["dependencies"]:
+            return cli, matches, True
+        expected = version("expo-notifications")
+        installed = installed_package("expo-notifications")
+        return cli, matches and bool(expected), bool(installed and installed[1] == expected)
+
+    cli, matches, notifications_ready = check_installation()
+    if not cli or not matches or not notifications_ready:
         npm = shutil.which("npm.cmd" if os.name == "nt" else "npm")
         if not npm:
             raise RuntimeError("Install Node.js with npm to launch Expo.")
         print(f"Setting up Expo SDK {sdk} on this computer...", flush=True)
-        run(npm, "ci" if matches else "install", "--no-audit", "--no-fund")
-        cli = installed_cli(sdk, expected_version)
+        # Avoid clearing a working Expo installation just to add the reminders module.
+        run(npm, "ci" if matches and not cli else "install", "--no-audit", "--no-fund")
+        cli, _, notifications_ready = check_installation()
         if not cli:
             raise RuntimeError(f"npm did not install Expo SDK {sdk}. Check the output above.")
+        if not notifications_ready:
+            raise RuntimeError("npm did not install the locked expo-notifications version.")
     return cli, sdk
 
 
