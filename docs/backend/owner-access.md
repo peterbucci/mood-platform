@@ -43,16 +43,17 @@ Only the exact `GET /health/live` and `GET /health/ready` probes are public on t
 They return process status or coarse dependency health without driver errors. Keep the
 [worker listener](README.md#diary-worker) internal.
 
-| Private operations                                                                                 | Scope                                                                          |
-| -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| GET `/owner/session`                                                                               | Check access without reading a diary                                           |
-| GET and POST `/diary`, GET, PATCH and DELETE `/diary/{id}`, POST `/diary/prompts/{prompt_id}/skip` | Check-ins, history, corrections, deletion and skips                            |
-| POST `/diary/prompts/sync`, GET `/diary/prompts/report`                                            | [Reminders, clocks and timing](../../apps/backend/diary.md#prompt-sync)        |
-| POST `/diary/ratings/export`                                                                       | Selected owner ratings and questionnaire definitions                           |
-| GET `/wearables/status`                                                                            | [Local connection status](README.md#wearable-status)                           |
-| POST `/moods` and `/labels`                                                                        | Legacy writes                                                                  |
-| GET `/features` and `/features/latest`, GET and DELETE `/features/{id}`                            | Historical snapshots                                                           |
-| GET `/requests` and `/requests/pending/count`, GET and DELETE `/requests/{id}`                     | Owner request history. A caller-supplied `userId` cannot select another owner. |
+| Private operations                                                                                                 | Scope                                                                                |
+| ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------ |
+| GET `/owner/session`                                                                                               | Check access without reading a diary                                                 |
+| GET and POST `/diary`, GET, PATCH and DELETE `/diary/{id}`, POST `/diary/prompts/{prompt_id}/skip`                 | Check-ins, history, corrections, deletion and skips                                  |
+| POST `/diary/prompts/sync`, GET `/diary/prompts/report`                                                            | [Reminders, clocks and timing](../../apps/backend/diary.md#prompt-sync)              |
+| POST `/diary/ratings/export`                                                                                       | Selected owner ratings and questionnaire definitions, excluding pilot data           |
+| GET `/diary/pilot/current`, POST `/diary/pilot/start` and `/diary/pilot/{id}/stop`, GET `/diary/pilot/{id}/export` | [Private pilot enrollment and review](../../apps/backend/diary.md#measurement-pilot) |
+| GET `/wearables/status`                                                                                            | [Local connection status](README.md#wearable-status)                                 |
+| POST `/moods` and `/labels`                                                                                        | Legacy writes                                                                        |
+| GET `/features` and `/features/latest`, GET and DELETE `/features/{id}`                                            | Historical snapshots                                                                 |
+| GET `/requests` and `/requests/pending/count`, GET and DELETE `/requests/{id}`                                     | Owner request history. A caller-supplied `userId` cannot select another owner.       |
 
 All other HTTP routes, including API docs and the OpenAPI schema, require owner access by
 default. The same rule applies to future summary, debug, export and sync routes. Never forward

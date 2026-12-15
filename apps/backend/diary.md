@@ -174,6 +174,33 @@ most 60 seconds and no known clock discontinuity. A later sync cannot verify an 
 observation. Study enrollment, phase, frozen instrument and final eligibility require
 separate review.
 
+## Measurement pilot
+
+The [14-day pilot](../../research/protocols/measurement-pilot.md) is opt-in and owner-only.
+The ordinary diary and reminder APIs never start a pilot.
+
+| Method and path                | Effect                                                                                                                                     |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| GET `/diary/pilot/current`     | Latest pilot ID, state, dates, time zone, questionnaire version and elapsed calendar days, or null.                                        |
+| POST `/diary/pilot/start`      | Record consent and sampling plan for one phone. A replay of the same live plan returns the existing pilot.                                 |
+| POST `/diary/pilot/{id}/stop`  | Record withdrawal once. Leave diary entries and reminder preferences intact.                                                               |
+| GET `/diary/pilot/{id}/export` | Private `measurement-pilot-v1` input to [offline review](../../docs/getting-started.md#questionnaire-pilot). Withdrawal blocks the export. |
+
+Start requires literal `consent: true`, the reminder `device_id`, IANA `time_zone`,
+`questionnaire_version` of `v1` and [reminder preferences](../frontend/src/reminders/schedule.ts)
+including the seed, quiet hours and three enabled windows. Sync tomorrow's three prompts
+first. The server checks the version, zone and allowed minutes. A missing or conflicting
+schedule returns 409. Store the frozen plan and consent privately. Count 14 local days from
+the next midnight in the original zone. The status never returns the seed or installation ID.
+
+The export includes only due, uncancelled opportunities on that installation during
+the pilot. It omits deleted responses, notes, identifiers, calendar dates and sensor data.
+Each row gives a relative day and window, outcome, timing and the original four ratings
+when submitted. A later correction cannot replace the original response. Check deviations
+against the private log. Mixed instruments or duplicate day/window slots block export for
+review. The local analysis reads a versioned snapshot. Rerun it after offline sync or
+deletion and discard obsolete private copies.
+
 ## Export selected ratings
 
 Send 1–100 distinct owner entry IDs to `POST /diary/ratings/export`. For example, use the
@@ -194,7 +221,11 @@ The response contains three fields.
   compatibility rule and its reason for the exact set of versions.
 
 The entire request fails with 404 for a missing, deleted or foreign entry, 409 for legacy
-categories or incompatible versions, and 422 for an invalid selection. Store the response
+categories, incompatible versions or pilot exclusions, and 422 for an invalid selection.
+Exclude any entry observed or answered during participation, plus answers linked to a
+prompt scheduled during participation, even if uploaded late. Hold unlinked prompted
+answers after pilot start until their schedule syncs. Withdrawal preserves exclusions up
+to the stop time. These same checks invalidate private manifests. Store the response
 privately. It may include partial or retrospective entries. The
 [study dataset](../../research/data-dictionary.md) requires additional eligibility checks
 and original outcomes.
@@ -207,6 +238,8 @@ Revision `20261214_000019` follows `20260309_000018`. Revision `20261214_000020`
 the v1 digest in `questionnaire_versions` and binds existing entries without rewriting answers.
 Revision `20261214_000021` adds prompt schedules, clock comparisons and a nullable prompt ID
 on deletion records. It leaves earlier observations and skips without invented schedules.
+Revision `20261214_000022` adds an empty `measurement_pilots` table. No existing owner
+is enrolled. Downgrade refuses to discard even a withdrawn pilot and its exclusion period.
 Compare original IDs, counts, timestamps and foreign keys before restarting writers. Supply
 the existing application encryption key.
 

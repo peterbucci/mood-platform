@@ -1,7 +1,8 @@
 import { useRef, useState } from "react";
-import { Pressable, StyleSheet, Switch, Text, TextInput, View } from "react-native";
+import { Linking, Pressable, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 
 import { useReminders } from "../../hooks/useReminders";
+import { ReminderSetupError } from "../../reminders/model";
 import { type Preferences, validatePreferences } from "../../reminders/schedule";
 import { colors, radius, spacing, typography } from "../../theme";
 import AppButton from "../ui/AppButton";
@@ -17,6 +18,19 @@ const notices = {
   error: "Could not confirm your schedule. Check notification access and try again.",
   syncPending: "Saved on this device. Reconnect to sync your reminder history.",
   loading: "Checking reminders..."
+};
+
+const failures = {
+  channel:
+    "Android couldn’t set up the Check-ins channel. Check notification settings and try again.",
+  permission:
+    "Couldn’t confirm notification access. Allow notifications in app settings and try again.",
+  clock: "Couldn’t calculate reminder times. Check your device’s time zone and try again.",
+  storage: "Couldn’t access protected reminder settings. Unlock your device and try again.",
+  schedule:
+    "Couldn’t update scheduled notifications on this device. Check notification settings and try again.",
+  settings: "Open your device settings and allow notifications for this app, then try again.",
+  other: "Could not save reminder changes. Please try again."
 };
 
 type RangeProps = {
@@ -62,7 +76,7 @@ export default function ReminderSettings() {
   const { preferences, status, apply } = useReminders();
   const [draft, setDraft] = useState<Preferences | null>(null);
   const [saving, setSaving] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<keyof typeof failures | null>(null);
   const applying = useRef(false);
   const busy = saving || status === "loading";
   const validation = draft ? validatePreferences(draft) : null;
@@ -71,12 +85,12 @@ export default function ReminderSettings() {
     if (applying.current || busy) return;
     applying.current = true;
     setSaving(true);
-    setFailed(false);
+    setFailed(null);
     try {
       await apply(next);
       setDraft(null);
-    } catch {
-      setFailed(true);
+    } catch (error) {
+      setFailed(error instanceof ReminderSetupError ? error.step : "other");
     } finally {
       applying.current = false;
       setSaving(false);
@@ -97,9 +111,11 @@ export default function ReminderSettings() {
   return (
     <AppCard>
       <SettingsSectionHeader title="Check-in reminders" />
-      <Text accessibilityLiveRegion="polite" style={styles.message}>
-        {notices[status]}
-      </Text>
+      {!failed && (
+        <Text accessibilityLiveRegion="polite" style={styles.message}>
+          {notices[status]}
+        </Text>
+      )}
       {preferences && status !== "unsupported" && (
         <>
           <View style={styles.row}>
@@ -109,7 +125,7 @@ export default function ReminderSettings() {
               disabled={busy}
               style={styles.disclosure}
               onPress={() => {
-                setFailed(false);
+                setFailed(null);
                 setDraft(draft ? null : { ...preferences, enabled: true });
               }}
             >
@@ -194,8 +210,19 @@ export default function ReminderSettings() {
       )}
       {failed && (
         <Text accessibilityRole="alert" style={styles.error}>
-          Could not save reminder changes. Please try again.
+          {failures[failed]}
         </Text>
+      )}
+      {(status === "denied" ||
+        failed === "permission" ||
+        failed === "channel" ||
+        failed === "schedule") && (
+        <AppButton
+          label="Open app settings"
+          variant="outline"
+          disabled={busy}
+          onPress={() => Linking.openSettings().catch(() => setFailed("settings"))}
+        />
       )}
     </AppCard>
   );

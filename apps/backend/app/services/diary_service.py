@@ -1,6 +1,7 @@
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from pydantic import ValidationError
 
@@ -8,8 +9,10 @@ from app import questionnaires
 from app.db.models import DiaryPrompt, MoodEntry
 from app.repositories.diary_repository import DiaryRepository
 from app.schemas.diary import Answers, CheckIn, Correction, DiaryEntry
+from app.schemas.pilot import PilotExport, PilotStatus, StartPilot
 from app.schemas.prompts import PromptReceipt, PromptReport, PromptSync
 from app.schemas.rating_export import ExportedQuestionnaire, RatingExport, RatingRow
+from app.services import pilot
 from app.services.prompt_report import prompt_report
 
 
@@ -127,6 +130,8 @@ class DiaryService:
         rows = self.repo.rating_rows(entry_ids)
         if len(rows) != len(entry_ids):
             raise MissingEntry("One or more diary entries were not found.")
+        if any(row["pilot_excluded"] for row in rows):
+            raise DiaryConflict("Pilot or unresolved prompt entries cannot enter rating exports.")
         versions = {row["questionnaire_version"] for row in rows}
         if None in versions:
             raise DiaryConflict("Legacy categories have no numeric ratings to export.")
@@ -255,3 +260,55 @@ class DiaryService:
 
     def review_prompts(self) -> PromptReport:
         return prompt_report(self.repo.prompt_facts(), self.clock())
+
+    def current_pilot(self) -> PilotStatus | None:
+        current = self.repo.latest_pilot()
+        return pilot.status(current, self.clock()) if current else None
+
+    def start_pilot(self, plan: StartPilot) -> PilotStatus:
+        with self.repo.write():
+            now = self.clock()
+            current = self.repo.latest_pilot()
+            candidate = pilot.new_pilot(plan, now)
+            if current and not current.stopped_at and now < current.ends_at:
+                if (
+                    current.device_id == candidate.device_id
+                    and current.time_zone == candidate.time_zone
+                    and current.preferences == candidate.preferences
+                    and current.questionnaire_version == candidate.questionnaire_version
+                    and current.protocol_version == candidate.protocol_version
+                ):
+                    return pilot.status(current, now)
+                raise DiaryConflict("A pilot is already scheduled or in progress.")
+            self._releases({plan.questionnaire_version})
+            first = candidate.starts_at.astimezone(ZoneInfo(plan.time_zone))
+            pilot.check_first_day(
+                plan, self.repo.first_day_prompts(plan.device_id, first, first + timedelta(days=1))
+            )
+            self.repo.add_pilot(candidate)
+            return pilot.status(candidate, now)
+
+    def stop_pilot(self, pilot_id: UUID) -> PilotStatus:
+        with self.repo.write():
+            current = self.repo.pilot(pilot_id)
+            if not current:
+                raise MissingEntry("Pilot not found.")
+            now = self.clock()
+            if current.stopped_at is None:
+                if now < current.consented_at:
+                    raise DiaryConflict("Check server time before recording withdrawal.")
+                current.stopped_at = now
+            return pilot.status(current, now)
+
+    def export_pilot(self, pilot_id: UUID) -> PilotExport:
+        current = self.repo.pilot(pilot_id, for_export=True)
+        if not current:
+            raise MissingEntry("Pilot not found.")
+        if current.stopped_at is not None:
+            raise DiaryConflict("A withdrawn pilot cannot be exported.")
+        now = self.clock()
+        version = current.questionnaire_version
+        release = self._releases({version})[version]
+        return pilot.export(
+            current, self.repo.prompt_facts(current, due_by=now), now, release.sha256
+        )

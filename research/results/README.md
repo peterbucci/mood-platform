@@ -1,6 +1,8 @@
 # Aggregate reports
 
-No measurements or scores have been collected. This directory is reserved for reviewed summaries.
+This directory contains a blank [pilot decision worksheet](measurement-pilot-template.md).
+No measured results are reported here. Fill out the worksheet privately outside the repository.
+Only publish reviewed aggregates. Even a summary from one participant can be identifying.
 
 - For **feasibility**, report instrument version, burden, response rates by window, missingness,
   interpretation, revisions and the proceed, refine or stop decision. Keep this separate from

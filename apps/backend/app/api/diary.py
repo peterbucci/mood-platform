@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from app.dependencies import get_diary_service
 from app.schemas.diary import CheckIn, Correction, DiaryEntry
+from app.schemas.pilot import PilotExport, PilotStatus, StartPilot
 from app.schemas.prompts import PromptReceipt, PromptReport, PromptSync
 from app.schemas.rating_export import RatingExport, RatingSelection
 from app.services.diary_service import (
@@ -15,6 +16,7 @@ from app.services.diary_service import (
     MissingEntry,
     QuestionnaireUnavailable,
 )
+from app.services.pilot import PilotConflict
 
 
 def diary_errors() -> Generator[None]:
@@ -22,7 +24,7 @@ def diary_errors() -> Generator[None]:
         yield
     except MissingEntry as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except DiaryConflict as exc:
+    except (DiaryConflict, PilotConflict) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except InvalidCorrection as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -84,3 +86,23 @@ def sync_prompts(batch: PromptSync, diary: Diary) -> PromptReceipt:
 def review_prompts(diary: Diary) -> PromptReport:
     """Review per-window opportunities and timing, independent of mood ratings."""
     return diary.review_prompts()
+
+
+@router.get("/pilot/current")
+def current_pilot(diary: Diary) -> PilotStatus | None:
+    return diary.current_pilot()
+
+
+@router.post("/pilot/start")
+def start_pilot(plan: StartPilot, diary: Diary) -> PilotStatus:
+    return diary.start_pilot(plan)
+
+
+@router.post("/pilot/{pilot_id}/stop")
+def stop_pilot(pilot_id: UUID, diary: Diary) -> PilotStatus:
+    return diary.stop_pilot(pilot_id)
+
+
+@router.get("/pilot/{pilot_id}/export")
+def export_pilot(pilot_id: UUID, diary: Diary) -> PilotExport:
+    return diary.export_pilot(pilot_id)

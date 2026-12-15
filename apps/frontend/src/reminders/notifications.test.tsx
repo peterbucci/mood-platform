@@ -1,4 +1,5 @@
 import { act, render } from "@testing-library/react-native";
+import { isRunningInExpoGo } from "expo";
 import { Platform } from "react-native";
 
 import { ReminderController } from "./controller";
@@ -6,14 +7,16 @@ import { notificationDriver } from "./notifications";
 import ReminderProvider from "./ReminderProvider";
 
 jest.mock("./controller", () => ({ ReminderController: jest.fn() }));
+jest.mock("expo", () => ({ isRunningInExpoGo: jest.fn() }));
 jest.mock(
   "expo-notifications",
   () => ({
-    AndroidImportance: { DEFAULT: 3, NONE: 0 },
-    AndroidNotificationVisibility: { PRIVATE: 0 },
+    AndroidImportance: { DEFAULT: 5, NONE: 2 },
+    AndroidNotificationVisibility: { PRIVATE: 2 },
     SchedulableTriggerInputTypes: { DATE: "date" },
     DEFAULT_ACTION_IDENTIFIER: "open",
     setNotificationChannelAsync: jest.fn(),
+    getNotificationChannelAsync: jest.fn(),
     getPermissionsAsync: jest.fn(),
     requestPermissionsAsync: jest.fn(),
     scheduleNotificationAsync: jest.fn(),
@@ -49,14 +52,63 @@ it("only requests permission on explicit opt-in, after setting up a private chan
   expect(await notificationDriver.authorized(true)).toBe(true);
   expect(native.setNotificationChannelAsync).toHaveBeenCalledWith("check-ins", {
     name: "Check-ins",
-    importance: 3,
-    lockscreenVisibility: 0
+    importance: native.AndroidImportance.DEFAULT,
+    lockscreenVisibility: native.AndroidNotificationVisibility.PRIVATE
   });
   expect(native.setNotificationChannelAsync.mock.invocationCallOrder[1]).toBeLessThan(
     native.requestPermissionsAsync.mock.invocationCallOrder[0]
   );
-  native.setNotificationChannelAsync.mockResolvedValue({ importance: 0 });
+  expect(native.requestPermissionsAsync).toHaveBeenCalledWith({ android: {} });
+  native.setNotificationChannelAsync.mockResolvedValue({
+    importance: native.AndroidImportance.NONE
+  });
   expect(await notificationDriver.authorized(true)).toBe(false);
+  expect(native.requestPermissionsAsync).toHaveBeenCalledTimes(1);
+});
+
+it.each([
+  [5, true],
+  [2, false]
+] as const)(
+  "checks the same channel if Android rejects setup but the channel exists (importance %i)",
+  async (importance, allowed) => {
+    native.setNotificationChannelAsync.mockRejectedValue(new Error("native details"));
+    native.getNotificationChannelAsync.mockResolvedValue({ importance });
+    native.getPermissionsAsync.mockResolvedValue({ granted: true });
+    expect(await notificationDriver.authorized(true)).toBe(allowed);
+    expect(native.getNotificationChannelAsync).toHaveBeenCalledWith("check-ins");
+    expect(native.requestPermissionsAsync).not.toHaveBeenCalled();
+  }
+);
+
+it("asks for permission in Expo Go even if both Android channel calls fail", async () => {
+  jest.mocked(isRunningInExpoGo).mockReturnValue(true);
+  native.setNotificationChannelAsync.mockRejectedValue(new Error("NullPointerException"));
+  native.getNotificationChannelAsync.mockRejectedValue(new Error("NullPointerException"));
+  native.getPermissionsAsync.mockResolvedValue({ granted: false, canAskAgain: true });
+  native.requestPermissionsAsync.mockResolvedValue({ granted: true });
+  expect(await notificationDriver.authorized(false)).toBe(false);
+  expect(native.requestPermissionsAsync).not.toHaveBeenCalled();
+  expect(await notificationDriver.authorized(true)).toBe(true);
+  expect(native.requestPermissionsAsync).toHaveBeenCalledTimes(1);
+  native.getPermissionsAsync.mockResolvedValue({ granted: false, canAskAgain: false });
+  expect(await notificationDriver.authorized(true)).toBe(false);
+  expect(native.requestPermissionsAsync).toHaveBeenCalledTimes(1);
+});
+
+it("stops before asking for access if a standalone Android app cannot create a channel", async () => {
+  native.setNotificationChannelAsync.mockRejectedValue(new Error("native details"));
+  native.getNotificationChannelAsync.mockResolvedValue(null);
+  await expect(notificationDriver.authorized(true)).rejects.toMatchObject({ step: "channel" });
+  expect(native.requestPermissionsAsync).not.toHaveBeenCalled();
+});
+
+it("checks access again after an interrupted prompt without prompting twice", async () => {
+  native.getPermissionsAsync
+    .mockResolvedValueOnce({ granted: false, canAskAgain: true })
+    .mockResolvedValueOnce({ granted: true });
+  native.requestPermissionsAsync.mockRejectedValue(new Error("native details"));
+  expect(await notificationDriver.authorized(true)).toBe(true);
   expect(native.requestPermissionsAsync).toHaveBeenCalledTimes(1);
 });
 
