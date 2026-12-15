@@ -40,15 +40,16 @@ def test_startup_never_dispatches_legacy_jobs(monkeypatch, mode, two_iterations)
     factory.assert_not_called()
 
 
-def test_version_opt_in_installs_only_the_stored_reader(monkeypatch):
-    monkeypatch.setenv("FEATURE_EXTRACTOR_VERSION", worker.WINDOW_VERSION)
+@pytest.mark.parametrize("version", ["diary-window-v1", "diary-window-v2"])
+def test_version_opt_in_installs_only_the_stored_reader(monkeypatch, version):
+    monkeypatch.setenv("FEATURE_EXTRACTOR_VERSION", version)
     monkeypatch.setenv("FITBIT_STATIC_PAYLOAD", '{"steps": 42}')
     factory, extractor, start = Mock(), Mock(), Mock()
     monkeypatch.setattr(worker, "build_session_factory", lambda: factory)
     monkeypatch.setattr(worker, "stored_window_extractor", extractor)
     monkeypatch.setattr(worker, "run_worker", start)
     assert worker.main() == 0
-    extractor.assert_called_once_with(factory)
+    extractor.assert_called_once_with(factory, version=version)
     assert start.call_args.kwargs["diary_extractor"] is extractor.return_value
 
 

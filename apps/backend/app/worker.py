@@ -17,8 +17,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.db.session import get_database_url_from_env
 from app.repositories.diary_repository import DiaryRepository
 from app.repositories.wearable_repository import WearableRepository
-from app.services.features.snapshot import VERSION as WINDOW_VERSION
-from app.services.features.snapshot import build_snapshot
+from app.services.features.snapshot import SUPPORTED_VERSIONS, build_snapshot
 from app.services.mood_entry_service import get_owner_user_id
 from app.services.worker_runtime import WorkerRuntime
 from app.settings import ProviderConfigurationError, get_settings
@@ -117,11 +116,16 @@ def build_session_factory() -> sessionmaker[Session]:
 DiaryExtractor = Callable[[uuid.UUID, datetime], dict[str, object]]
 
 
-def stored_window_extractor(session_factory: sessionmaker[Session]) -> DiaryExtractor:
+def stored_window_extractor(
+    session_factory: sessionmaker[Session], *, version: str
+) -> DiaryExtractor:
     def extract(owner: uuid.UUID, cutoff: datetime) -> dict[str, object]:
         with session_factory() as session:
             return build_snapshot(
-                WearableRepository(session, owner), subject_id=str(owner), observed_at=cutoff
+                WearableRepository(session, owner),
+                subject_id=str(owner),
+                observed_at=cutoff,
+                version=version,
             )
 
     return extract
@@ -258,11 +262,12 @@ def main() -> int:
         format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
     )
     session_factory = build_session_factory()
+    version = get_settings().FEATURE_EXTRACTOR_VERSION
     run_worker(
         session_factory=session_factory,
         diary_extractor=(
-            stored_window_extractor(session_factory)
-            if get_settings().FEATURE_EXTRACTOR_VERSION == WINDOW_VERSION
+            stored_window_extractor(session_factory, version=version)
+            if version in SUPPORTED_VERSIONS
             else None
         ),
         base_idle_sleep_seconds=_parse_env_float(

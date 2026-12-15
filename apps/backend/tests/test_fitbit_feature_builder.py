@@ -375,6 +375,7 @@ def test_build_feature_payload_gates_evening_restlessness_by_anchor_hour() -> No
 
 def test_build_feature_payload_computes_sleep_fragmentation_from_awake_ratio() -> None:
     payload = build_feature_payload(
+        anchor_datetime=datetime(2026, 3, 5, 12, tzinfo=UTC),
         raw_fitbit_data={
             "sleep": _present_blob(
                 {
@@ -397,7 +398,7 @@ def test_build_feature_payload_computes_sleep_fragmentation_from_awake_ratio() -
                     ]
                 }
             )
-        }
+        },
     )
 
     assert round(payload["derived"]["sleepFragmentationScore"], 6) == round(30.0 / 330.0, 6)
@@ -406,6 +407,7 @@ def test_build_feature_payload_computes_sleep_fragmentation_from_awake_ratio() -
 
 def test_build_feature_payload_computes_sleep_fragmentation_from_wake_summary_fallback() -> None:
     payload = build_feature_payload(
+        anchor_datetime=datetime(2026, 3, 5, 12, tzinfo=UTC),
         raw_fitbit_data={
             "sleep": _present_blob(
                 {
@@ -427,11 +429,122 @@ def test_build_feature_payload_computes_sleep_fragmentation_from_wake_summary_fa
                     ]
                 }
             )
-        }
+        },
     )
 
     assert round(payload["derived"]["sleepFragmentationScore"], 6) == round(24.0 / 384.0, 6)
     assert "missing_sleep_fragmentation_detail" not in payload["notes"]
+
+
+def test_sleep_uses_the_same_completed_main_session_for_both_sections() -> None:
+    older = {
+        "isMainSleep": True,
+        "startTime": "2026-03-06T23:50:00-05:00",
+        "endTime": "2026-03-07T05:50:00-05:00",
+        "minutesAsleep": 360,
+    }
+    current = {
+        "isMainSleep": True,
+        "startTime": "2026-03-08T00:10:00-05:00",
+        "endTime": "2026-03-08T09:10:00-04:00",
+        "minutesAsleep": 480,
+        "efficiency": 92,
+        "levels": {"summary": {"deep": {"minutes": 60}}},
+    }
+    later = {**current, "endTime": "2026-03-08T15:00:00-04:00", "minutesAsleep": 45}
+    excluded = [
+        {**later, "isMainSleep": False, "startTime": "2026-03-08T14:00:00-04:00"},
+        {**later, "available_at": "2026-03-08T16:00:01-04:00"},
+        {**later, "endTime": None},
+        {**later, "endTime": "2026-03-08T16:01:00-04:00"},
+        {**later, "isMainSleep": "false"},
+    ]
+    for sessions in ([older, current], [current, older]):
+        payload = build_feature_payload(
+            anchor_datetime=datetime(2026, 3, 8, 20, tzinfo=UTC),
+            raw_fitbit_data={
+                "sleep": {"sleep": [*excluded, *sessions]},
+                "sleep_range": _present_blob({"sleep": [older, current, current]}),
+            },
+        )
+        assert payload["sleep"] == {
+            "total_sleep_minutes": 480,
+            "deep_sleep_minutes": 60,
+            "sleep_efficiency_pct": 92,
+        }
+        derived = payload["derived"]
+        assert derived["sleepDurationLastNightHrs"] == 8
+        assert derived["sleepOnsetLocalHour"] == 0
+        assert derived["wakeTimeLocalHour"] == 9
+        assert derived["deepRatio"] == 0.125
+        assert derived["sleepValidNights7d"] == 2
+        assert derived["sleepDebtHrs"] == 1
+        assert derived["bedtimeStdDev7d"] == 10 / 60
+
+
+def test_sleep_breaks_equal_end_time_ties_by_log_id_independent_of_order() -> None:
+    first = {
+        "isMainSleep": True,
+        "startTime": "2026-03-08T00:00:00Z",
+        "endTime": "2026-03-08T08:00:00Z",
+        "minutesAsleep": 480,
+        "logId": 10,
+    }
+    second = {**first, "minutesAsleep": 360, "logId": 20}
+    for entries in ([first, second], [second, first]):
+        payload = build_feature_payload(
+            anchor_datetime=datetime(2026, 3, 8, 8, tzinfo=UTC),
+            raw_fitbit_data={"sleep": {"sleep": entries}},
+        )
+        assert payload["sleep"]["total_sleep_minutes"] == 480
+        assert payload["derived"]["sleepValidNights7d"] == 1
+        assert payload["derived"]["sleepDebtHrs"] == 0
+
+
+def test_sleep_resolves_local_wall_times_and_rejects_impossible_duration() -> None:
+    session = {
+        "isMainSleep": True,
+        "startTime": "2026-03-07T23:00:00",
+        "endTime": "2026-03-08T07:00:00",
+        "minutesAsleep": 420,
+    }
+    # The clock jumps forward, so only seven hours elapsed.
+    impossible = {**session, "minutesAsleep": 480, "endTime": "2026-03-08T07:15:00"}
+    payload = build_feature_payload(
+        anchor_datetime=datetime(2026, 3, 8, 12, tzinfo=UTC),
+        client_features={"source_timezone": "America/New_York"},
+        raw_fitbit_data={"sleep_range": _present_blob({"sleep": [impossible, session]})},
+    )
+    assert payload["sleep"]["total_sleep_minutes"] == 420
+    assert payload["derived"]["sleepValidNights7d"] == 1
+    assert payload["derived"]["bedtimeStdDev7d"] is None
+
+
+def test_no_main_sleep_never_uses_a_nap_or_incomplete_session() -> None:
+    nap = {
+        "isMainSleep": False,
+        "startTime": "2026-03-08T13:00:00Z",
+        "endTime": "2026-03-08T14:00:00Z",
+        "minutesAsleep": 60,
+    }
+    for entries in ([], [nap, {**nap, "isMainSleep": True, "endTime": None}]):
+        payload = build_feature_payload(
+            anchor_datetime=datetime(2026, 3, 8, 15, tzinfo=UTC),
+            raw_fitbit_data={"sleep": _present_blob({"sleep": entries})},
+        )
+        assert payload["sleep"] == {}
+        assert payload["derived"]["sleepDurationLastNightHrs"] is None
+        assert payload["derived"]["sleepDebtHrs"] is None
+        assert payload["derived"]["sleepValidNights7d"] == 0
+        assert "missing_sleep" in payload["notes"]
+        assert "missing_sleep_range" in payload["notes"]
+
+
+def test_precomputed_sleep_summary_is_still_returned_as_supplied() -> None:
+    summary = {"total_sleep_minutes": 405, "sleep_efficiency_pct": 90}
+    payload = build_feature_payload(raw_fitbit_data={"sleep": summary})
+    assert payload["sleep"] == summary
+    assert payload["derived"]["sleepValidNights7d"] == 0
 
 
 def test_build_feature_payload_derives_intraday_azm_from_minutes_shape() -> None:
