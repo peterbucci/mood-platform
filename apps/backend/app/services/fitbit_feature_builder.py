@@ -65,6 +65,7 @@ from app.services.features import (
 from app.services.features.context_geo_time import to_local
 from app.services.features.heart import derive_heart_intraday_metrics
 from app.services.features.shared import MinuteSeries, extract_intraday_series, stddev
+from app.services.features.sleep import LegacySleep, select_legacy_sleep
 
 MISSING_SIGNAL_MARKER = "__missing"
 
@@ -192,6 +193,9 @@ def build_feature_payload(
         signal_keys=("sleep_range",),
         missing_reason="missing_sleep_range",
     )
+    sleep = select_legacy_sleep(
+        sleep_blob=sleep_blob, sleep_range_blob=sleep_range_blob, anchor=sensor_anchor
+    )
     breathing_rate_all_blob = _signal_blob(
         raw_fitbit_data=raw_fitbit_data,
         signal_keys=("breathing_rate_all",),
@@ -231,7 +235,7 @@ def build_feature_payload(
         anchor_datetime=anchor,
         activity_blob=activity_blob,
         heart_blob=heart_blob,
-        sleep_blob=sleep_blob,
+        sleep=sleep,
         hrv_blob=hrv_blob,
         breathing_rate_blob=breathing_rate_blob,
         spo2_blob=spo2_blob,
@@ -248,7 +252,6 @@ def build_feature_payload(
         heart_7d_blob=heart_7d_blob,
         hrv_range_blob=hrv_range_blob,
         hrv_all_blob=hrv_all_blob,
-        sleep_range_blob=sleep_range_blob,
         breathing_rate_all_blob=breathing_rate_all_blob,
         breathing_rate_range_blob=breathing_rate_range_blob,
         spo2_range_blob=spo2_range_blob,
@@ -267,7 +270,7 @@ def build_feature_payload(
         # Keep existing top-level keys stable for API clients.
         "sleep": _legacy_or_derived_sleep_section(
             raw_fitbit_data=raw_fitbit_data,
-            sleep_blob=sleep_blob,
+            sleep=sleep,
         ),
         "steps": _legacy_or_derived_steps_section(
             raw_fitbit_data=raw_fitbit_data, activity_features=activity_features
@@ -356,7 +359,7 @@ def build_derived_features(
     anchor_datetime: datetime,
     activity_blob: dict[str, Any] | None,
     heart_blob: dict[str, Any] | None,
-    sleep_blob: dict[str, Any] | None,
+    sleep: LegacySleep,
     hrv_blob: dict[str, Any] | None,
     breathing_rate_blob: dict[str, Any] | None,
     spo2_blob: dict[str, Any] | None,
@@ -373,7 +376,6 @@ def build_derived_features(
     heart_7d_blob: dict[str, Any] | None,
     hrv_range_blob: dict[str, Any] | None,
     hrv_all_blob: dict[str, Any] | None,
-    sleep_range_blob: dict[str, Any] | None,
     breathing_rate_all_blob: dict[str, Any] | None,
     breathing_rate_range_blob: dict[str, Any] | None,
     spo2_range_blob: dict[str, Any] | None,
@@ -458,13 +460,7 @@ def build_derived_features(
             "rhrStd7d"
         ]
 
-    derived.update(
-        derive_sleep_metrics(
-            sleep_blob=sleep_blob,
-            sleep_range_blob=sleep_range_blob,
-            notes=notes,
-        )
-    )
+    derived.update(derive_sleep_metrics(selection=sleep, notes=notes))
 
     derived.update(
         derive_hrv_metrics(
@@ -666,30 +662,18 @@ def build_derived_features(
 
 
 def _legacy_or_derived_sleep_section(
-    *, raw_fitbit_data: dict[str, Any], sleep_blob: dict[str, Any] | None
+    *, raw_fitbit_data: dict[str, Any], sleep: LegacySleep
 ) -> dict[str, Any]:
     legacy = _legacy_section(raw_fitbit_data=raw_fitbit_data, key="sleep")
-    if legacy is not None:
+    if legacy and "sleep" not in legacy:
         return legacy
-
-    payload = _blob_payload(sleep_blob)
-    entries = payload.get("sleep")
-    if not isinstance(entries, list) or not entries:
+    if sleep.current is None:
         return {}
 
-    primary = None
-    for entry in entries:
-        if isinstance(entry, Mapping) and bool(entry.get("isMainSleep")):
-            primary = entry
-            break
-    if primary is None and isinstance(entries[0], Mapping):
-        primary = entries[0]
-    if not isinstance(primary, Mapping):
-        return {}
-
+    primary = sleep.current.detail
     levels_summary = _get_nested(primary, "levels", "summary")
     return {
-        "total_sleep_minutes": _to_int(primary.get("minutesAsleep")),
+        "total_sleep_minutes": int(sleep.current.minutes),
         "deep_sleep_minutes": _to_int(_get_nested(levels_summary, "deep", "minutes")),
         "sleep_efficiency_pct": _to_float(primary.get("efficiency")),
     }
@@ -991,6 +975,7 @@ def _default_derived_features() -> dict[str, Any]:
         "remRatio",
         "deepRatio",
         "bedtimeStdDev7d",
+        "sleepValidNights7d",
         "sleepOnsetLocalHour",
         "wakeTimeLocalHour",
         "sleepFragmentationScore",

@@ -82,9 +82,11 @@ For [#127](https://github.com/peterbucci/mood-platform/issues/127) the
 [repository](../apps/backend/app/repositories/wearable_repository.py) selects the latest
 revision available at `observed_at`. The [extractor](../apps/backend/app/services/features/snapshot.py)
 summarizes completed minutes for steps and heart rate, with separate coverage and freshness
-checks. A late reading can inform a later observation. Main sleep selection by end time
-follows in [#128](https://github.com/peterbucci/mood-platform/issues/128) and the versioned
-predictor contract in [#129](https://github.com/peterbucci/mood-platform/issues/129).
+checks. A late reading can inform a later observation. For
+[#128](https://github.com/peterbucci/mood-platform/issues/128), `diary-window-v2` also selects
+the [last completed main sleep](backend/README.md#previous-night-sleep) by end time and
+availability. It keeps bedtime spread and valid-night counts separate from predictors.
+The versioned predictor contract follows in [#129](https://github.com/peterbucci/mood-platform/issues/129).
 
 **Regression example.** A check-in starts at 10:00. A 09:55 reading first received at 10:02 is
 ineligible even if the job runs at 10:05. Replaying after a noon sync must produce the original

@@ -14,7 +14,7 @@ from app.schemas.diary import CheckIn
 from app.schemas.prompts import PromptEvent, PromptSync
 from app.schemas.wearable import WearableReading
 from app.services.diary_service import DiaryService
-from app.services.features.snapshot import VERSION
+from app.services.features.snapshot import MINUTE_VERSION, VERSION
 from app.services.fitbit_data_client import FitbitSignalPullClient
 from app.worker import process_pending_once, stored_window_extractor
 from sqlalchemy import select
@@ -90,6 +90,20 @@ def test_stored_worker_uses_observation_start_after_offline_upload(
     with factory.begin() as session:
         readings = WearableRepository(session, owner)
         watch = dict(subject_id=str(owner), source="synthetic-watch", revision=1, time_zone="UTC")
+        # The night ended at 07:00 but synced during the first answer, after observation.
+        readings.add(
+            WearableReading(
+                **watch,
+                record_id="overnight",
+                signal="sleep",
+                unit="minutes",
+                value=450,
+                start_at=at(-660),
+                end_at=at(-180),
+                is_main_sleep=True,
+                available_at=at(2),
+            )
+        )
         # One sample arrived before either check-in, one between them and one
         # after both answers but before the phone came back online.
         for minute, received, bpm in [(-2, -1, 70), (-5, 2, 90), (-1, 9, 120)]:
@@ -120,7 +134,7 @@ def test_stored_worker_uses_observation_start_after_offline_upload(
                 )
             )
 
-    extract = stored_window_extractor(factory)
+    extract = stored_window_extractor(factory, version=VERSION)
     assert process_pending_once(session_factory=factory, diary_extractor=extract) == 3
     assert process_pending_once(session_factory=factory, diary_extractor=extract) == 0
     with factory() as session:
@@ -135,8 +149,18 @@ def test_stored_worker_uses_observation_start_after_offline_upload(
     assert morning["signals"]["heart_rate"]["observed_minutes"] == 1
     assert later["signals"]["heart_rate"]["value"] == 80
     assert later["signals"]["heart_rate"]["observed_minutes"] == 2
+    assert morning["signals"]["sleep"]["value"] is None
+    assert morning["signals"]["sleep"]["missing_reason"] == "absent"
+    assert later["signals"]["sleep"]["value"] == 450
     assert morning["predictors"] == {}
-    assert later["predictors"] == {"steps_per_observed_minute": 3}
+    assert later["predictors"] == {"steps_per_observed_minute": 3, "sleep_minutes": 450}
+    assert snapshots[retrospective.id]["signals"]["sleep"] == later["signals"]["sleep"]
     assert snapshots[retrospective.id]["analysis_eligible"] is False
     assert snapshots[retrospective.id]["predictors"] == {}
     assert extract(owner, first.observed_at) == morning
+
+    extract_v1 = stored_window_extractor(factory, version=MINUTE_VERSION)
+    minute_only = extract_v1(owner, second.observed_at)
+    assert minute_only["extractor_version"] == MINUTE_VERSION
+    assert "sleep" not in minute_only["signals"]
+    assert minute_only["predictors"] == {"steps_per_observed_minute": 3}

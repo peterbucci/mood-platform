@@ -55,7 +55,8 @@ def test_five_minutes_are_unchanged_after_noon_sync_and_too_sparse_for_predictio
     before = snapshot(rows)
     assert before["signals"]["steps"]["value"] == 32
     assert before["signals"]["heart_rate"]["value"] == 70
-    for signal in before["signals"].values():
+    for key in ("steps", "heart_rate"):
+        signal = before["signals"][key]
         assert signal["observed_minutes"] == 5
         assert signal["latest_at"] == "2026-01-15T09:00:00Z"
         assert signal["missing_reason"] == "insufficient_coverage"

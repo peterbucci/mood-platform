@@ -1,35 +1,95 @@
 from __future__ import annotations
 
+import json
 import statistics
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from datetime import datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
+from app.services.features.nightly import SleepSelection, SleepSession, select_sleep
 from app.services.features.shared import (
     add_note,
     blob_payload,
     get_nested,
-    parse_datetime,
-    stddev,
+    is_missing_blob,
     to_float,
 )
 
+LegacySleep = SleepSelection[Mapping[str, Any]]
 
-def derive_sleep_metrics(
+
+def _local_time(value: Any, anchor: datetime) -> datetime | None:
+    if not isinstance(value, str) or not ("T" in value or " " in value):
+        return None
+    try:
+        stamp = datetime.fromisoformat(value)
+        if stamp.tzinfo is None:
+            stamp = stamp.replace(tzinfo=anchor.tzinfo)
+            # A repeated or nonexistent wall time cannot identify a single instant.
+            if stamp.utcoffset() != stamp.replace(fold=1).utcoffset():
+                return None
+        elif isinstance(anchor.tzinfo, ZoneInfo):
+            stamp = stamp.astimezone(anchor.tzinfo)
+        return stamp
+    except (ValueError, OverflowError):
+        return None
+
+
+def _sessions(
+    blob: dict[str, Any] | None, anchor: datetime
+) -> Iterator[SleepSession[Mapping[str, Any]]]:
+    entries = blob_payload(blob).get("sleep")
+    if is_missing_blob(blob) or not isinstance(entries, list):
+        return
+    for entry in entries:
+        if not isinstance(entry, Mapping) or entry.get("isMainSleep") is not True:
+            continue
+        start = _local_time(entry.get("startTime"), anchor)
+        end = _local_time(entry.get("endTime"), anchor)
+        minutes = to_float(entry.get("minutesAsleep"))
+        # Retired Fitbit descriptions usually have no receipt history.
+        available = end
+        if "available_at" in entry or "availableAt" in entry:
+            available = _local_time(entry.get("available_at", entry.get("availableAt")), anchor)
+        if start is None or end is None or available is None or minutes is None:
+            continue
+        log_id = entry.get("logId")
+        if log_id is None:
+            log_id = json.dumps(entry, sort_keys=True, default=str)
+        yield SleepSession(
+            start_at=start,
+            end_at=end,
+            available_at=available,
+            minutes=minutes,
+            source="fitbit",
+            record_id=str(log_id),
+            detail=entry,
+        )
+
+
+def select_legacy_sleep(
     *,
     sleep_blob: dict[str, Any] | None,
     sleep_range_blob: dict[str, Any] | None,
-    notes: list[str],
-) -> dict[str, float | int | None]:
-    derived: dict[str, float | int | None] = {}
+    anchor: datetime,
+) -> LegacySleep:
+    sessions = (
+        session for blob in (sleep_blob, sleep_range_blob) for session in _sessions(blob, anchor)
+    )
+    return select_sleep(sessions, anchor)
 
-    sleep_payload = blob_payload(sleep_blob)
-    primary_sleep = primary_sleep_entry(sleep_payload)
-    if primary_sleep is None:
+
+def derive_sleep_metrics(
+    *, selection: LegacySleep, notes: list[str]
+) -> dict[str, float | int | None]:
+    derived: dict[str, float | int | None] = {"sleepValidNights7d": len(selection.nights)}
+    current = selection.current
+    if current is None:
         add_note(notes, "missing_sleep")
     else:
-        minutes_asleep = to_float(primary_sleep.get("minutesAsleep"))
-        if minutes_asleep is not None:
-            derived["sleepDurationLastNightHrs"] = round(minutes_asleep / 60.0, 3)
+        primary_sleep = current.detail
+        derived["sleepDurationLastNightHrs"] = round(current.minutes / 60.0, 3)
         derived["sleepEfficiency"] = to_float(primary_sleep.get("efficiency"))
         levels_summary = get_nested(primary_sleep, "levels", "summary")
         awake_minutes = to_float(primary_sleep.get("minutesAwake"))
@@ -39,65 +99,27 @@ def derive_sleep_metrics(
             derived["wasoMinutes"] = awake_minutes
         deep_minutes = to_float(get_nested(levels_summary, "deep", "minutes"))
         rem_minutes = to_float(get_nested(levels_summary, "rem", "minutes"))
-        total_minutes = to_float(primary_sleep.get("minutesAsleep"))
-        if total_minutes and total_minutes > 0:
-            if rem_minutes is not None:
-                derived["remRatio"] = rem_minutes / total_minutes
-            if deep_minutes is not None:
-                derived["deepRatio"] = deep_minutes / total_minutes
-        start_time = parse_datetime(primary_sleep.get("startTime"))
-        end_time = parse_datetime(primary_sleep.get("endTime"))
-        if start_time is not None:
-            derived["sleepOnsetLocalHour"] = start_time.hour
-        if end_time is not None:
-            derived["wakeTimeLocalHour"] = end_time.hour
+        if rem_minutes is not None:
+            derived["remRatio"] = rem_minutes / current.minutes
+        if deep_minutes is not None:
+            derived["deepRatio"] = deep_minutes / current.minutes
+        derived["sleepOnsetLocalHour"] = current.start_at.hour
+        derived["wakeTimeLocalHour"] = current.end_at.hour
 
-        total_window_minutes = (total_minutes or 0.0) + (awake_minutes or 0.0)
+        total_window_minutes = current.minutes + (awake_minutes or 0.0)
         if awake_minutes is not None and awake_minutes > 0 and total_window_minutes > 0:
             fragmentation_ratio = awake_minutes / total_window_minutes
             derived["sleepFragmentationScore"] = min(1.0, max(0.0, fragmentation_ratio))
         elif awake_minutes is None or total_window_minutes <= 0:
             add_note(notes, "missing_sleep_fragmentation_detail")
 
-    sleep_entries = extract_sleep_entries(blob=sleep_range_blob)
-    if sleep_entries:
-        bed_hours = [
-            parse_datetime(entry.get("startTime")).hour
-            for entry in sleep_entries
-            if parse_datetime(entry.get("startTime")) is not None
-        ]
-        durations_hours = [
-            (to_float(entry.get("minutesAsleep")) or 0) / 60.0
-            for entry in sleep_entries
-            if to_float(entry.get("minutesAsleep")) is not None
-        ]
-        if len(bed_hours) >= 2:
-            derived["bedtimeStdDev7d"] = stddev([float(hour) for hour in bed_hours])
-        if durations_hours:
-            avg_sleep = statistics.mean(durations_hours)
-            derived["sleepDebtHrs"] = max(0.0, 8.0 - avg_sleep)
+    spread = selection.bedtime_sd_minutes
+    if spread is not None:
+        derived["bedtimeStdDev7d"] = spread / 60.0
+    if selection.nights:
+        avg_sleep = statistics.mean(night.minutes for night in selection.nights) / 60.0
+        derived["sleepDebtHrs"] = max(0.0, 8.0 - avg_sleep)
     else:
         add_note(notes, "missing_sleep_range")
 
     return derived
-
-
-def primary_sleep_entry(payload: dict[str, Any]) -> Mapping[str, Any] | None:
-    sleep_entries = payload.get("sleep")
-    if not isinstance(sleep_entries, list) or not sleep_entries:
-        return None
-    for entry in sleep_entries:
-        if isinstance(entry, Mapping) and bool(entry.get("isMainSleep")):
-            return entry
-    first = sleep_entries[0]
-    if isinstance(first, Mapping):
-        return first
-    return None
-
-
-def extract_sleep_entries(*, blob: dict[str, Any] | None) -> list[Mapping[str, Any]]:
-    payload = blob_payload(blob)
-    sleep_entries = payload.get("sleep")
-    if not isinstance(sleep_entries, list):
-        return []
-    return [entry for entry in sleep_entries if isinstance(entry, Mapping)]

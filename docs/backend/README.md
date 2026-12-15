@@ -144,9 +144,11 @@ These owner-scoped endpoints manage historical requests.
 
 Check-ins save even when the worker is stopped. By default snapshot jobs wait. To exercise
 stored readings in an isolated environment, upgrade through Alembic `20261214_000023`, set
-`FEATURE_EXTRACTOR_VERSION=diary-window-v1` for both the API and worker, then restart both.
-Only entries queued for that version are processed. Other versions and historical Fitbit
-requests stay untouched. Neither Fitbit credentials nor `FITBIT_STATIC_PAYLOAD` enable sync.
+`FEATURE_EXTRACTOR_VERSION=diary-window-v2` for both the API and worker, then restart both.
+This version adds sleep to steps and heart rate. To use the original minute windows alone,
+set both services to `diary-window-v1`. Only entries queued for the configured version are
+processed. Other versions and historical Fitbit requests stay untouched. Neither Fitbit
+credentials nor `FITBIT_STATIC_PAYLOAD` enable sync.
 
 The migration creates an empty `wearable_readings` table. Downgrade stops if the table contains
 data. The [repository](../../apps/backend/app/repositories/wearable_repository.py) records each
@@ -175,14 +177,38 @@ revision available **at or before** that instant, then checks the measurement wi
   source, unit, number of observed minutes, coverage fraction, latest measurement, latest
   availability and any omission reason. A missing value stays null.
 - Following the [draft evaluation plan](../../research/evaluation.md#inputs-available-when-answering-begins),
-  each signal needs at least 24 observed minutes and a latest point or bucket end within five
-  minutes of observation start. Only `steps_per_observed_minute` and `mean_heart_rate_bpm` can
-  enter `predictors`. Retrospective entries keep their summaries with no predictors. A usable
-  window alone does not establish study eligibility.
+  each minute-based signal needs at least 24 observed minutes and a latest point or bucket end
+  within five minutes of observation start to supply `steps_per_observed_minute` or
+  `mean_heart_rate_bpm`. Retrospective entries keep their summaries with no predictors.
+  A usable window alone does not establish study eligibility.
 
 Historical replay uses the same minute boundaries. Time-only samples refer to the supplied
 local date, defaulting to the anchor's date. Supply explicit offsets for repeated wall times.
-Undated legacy receipts, daily totals, composite scores and sleep are outside this extractor.
+Undated legacy receipts, daily totals and composite scores are outside this extractor.
+
+### Previous-night sleep
+
+For `diary-window-v2`, use the exact observation start, including seconds. After resolving
+revisions available by that instant, select the main sleep with the latest end in
+`(cutoff − 24 hours, cutoff]`. Break ties by ascending source ID, then record ID. Require both
+endpoints and positive minutes asleep within the elapsed UTC duration. Ignore naps, gaps,
+unfinished sessions and late arrivals. With no qualifying session, `signals.sleep.value`
+stays null and `predictors` omits `sleep_minutes`. Only the reported minutes asleep enter
+the predictor vector.
+
+For the descriptive bedtime spread, use the same tie rule to keep one main session per
+local wake date. Take seven calendar dates ending on the selected wake date. If there is
+no current session, end on the cutoff date in the latest available session's zone. Skip
+missing dates without extending the window or filling in values. Convert each bedtime
+using the original time zone at sleep onset and count whole minutes since local noon.
+The population standard deviation of 23:50 and 00:10 is 10 minutes.
+
+`signals.sleep.bedtime` reports the valid-night count, minimum and window size. With fewer
+than two valid nights, the spread is null with reason `insufficient_nights`. This summary
+is separate from the proposed prior-day personal baseline. Historical Fitbit replay uses
+the same selection for dated sessions and reports `sleepValidNights7d` and
+`bedtimeStdDev7d` (hours). When a historical receipt time is unknown, replay uses session
+end for descriptive summaries only. The diary worker reads only records with known receipt times.
 
 ### Test with synthetic data
 
@@ -195,6 +221,7 @@ or wearable credentials.
 python -m pytest apps/backend/tests/test_owner_access.py apps/backend/tests/test_diary_api.py -q
 python -m pytest apps/backend/tests/test_wearables.py apps/backend/tests/test_worker_retirement.py -q
 python -m pytest apps/backend/tests/test_sensor_windows.py apps/backend/tests/test_legacy_intraday_cutoff.py -q
+python -m pytest apps/backend/tests/test_main_sleep.py apps/backend/tests/test_fitbit_feature_builder.py -q
 python -m pytest apps/backend/tests/test_stored_window_worker.py apps/backend/tests/test_wearable_repository.py -q
 ```
 
