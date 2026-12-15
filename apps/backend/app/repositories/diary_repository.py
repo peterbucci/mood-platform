@@ -1,4 +1,4 @@
-from collections.abc import Iterator, Sequence
+from collections.abc import Collection, Iterator, Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from uuid import UUID
@@ -7,6 +7,7 @@ import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from app import questionnaires
 from app.db.models import (
     DiaryPrompt,
     MeasurementPilot,
@@ -196,9 +197,7 @@ class DiaryRepository:
         prompt.user_id = self.owner
         self.session.add(prompt)
 
-    def prompt_facts(
-        self, pilot: MeasurementPilot | None = None, *, due_by: datetime | None = None
-    ) -> Sequence[sa.RowMapping]:
+    def _prompt_query(self) -> sa.Select:
         # The event and schedule can arrive in either order. A single snapshot
         # joins them without loading free text or raw device identifiers.
         p, e, clock = DiaryPrompt, MoodEntry, PromptClockCheck
@@ -220,7 +219,7 @@ class DiaryRepository:
         )
         deleted = MoodDeletion.prompt_id.is_not(None)
         start = sa.case((deleted, None), else_=first_start)
-        query = (
+        return (
             sa.select(
                 p.prompt_id,
                 p.window_number.label("window"),
@@ -251,8 +250,13 @@ class DiaryRepository:
             )
             .outerjoin(comparison, sa.true())
             .where(p.user_id == self.owner)
-            .order_by(p.scheduled_at, p.prompt_id)
         )
+
+    def prompt_facts(
+        self, pilot: MeasurementPilot | None = None, *, due_by: datetime | None = None
+    ) -> Sequence[sa.RowMapping]:
+        p, e = DiaryPrompt, MoodEntry
+        query = self._prompt_query().order_by(p.scheduled_at, p.prompt_id)
         if pilot is not None:
             if due_by is None:
                 raise ValueError("Pilot observations require a cutoff.")
@@ -334,6 +338,59 @@ class DiaryRepository:
         )
         return dict(pairs.all()) == revisions
 
+    def prior_ratings(
+        self,
+        *,
+        cutoff: datetime,
+        target: questionnaires.Dimension,
+        eligible_ids: Collection[UUID],
+        questionnaire_version: str,
+    ) -> Sequence[sa.RowMapping]:
+        """Return one as-of value per earlier study response, newest observation first."""
+        if target not in questionnaires.DIMENSIONS:
+            raise ValueError("Unknown rating dimension.")
+        e, r = MoodEntry, MoodRevision
+        # The first revision replaced AFTER cutoff was still active at cutoff.
+        # Its predecessor's replacement time is when this revision became available.
+        archived = (
+            sa.select(r.revision, r.data[target].as_integer().label("value"))
+            .where(r.entry_id == e.id, r.replaced_at > cutoff)
+            .order_by(r.revision)
+            .limit(1)
+            .correlate(e)
+            .lateral()
+        )
+        revision = sa.func.coalesce(archived.c.revision, e.revision)
+        available = sa.case((revision == 1, e.created_at), else_=r.replaced_at)
+        value = sa.case(
+            (archived.c.revision.is_not(None), archived.c.value), else_=getattr(e, target)
+        )
+        query = (
+            self._prompt_query()
+            .outerjoin(archived, sa.true())
+            .outerjoin(r, sa.and_(r.entry_id == e.id, r.revision == revision - 1))
+            .add_columns(
+                e.id.label("entry_id"),
+                e.entry_at.label("observed_at"),
+                e.revision.label("current_revision"),
+                revision.label("revision"),
+                available.label("available_at"),
+                value.label("value"),
+            )
+            .where(
+                e.id.in_(eligible_ids),
+                e.source == "prompt",
+                e.questionnaire_version == questionnaire_version,
+                e.entry_at < cutoff,
+                e.answered_at < cutoff,
+                e.created_at <= cutoff,
+                available.between(e.created_at, cutoff),
+                ~self._pilot_exclusion(),
+            )
+            .order_by(e.entry_at.desc(), e.id.desc())
+        )
+        return self.session.execute(query).mappings().all()
+
     def pending(self, version: str, limit: int = 25) -> Sequence[tuple[UUID, datetime, bool]]:
         """The worker uses the retrospective flag outside the sensor extractor."""
         return self.session.execute(
@@ -347,6 +404,29 @@ class DiaryRepository:
             .order_by(MoodEntry.entry_at, MoodEntry.id)
             .limit(limit)
         ).all()
+
+    def completed_snapshot(
+        self, entry_id: UUID, version: str
+    ) -> tuple[datetime, bool, dict[str, object]] | None:
+        """Read sensor inputs without ever selecting answers or private details."""
+        e, s = MoodEntry, MoodSnapshot
+        row = self.session.execute(
+            sa.select(e.entry_at, e.source == "retrospective", s.data)
+            .join(s, e.id == s.entry_id)
+            .outerjoin(
+                DiaryPrompt,
+                sa.and_(DiaryPrompt.user_id == e.user_id, DiaryPrompt.prompt_id == e.prompt_id),
+            )
+            .where(
+                e.user_id == self.owner,
+                e.id == entry_id,
+                e.schema_version == 1,
+                s.extractor_version == version,
+                s.fulfilled_at.is_not(None),
+                ~self._pilot_exclusion(),
+            )
+        ).one_or_none()
+        return tuple(row) if row is not None else None
 
     def fulfill(self, entry_id: UUID, version: str, data: dict[str, object]) -> bool:
         """The worker commits this conditional update. A late job never inserts a row."""

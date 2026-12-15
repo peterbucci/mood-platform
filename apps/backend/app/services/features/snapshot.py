@@ -6,21 +6,28 @@ from datetime import UTC, datetime, timedelta
 from math import fsum
 from statistics import fmean
 from typing import TYPE_CHECKING
+from uuid import UUID
 from zoneinfo import ZoneInfo
 
+from app.schemas.predictors import (
+    VERSION,
+    WINDOW_MINUTES,
+    PredictorSnapshot,
+    SensorPredictors,
+    Signals,
+    minute_omission,
+)
 from app.schemas.wearable import UNITS, Signal, WearableQuery, WearableReading
 from app.services.features.nightly import MIN_BEDTIMES, NIGHTS, SleepSession, select_sleep
 from app.services.features.windows import completed_window, in_window
 
 if TYPE_CHECKING:
+    from app.repositories.diary_repository import DiaryRepository
     from app.services.fitbit_data_client import WearableReader
 
 MINUTE_VERSION = "diary-window-v1"
-VERSION = "diary-window-v2"
-SUPPORTED_VERSIONS = frozenset({MINUTE_VERSION, VERSION})
-WINDOW_MINUTES = 30
-MIN_OBSERVED = 24
-MAX_AGE = timedelta(minutes=5)
+SLEEP_VERSION = "diary-window-v2"
+SUPPORTED_VERSIONS = frozenset({MINUTE_VERSION, SLEEP_VERSION, VERSION})
 MINUTE = timedelta(minutes=1)
 
 
@@ -57,6 +64,7 @@ class _Window:
     source: str | None
     minutes: list[_Minute]
     missing_reason: str | None
+    missing_available_at: datetime | None = None
 
     def summary(self, signal: Signal) -> dict[str, object]:
         combine = fsum if signal == "steps" else fmean
@@ -76,16 +84,16 @@ class _Window:
 
 def _window(signal: Signal, rows: list[WearableReading], cutoff: datetime) -> _Window:
     grouped: dict[tuple[str, datetime], list[WearableReading]] = defaultdict(list)
-    missing_source = None
+    missing_row = None
     missing = "absent"
     for row in sorted(rows, key=lambda item: (item.start_at, item.identity)):
         minute = row.start_at.replace(second=0, microsecond=0)
         if row.value is None:
-            missing_source = row.source
+            missing_row = row
             missing = row.missing_reason or "absent"
         elif row.end_at is not None and (row.start_at != minute or row.end_at != minute + MINUTE):
             # A daily total or a partial bucket cannot stand in for a measured minute.
-            missing_source = row.source
+            missing_row = row
             missing = "unsupported_interval"
         else:
             grouped[row.source, minute].append(row)
@@ -95,26 +103,27 @@ def _window(signal: Signal, rows: list[WearableReading], cutoff: datetime) -> _W
     for (source, _), group in sorted(grouped.items()):
         sample = _minute(signal, group)
         if sample is None:
-            missing_source = source
+            missing_row = max(group, key=lambda r: r.available_at)
             missing = "conflicting_samples"
         else:
             by_source[source].append(sample)
     if not by_source:
-        return _Window(missing_source, [], missing)
+        return _Window(
+            missing_row.source if missing_row else None,
+            [],
+            missing,
+            missing_row.available_at if missing_row else None,
+        )
 
     def rank(key: str) -> tuple[bool, int, datetime]:
         minutes = by_source[key]
         latest = minutes[-1].latest_at
-        usable = len(minutes) >= MIN_OBSERVED and cutoff - latest <= MAX_AGE
+        usable = minute_omission(len(minutes), latest, cutoff) is None
         return usable, len(minutes), latest
 
     source = max(by_source, key=rank)
     minutes = by_source[source]
-    reason = None
-    if cutoff - minutes[-1].latest_at > MAX_AGE:
-        reason = "stale"
-    elif len(minutes) < MIN_OBSERVED:
-        reason = "insufficient_coverage"
+    reason = minute_omission(len(minutes), minutes[-1].latest_at, cutoff)
     return _Window(source, minutes, reason)
 
 
@@ -208,14 +217,18 @@ def build_snapshot(
     for signal, rows in selected.items():
         window = _window(signal, rows, cutoff)
         signals[signal] = window.summary(signal)
-        if window.missing_reason is None:
-            # Only these tested numeric inputs can enter the predictor vector.
+        if version == VERSION and window.missing_available_at is not None:
+            signals[signal]["available_at"] = _iso(window.missing_available_at)
+        if version != VERSION and window.missing_reason is None:
+            # Preserve the earlier definitions for historical replay only.
             name = "steps_per_observed_minute" if signal == "steps" else "mean_heart_rate_bpm"
             predictors[name] = fmean(m.value for m in window.minutes)
 
-    if version == VERSION:
+    if version != MINUTE_VERSION:
         signals["sleep"], minutes = _sleep(reader, subject_id, cutoff)
-        if minutes is not None:
+        if version == VERSION:
+            signals["sleep"]["coverage"] = float(minutes is not None)
+        elif minutes is not None:
             predictors["sleep_minutes"] = minutes
 
     data: dict[str, object] = {
@@ -228,4 +241,22 @@ def build_snapshot(
     }
     if not any(summary["value"] is not None for summary in signals.values()):
         data.update(analysis_eligible=False, missing_reason="no_measurements")
-    return data
+    if version != VERSION:
+        return data
+    summaries = Signals.model_validate(signals)
+    vector = summaries.vector()
+    data.update(signals=summaries, predictors=vector, analysis_eligible=None)
+    if vector.empty:
+        data.update(analysis_eligible=False, ineligibility_reason="no_usable_signals")
+    return PredictorSnapshot.model_validate(data).model_dump(mode="json", exclude_unset=True)
+
+
+def predictors_for_entry(repo: "DiaryRepository", entry_id: UUID) -> SensorPredictors:
+    """Read one compatible vector. Never fall back to flattening a legacy feature."""
+    row = repo.completed_snapshot(entry_id, VERSION)
+    if row is None:
+        raise ValueError("A completed current-version extraction is required.")
+    cutoff, retrospective, data = row
+    snapshot = PredictorSnapshot.model_validate(data)
+    snapshot.check_observation(cutoff, retrospective)
+    return snapshot.predictors

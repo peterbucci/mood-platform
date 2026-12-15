@@ -157,8 +157,6 @@ def _pick_mood(rng: random.Random) -> tuple[str, str]:
 def _build_feature_payload(
     *,
     captured_at: datetime,
-    category: str,
-    emotion: str,
     rng: random.Random,
 ) -> dict[str, object]:
     steps_count = rng.randint(1200, 14000)
@@ -194,10 +192,6 @@ def _build_feature_payload(
             "window_end": captured_at.isoformat(),
         },
         "notes": [],
-        "seed": {
-            "category": category,
-            "emotion": emotion,
-        },
     }
 
 
@@ -315,12 +309,7 @@ def seed_recent_requests_features_labels(config: SeedConfig) -> None:
                     now_utc,
                     request_dt + timedelta(minutes=rng.randint(5, 120)),
                 )
-                payload = _build_feature_payload(
-                    captured_at=feature_dt,
-                    category=category,
-                    emotion=emotion,
-                    rng=rng,
-                )
+                payload = _build_feature_payload(captured_at=feature_dt, rng=rng)
                 session.add(
                     Feature(
                         id=feature_id,

@@ -144,11 +144,19 @@ These owner-scoped endpoints manage historical requests.
 
 Check-ins save even when the worker is stopped. By default snapshot jobs wait. To exercise
 stored readings in an isolated environment, upgrade through Alembic `20261214_000023`, set
-`FEATURE_EXTRACTOR_VERSION=diary-window-v2` for both the API and worker, then restart both.
-This version adds sleep to steps and heart rate. To use the original minute windows alone,
-set both services to `diary-window-v1`. Only entries queued for the configured version are
-processed. Other versions and historical Fitbit requests stay untouched. Neither Fitbit
-credentials nor `FITBIT_STATIC_PAYLOAD` enable sync.
+`FEATURE_EXTRACTOR_VERSION=diary-window-v3` for both the API and worker, then restart both.
+Only entries queued for that version are processed. The default setting leaves jobs pending.
+Neither Fitbit credentials nor `FITBIT_STATIC_PAYLOAD` enable sync.
+
+| Extractor         | Output                                               | Model input                                    |
+| ----------------- | ---------------------------------------------------- | ---------------------------------------------- |
+| `diary-window-v1` | Step and heart rate windows                          | Historical replay only                         |
+| `diary-window-v2` | Adds main sleep and bedtime summaries                | Historical replay only                         |
+| `diary-window-v3` | Validated summaries, provenance and typed predictors | Requires a separate study eligibility decision |
+
+To roll back, restore the previous setting on both services. The worker leaves other
+versions and completed jobs untouched. Old results need a fresh extraction from eligible
+stored readings at the original cutoff. Changing a version string cannot upgrade a snapshot.
 
 The migration creates an empty `wearable_readings` table. Downgrade stops if the table contains
 data. The [repository](../../apps/backend/app/repositories/wearable_repository.py) records each
@@ -188,7 +196,7 @@ Undated legacy receipts, daily totals and composite scores are outside this extr
 
 ### Previous-night sleep
 
-For `diary-window-v2`, use the exact observation start, including seconds. After resolving
+Starting with `diary-window-v2`, use the exact observation start, including seconds. After resolving
 revisions available by that instant, select the main sleep with the latest end in
 `(cutoff − 24 hours, cutoff]`. Break ties by ascending source ID, then record ID. Require both
 endpoints and positive minutes asleep within the elapsed UTC duration. Ignore naps, gaps,
@@ -210,6 +218,27 @@ the same selection for dated sessions and reports `sleepValidNights7d` and
 `bedtimeStdDev7d` (hours). When a historical receipt time is unknown, replay uses session
 end for descriptive summaries only. The diary worker reads only records with known receipt times.
 
+### Predictor contract
+
+The [v3 schema](../../apps/backend/app/schemas/predictors.py) accepts three numeric fields
+in `predictors`. They are `steps_per_observed_minute`, `mean_heart_rate_bpm` and
+`sleep_minutes`. A measured zero stays zero. The worker omits unsupported values, preserves
+reasons in `signals` and records the source, units, latest measurement, availability and
+coverage. Sleep coverage is one for an eligible session and zero otherwise. Time and source
+stay null when unknown.
+
+Use [`predictors_for_entry(repo, entry_id)`](../../apps/backend/app/services/features/snapshot.py)
+with an owner-scoped diary repository. It checks the stored version, cutoff, signal support,
+availability and vector against the observation. Unknown fields at any depth cause rejection.
+The returned `SensorPredictors` contains no IDs, answers, notes, context or job metadata.
+Serialize with `model_dump(exclude_none=True)` to omit missing dimensions. The archived
+Fitbit path keeps categorical labels separate from newly built display features.
+
+`fulfilled_at` records job completion. An empty vector or recalled entry has
+`analysis_eligible=false`. With usable signals the value is null until independent protocol
+checks. The [prior-answer baseline](../../apps/backend/diary.md#prior-answers-for-history)
+has its own inputs and never enters the stored wearable snapshot.
+
 ### Test with synthetic data
 
 From the repository root, install the [test dependencies](../../AGENTS.md#verify-from-the-repository-root).
@@ -222,6 +251,7 @@ python -m pytest apps/backend/tests/test_owner_access.py apps/backend/tests/test
 python -m pytest apps/backend/tests/test_wearables.py apps/backend/tests/test_worker_retirement.py -q
 python -m pytest apps/backend/tests/test_sensor_windows.py apps/backend/tests/test_legacy_intraday_cutoff.py -q
 python -m pytest apps/backend/tests/test_main_sleep.py apps/backend/tests/test_fitbit_feature_builder.py -q
+python -m pytest apps/backend/tests/test_predictor_snapshot.py apps/backend/tests/test_predictor_history.py -q
 python -m pytest apps/backend/tests/test_stored_window_worker.py apps/backend/tests/test_wearable_repository.py -q
 ```
 

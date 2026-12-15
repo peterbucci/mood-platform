@@ -48,7 +48,7 @@ def test_latest_main_wins_in_either_order_and_midnight_bedtimes_stay_close():
     rows = [six, eight, nap, eight, eight.model_copy(update={"record_id": "copy"})]
     result = snapshot(rows)
     assert result == snapshot(reversed(rows)) == snapshot([eight, six])
-    assert result["extractor_version"] == "diary-window-v2"
+    assert result["extractor_version"] == VERSION
     assert result["predictors"] == {"sleep_minutes": 480}
     assert "missing_reason" not in result
     signal = result["signals"]["sleep"]

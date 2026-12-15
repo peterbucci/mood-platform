@@ -3,7 +3,9 @@ from __future__ import annotations
 import statistics
 from collections.abc import Mapping
 from datetime import UTC, datetime
+from math import isfinite
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from app.services.features import (
     FEATURE_REGISTRY,
@@ -69,6 +71,40 @@ from app.services.features.sleep import LegacySleep, select_legacy_sleep
 
 MISSING_SIGNAL_MARKER = "__missing"
 
+# These historical summaries are display data. Never copy a whole input object
+# into a feature, even when replaying a precomputed section.
+_SUMMARY_FIELDS = {
+    "sleep": (
+        "total_sleep_minutes",
+        "deep_sleep_minutes",
+        "sleep_efficiency_pct",
+        "minutes_asleep",
+        "totalSleepMinutes",
+    ),
+    "steps": ("count", "steps_count", "distance_km", "floors_climbed"),
+    "exercise": ("active_minutes", "workout_count", "vigorous_minutes"),
+    "heart_rate": ("avg_bpm", "min_bpm", "max_bpm", "resting_hr", "average_bpm", "avgBpm"),
+    "resting_heart_rate": ("bpm", "resting_bpm", "baseline_shift_bpm"),
+    "calories": (
+        "consumed_kcal",
+        "burned_kcal",
+        "net_kcal",
+        "calories_consumed_kcal",
+        "calories_burned_kcal",
+        "net_calories_kcal",
+    ),
+}
+
+
+def legacy_context_inputs(client_features: Mapping[str, Any]) -> dict[str, float]:
+    """Only bounded sensor values may reach historical context calculations."""
+    inputs = {}
+    for key, low, high in (("lat", -90, 90), ("lon", -180, 180), ("doomscrollingScore", 0, 1)):
+        value = client_features.get(key)
+        if type(value) in (int, float) and low <= value <= high:
+            inputs[key] = float(value)
+    return inputs
+
 
 def build_feature_payload(
     *,
@@ -79,16 +115,17 @@ def build_feature_payload(
 ) -> dict[str, Any]:
     notes: list[str] = []
     anchor = anchor_datetime or datetime.now(tz=UTC)
-    raw_client_features = dict(client_features or {}) if isinstance(client_features, dict) else {}
+    raw_client_features = client_features if isinstance(client_features, dict) else {}
     source_timezone = _extract_source_timezone(client_features=raw_client_features)
     enriched_context_features, context_notes = enrich_context_features(
-        client_features=raw_client_features,
+        client_features=legacy_context_inputs(raw_client_features),
         anchor_datetime=anchor,
         source_timezone=source_timezone,
     )
     for context_note in context_notes:
         _add_note(notes, context_note)
-    passthrough_client_features = _filtered_client_features(enriched_context_features)
+    enriched_context_features.pop("lat", None)
+    enriched_context_features.pop("lon", None)
 
     activity_blob = _signal_blob(
         raw_fitbit_data=raw_fitbit_data,
@@ -258,7 +295,7 @@ def build_feature_payload(
         temp_range_blob=temp_range_blob,
         weather_blob=weather_blob,
         air_quality_blob=air_quality_blob,
-        client_features=passthrough_client_features,
+        client_features=enriched_context_features,
         notes=notes,
     )
     hrv_features["coverage"] = _canonical_hrv_coverage(
@@ -304,7 +341,7 @@ def build_feature_payload(
         "nutrition": nutrition_features,
         "water": water_features,
         "derived": derived_features,
-        "clientFeatures": passthrough_client_features,
+        "clientFeatures": enriched_context_features,
         "notes": notes,
     }
     FEATURE_REGISTRY.append_missing_notes(payload=payload, notes=notes)
@@ -665,7 +702,7 @@ def _legacy_or_derived_sleep_section(
     *, raw_fitbit_data: dict[str, Any], sleep: LegacySleep
 ) -> dict[str, Any]:
     legacy = _legacy_section(raw_fitbit_data=raw_fitbit_data, key="sleep")
-    if legacy and "sleep" not in legacy:
+    if legacy is not None:
         return legacy
     if sleep.current is None:
         return {}
@@ -718,7 +755,7 @@ def _legacy_or_derived_heart_rate_section(
     notes: list[str],
 ) -> dict[str, Any]:
     legacy = _legacy_section(raw_fitbit_data=raw_fitbit_data, key="heart_rate")
-    if legacy is not None and "activities-heart-intraday" not in legacy:
+    if legacy is not None:
         return legacy
 
     # A rolling window can cross midnight, while this legacy section is local-day only.
@@ -799,7 +836,18 @@ def _legacy_section(*, raw_fitbit_data: dict[str, Any], key: str) -> dict[str, A
         return None
     if MISSING_SIGNAL_MARKER in value or "payload" in value:
         return None
-    return dict(value)
+    if (key == "sleep" and "sleep" in value) or (
+        key == "heart_rate" and "activities-heart-intraday" in value
+    ):
+        return None
+    summary = {}
+    for name in _SUMMARY_FIELDS[key]:
+        if name not in value:
+            continue
+        item = value[name]
+        if item is None or type(item) is int or (isinstance(item, float) and isfinite(item)):
+            summary[name] = item
+    return summary or None
 
 
 def _signal_blob(
@@ -903,17 +951,6 @@ def _to_int(value: Any) -> int | None:
     if parsed is None:
         return None
     return int(parsed)
-
-
-def _filtered_client_features(client_features: dict[str, Any] | None) -> dict[str, Any]:
-    if not isinstance(client_features, dict):
-        return {}
-    filtered: dict[str, Any] = {}
-    for key, value in client_features.items():
-        if key in {"lat", "lon", "anchorMs"}:
-            continue
-        filtered[key] = value
-    return filtered
 
 
 def _default_derived_features() -> dict[str, Any]:
@@ -1062,7 +1099,10 @@ def _extract_source_timezone(*, client_features: dict[str, Any]) -> str | None:
     for key in ("source_timezone", "timezone", "tz", "timeZone"):
         value = client_features.get(key)
         if isinstance(value, str) and value.strip():
-            return value.strip()
+            try:
+                return ZoneInfo(value.strip()).key
+            except (ValueError, ZoneInfoNotFoundError):
+                continue
     return None  # Keep the anchor's own zone, including fixed UTC offsets.
 
 
@@ -1115,8 +1155,9 @@ def _extract_latest_exercise_metrics(
     if latest is None:
         return output
 
-    output["lastExerciseType"] = latest.get("activityName") or latest.get("name")
-    output["lastExerciseStartTime"] = latest.get("startTime")
+    exercise_type = latest.get("activityName") or latest.get("name")
+    if isinstance(exercise_type, str):
+        output["lastExerciseType"] = exercise_type
 
     duration_ms = _to_float(latest.get("duration"))
     if duration_ms is not None:
@@ -1186,6 +1227,7 @@ def _extract_latest_exercise_metrics(
 
     parsed_start = _parse_datetime(latest.get("startTime"))
     if parsed_start is not None:
+        output["lastExerciseStartTime"] = latest.get("startTime")
         delta = anchor_datetime - parsed_start.astimezone(anchor_datetime.tzinfo or UTC)
         output["timeSinceLastExerciseMin"] = max(0.0, delta.total_seconds() / 60.0)
         output["postExerciseWindow90m"] = output["timeSinceLastExerciseMin"] <= 90.0

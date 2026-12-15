@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime
 
 from app.services.fitbit_feature_builder import (
@@ -698,6 +699,61 @@ def test_build_feature_payload_extracts_latest_exercise_azm_from_zone_minutes() 
     assert derived["lastExerciseAzmFatBurn"] == 8.0
     assert derived["lastExerciseAzmCardio"] == 4.0
     assert derived["lastExerciseAzmPeak"] == 2.0
+
+
+def test_current_answers_and_unknown_client_fields_never_change_the_feature_payload() -> None:
+    anchor = datetime(2026, 3, 5, 13, 30, tzinfo=UTC)
+    inputs = {
+        "timezone": "America/New_York",
+        "lat": 42.36,
+        "lon": -71.06,
+        "doomscrollingScore": 0.3,
+    }
+    answers = {
+        "moodCategory": "calm",
+        "moodEmotion": "Relaxed",
+        "pleasantness": 1,
+        "activation": 2,
+        "energy": 3,
+        "stress": 4,
+        "emotions": ["Tired"],
+        "activity": "working",
+        "social": "alone",
+        "location": "home",
+        "note": "synthetic only",
+        "futureField": {"labels": [{"moodCategory": "calm"}]},
+        "locationClusterKey": "synthetic only",
+        "hourOfDay": {"note": "synthetic only"},
+    }
+    original = build_feature_payload(
+        raw_fitbit_data={}, anchor_datetime=anchor, client_features=inputs
+    )
+    changed = build_feature_payload(
+        raw_fitbit_data={}, anchor_datetime=anchor, client_features={**inputs, **answers}
+    )
+    assert json.dumps(changed) == json.dumps(original)
+    assert "lat" not in changed["clientFeatures"]
+    assert "lon" not in changed["clientFeatures"]
+    assert changed["clientFeatures"]["hourOfDay"] == 8
+    assert changed["derived"]["doomscrollingScore"] == 0.3
+
+
+def test_precomputed_sections_and_recognized_keys_do_not_forward_nested_values() -> None:
+    nested = {"note": "synthetic only"}
+    payload = build_feature_payload(
+        anchor_datetime=datetime(2026, 3, 5, 12, tzinfo=UTC),
+        raw_fitbit_data={
+            "steps": {"count": 0, "labels": [nested], "distance_km": nested},
+            "sleep": {"total_sleep_minutes": 410, "moodEmotion": "synthetic only"},
+            "heart_rate": {"avg_bpm": 71, "stress": 7, "min_bpm": "synthetic only"},
+            "latest_exercise": {"activities": [{"activityName": nested, "startTime": nested}]},
+        },
+        client_features={"lat": nested, "lon": False, "doomscrollingScore": nested},
+    )
+    assert payload["steps"] == {"count": 0}
+    assert payload["sleep"] == {"total_sleep_minutes": 410}
+    assert payload["heart_rate"] == {"avg_bpm": 71}
+    assert "synthetic only" not in json.dumps(payload)
 
 
 def test_build_feature_payload_computes_context_from_location() -> None:
