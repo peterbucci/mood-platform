@@ -166,6 +166,33 @@ connected so Expo Go can reload the app after a restart.
    a duplicate nor the deleted example appears. See [offline check-ins](frontend/README.md#offline-check-ins)
    for retry and access errors.
 
+## Questionnaire pilot
+
+You can use the diary and reminders without joining. The [measurement pilot](../research/protocols/measurement-pilot.md)
+is a separate, optional 14-day check of question wording and burden. No wearable is needed.
+Keep development rehearsals synthetic. Before using personal data, check private access,
+backup and restore, deletion, [offline capture](#test-offline-capture-on-android) and
+[notification delivery on the intended phone](#test-local-reminders).
+
+1. Verify **Owner access** in Settings. Under **Check-in reminders**, enable all three
+   windows, check quiet hours and allow notifications. Let the phone sync with the API.
+2. Open **Questionnaire pilot** and select **Review pilot**. Check the three windows
+   and time zone. Only select **I agree, start tomorrow** if you want to participate.
+   Day one starts at the next midnight in that time zone. Check the dates with **Refresh pilot**.
+3. Open the app daily so it can extend the schedule and upload pending responses. Record
+   brief private feedback on days 7 and 14 using the [decision worksheet](../research/results/measurement-pilot-template.md).
+   To withdraw, use **Stop pilot** and **Confirm withdrawal**. This blocks pilot export.
+   Reminders and diary records stay in place. Manage them separately.
+4. After the final sync, run `python scripts/review_pilot.py` from the repository root
+   on the machine running the local API. The script uses `OWNER_API_KEY` from the environment
+   or root `.env` and reads the latest pilot on loopback. It prints a private summary and
+   saves no raw data. Add `--json` for the complete aggregate breakdown. Keep the output
+   private. Review the evidence and record the decision before planning a main study.
+
+If you still see **Fitbit Integration**, the phone has loaded an older app. Close that
+Expo session, start the current checkout with `python scripts/start_local.py --phone`,
+and check for **Check-in reminders** and **Questionnaire pilot** after verifying access.
+
 ## More Documentation
 
 - [Frontend Notes](frontend/README.md)

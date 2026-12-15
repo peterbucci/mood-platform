@@ -2,6 +2,7 @@ import { useCallback, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 
 import { getWearableStatus, type WearableStatus } from "../api/wearables";
+import MeasurementPilot from "../components/settings/MeasurementPilot";
 import OwnerAccessCard from "../components/settings/OwnerAccessCard";
 import ReminderSettings from "../components/settings/ReminderSettings";
 import SettingsSectionHeader from "../components/settings/SettingsSectionHeader";
@@ -48,6 +49,7 @@ export default function SettingsScreen({ onForget }: { onForget?: () => void }) 
       {version !== null && (
         <>
           <ReminderSettings key={`reminders-${version}`} />
+          <MeasurementPilot key={`pilot-${version}`} />
           <WearableSettings key={version} />
         </>
       )}

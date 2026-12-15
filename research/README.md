@@ -18,19 +18,21 @@ answers. Each outcome has its own model and error in 1–7 rating points.
 
 ## Study sequence
 
-1. Test the [four questions](questionnaires/v1.md) in a separate
-   [two-week feasibility pilot](protocols/measurement-pilot.md). Record the
-   [questionnaire release](questionnaires/README.md) and set the pilot criteria before launch.
-2. Review burden and interpretation. Rehearse collection and export with synthetic fixtures.
+1. Complete the [phone checks and opt-in](../docs/getting-started.md#questionnaire-pilot).
+   Test the [four questions](questionnaires/v1.md) in a separate
+   [two-week feasibility pilot](protocols/measurement-pilot.md). No wearable is needed.
+2. Review burden and interpretation with the [decision worksheet](results/measurement-pilot-template.md).
+   Rehearse collection and export with synthetic fixtures.
    Record a launch decision and freeze the [prospective protocol](protocols/prospective.md),
    [data dictionary](data-dictionary.md) and [evaluation rules](evaluation.md) before enrollment.
 3. Collect eight weeks of new data. Lock the fitted models before the reserved period. Run the
    frozen evaluation once and follow the [aggregate reporting guide](results/README.md).
 
-The numerical thresholds below are **proposed design choices**, open for revision before the
-relevant freeze. They have no claim to clinical significance, validated reliability or statistical
-power. Record each freeze with a dated protocol version, Git commit, instrument version and
-rationale for changes. Keep personal logs and datasets outside the repository and CI.
+Pilot protocol 1.0 fixes the feasibility criteria before the first response. The prospective
+thresholds remain proposals. These design choices establish neither clinical significance nor
+statistical power. Record each freeze with a dated protocol version, Git commit,
+[questionnaire release](questionnaires/README.md) and rationale for changes. Keep personal logs
+and datasets outside the repository and CI.
 
 ## Scope and limitations
 

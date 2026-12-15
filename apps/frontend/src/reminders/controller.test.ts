@@ -111,6 +111,7 @@ it("reuses the same identities across repeated refreshes and restores only missi
   await enable();
   expect(view.status).toBe("ready");
   const saved = stored();
+  expect(view.deviceId).toBe(saved.deviceId);
   expect(pending.size).toBe(42);
   expect(saved.events.every((event) => event.armed && !event.dirty)).toBe(true);
   await Promise.all([controller.refresh(), controller.refresh()]);
@@ -146,7 +147,10 @@ it.each(["disabled", "denied", "forgotten"])(
     );
     await settle();
     expect(view.status).toBe(reason === "denied" ? "denied" : "off");
-    if (reason === "forgotten") expect(view.preferences).toBeNull();
+    if (reason === "forgotten") {
+      expect(view.preferences).toBeNull();
+      expect(view.deviceId).toBeUndefined();
+    }
     expect(pending.size).toBe(0);
     expect(driver.cancel).toHaveBeenCalledTimes(41);
     expect(stored().events[0]).toEqual(elapsed);

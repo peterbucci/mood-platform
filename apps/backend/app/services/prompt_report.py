@@ -109,6 +109,16 @@ def review_prompt(p: PromptFacts, now: datetime) -> PromptRow:
     )
 
 
+def timely(row: PromptRow) -> bool:
+    """Submission delay and chronological consistency, separate from clock verification."""
+    return row.status == "completed" and not {
+        "before_schedule",
+        "inconsistent_delivery",
+        "answer_before_start",
+        "receipt_before_answer",
+    }.intersection(row.exclusions)
+
+
 def prompt_report(facts: Iterable[Mapping], now: datetime) -> PromptReport:
     windows = [WindowCounts(window=n) for n in (1, 2, 3)]
     rows = [review_prompt(PromptFacts.model_validate(item), now) for item in facts]
@@ -129,12 +139,7 @@ def prompt_report(facts: Iterable[Mapping], now: datetime) -> PromptReport:
         counts.unknown_delivery += row.delivered_at is None
         counts.completed += row.status in {"completed", "late"}
         counts.late += row.status == "late"
-        counts.timely += row.status == "completed" and not {
-            "before_schedule",
-            "inconsistent_delivery",
-            "answer_before_start",
-            "receipt_before_answer",
-        }.intersection(row.exclusions)
+        counts.timely += timely(row)
         counts.skipped += row.status == "skipped"
         counts.incomplete += row.status == "incomplete"
         counts.expired += row.status == "expired"

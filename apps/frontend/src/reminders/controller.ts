@@ -42,7 +42,11 @@ export class ReminderController {
   ) {}
 
   private publish(status: ReminderView["status"]) {
-    this.view = { preferences: this.enrolled ? (this.state?.preferences ?? null) : null, status };
+    this.view = {
+      deviceId: this.enrolled ? this.state?.deviceId : undefined,
+      preferences: this.enrolled ? (this.state?.preferences ?? null) : null,
+      status
+    };
     this.notify(this.view);
   }
 

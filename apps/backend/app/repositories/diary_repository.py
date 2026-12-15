@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.db.models import (
     DiaryPrompt,
+    MeasurementPilot,
     MoodDeletion,
     MoodEntry,
     MoodRevision,
@@ -56,6 +57,69 @@ class DiaryRepository:
         )
         return dict(releases.all())
 
+    def latest_pilot(self) -> MeasurementPilot | None:
+        p = MeasurementPilot
+        return self.session.scalar(
+            sa.select(p)
+            .where(p.user_id == self.owner)
+            .order_by(p.consented_at.desc(), p.stopped_at.desc().nulls_first(), p.id.desc())
+            .limit(1)
+        )
+
+    def pilot(self, pilot_id: UUID, *, for_export: bool = False) -> MeasurementPilot | None:
+        query = sa.select(MeasurementPilot).filter_by(user_id=self.owner, id=pilot_id)
+        # Serialize a private export with withdrawal without writing to the diary.
+        if for_export:
+            query = query.with_for_update(read=True)
+        return self.session.scalar(query)
+
+    def add_pilot(self, pilot: MeasurementPilot) -> None:
+        pilot.user_id = self.owner
+        self.session.add(pilot)
+        self.session.flush()
+
+    def first_day_prompts(
+        self, device_id: UUID, start: datetime, end: datetime
+    ) -> Sequence[DiaryPrompt]:
+        p = DiaryPrompt
+        return self.session.scalars(
+            sa.select(p).where(
+                p.user_id == self.owner,
+                p.device_id == device_id,
+                p.cancelled_at.is_(None),
+                p.scheduled_at >= start,
+                p.scheduled_at < end,
+            )
+        ).all()
+
+    @staticmethod
+    def _pilot_exclusion() -> sa.sql.expression.Exists:
+        # Classify when reading, so out-of-order schedules, offline uploads, corrections
+        # and withdrawal cannot silently make a pilot observation reusable.
+        p, e, prompt = MeasurementPilot, MoodEntry, DiaryPrompt
+        until = sa.func.least(p.ends_at, p.stopped_at)
+
+        return (
+            sa.exists()
+            .where(
+                p.user_id == e.user_id,
+                until > p.starts_at,
+                sa.or_(
+                    *(
+                        sa.and_(instant >= p.starts_at, instant < until)
+                        for instant in (e.entry_at, e.answered_at, prompt.scheduled_at)
+                    ),
+                    # A late answer can arrive before its prompt sync. Fail closed until linked.
+                    sa.and_(
+                        e.prompt_id.is_not(None),
+                        prompt.prompt_id.is_(None),
+                        e.entry_at >= p.starts_at,
+                    ),
+                ),
+            )
+            .correlate(e, prompt)
+        )
+
     def rating_rows(self, ids: Sequence[UUID]) -> Sequence[sa.RowMapping]:
         # One consistent read of current revisions. Avoid loading notes or optional context.
         return (
@@ -69,6 +133,14 @@ class DiaryRepository:
                     MoodEntry.activation,
                     MoodEntry.energy,
                     MoodEntry.stress,
+                    self._pilot_exclusion().label("pilot_excluded"),
+                )
+                .outerjoin(
+                    DiaryPrompt,
+                    sa.and_(
+                        DiaryPrompt.user_id == MoodEntry.user_id,
+                        DiaryPrompt.prompt_id == MoodEntry.prompt_id,
+                    ),
                 )
                 .where(MoodEntry.user_id == self.owner, MoodEntry.id.in_(ids))
                 .order_by(MoodEntry.entry_at, MoodEntry.id)
@@ -124,9 +196,11 @@ class DiaryRepository:
         prompt.user_id = self.owner
         self.session.add(prompt)
 
-    def prompt_facts(self) -> Sequence[sa.RowMapping]:
+    def prompt_facts(
+        self, pilot: MeasurementPilot | None = None, *, due_by: datetime | None = None
+    ) -> Sequence[sa.RowMapping]:
         # The event and schedule can arrive in either order. A single snapshot
-        # joins them without loading ratings, free text or raw device identifiers.
+        # joins them without loading free text or raw device identifiers.
         p, e, clock = DiaryPrompt, MoodEntry, PromptClockCheck
         # On restart the saved check-in may reflect a later attempt. PostgreSQL
         # LEAST ignores NULLs, so a lone start from either source also works.
@@ -179,6 +253,28 @@ class DiaryRepository:
             .where(p.user_id == self.owner)
             .order_by(p.scheduled_at, p.prompt_id)
         )
+        if pilot is not None:
+            if due_by is None:
+                raise ValueError("Pilot observations require a cutoff.")
+            # Only the pilot projection may read ratings. Select exactly four numeric
+            # values from revision one, never an entire revision or a private note.
+            query = query.outerjoin(
+                MoodRevision, sa.and_(MoodRevision.entry_id == e.id, MoodRevision.revision == 1)
+            ).where(
+                p.device_id == pilot.device_id,
+                p.scheduled_at >= pilot.starts_at,
+                p.scheduled_at < pilot.ends_at,
+                p.scheduled_at <= due_by,
+                p.cancelled_at.is_(None),
+                MoodDeletion.prompt_id.is_(None),
+            )
+            for key in ("pleasantness", "activation", "energy", "stress"):
+                query = query.add_columns(
+                    sa.case(
+                        (e.revision == 1, getattr(e, key)),
+                        else_=MoodRevision.data[key].as_integer(),
+                    ).label(key)
+                )
         return self.session.execute(query).mappings().all()
 
     def skipped(self, prompt_id: UUID) -> bool:
@@ -218,12 +314,22 @@ class DiaryRepository:
         self.session.delete(row)
 
     def manifest_current(self, revisions: dict[UUID, int]) -> bool:
-        """A deleted, changed or foreign dependency invalidates a private export."""
+        """A deleted, changed, excluded or foreign dependency invalidates a private export."""
         if not revisions:
             return False
         pairs = self.session.execute(
-            sa.select(MoodEntry.id, MoodEntry.revision).where(
-                MoodEntry.user_id == self.owner, MoodEntry.id.in_(revisions)
+            sa.select(MoodEntry.id, MoodEntry.revision)
+            .outerjoin(
+                DiaryPrompt,
+                sa.and_(
+                    DiaryPrompt.user_id == MoodEntry.user_id,
+                    DiaryPrompt.prompt_id == MoodEntry.prompt_id,
+                ),
+            )
+            .where(
+                MoodEntry.user_id == self.owner,
+                MoodEntry.id.in_(revisions),
+                ~self._pilot_exclusion(),
             )
         )
         return dict(pairs.all()) == revisions

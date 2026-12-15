@@ -643,3 +643,34 @@ class PromptClockCheck(Base):
     device_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
     device_time: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True), primary_key=True)
     server_time: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True))
+
+
+class MeasurementPilot(Base):
+    """Private enrollment and original sampling plan for one excluded pilot."""
+
+    __tablename__ = "measurement_pilots"
+    __table_args__ = (
+        sa.CheckConstraint("ends_at > starts_at", name="ck_measurement_pilots_period"),
+        sa.CheckConstraint("consented_at <= starts_at", name="ck_measurement_pilots_consent"),
+        sa.CheckConstraint(
+            "stopped_at IS NULL OR stopped_at >= consented_at", name="ck_measurement_pilots_stop"
+        ),
+        sa.CheckConstraint(
+            "jsonb_typeof(preferences) = 'object'", name="ck_measurement_pilots_preferences"
+        ),
+        sa.Index("ix_measurement_pilots_user_start", "user_id", "starts_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(sa.ForeignKey("users.id", ondelete="CASCADE"))
+    device_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    questionnaire_version: Mapped[str] = mapped_column(
+        sa.ForeignKey("questionnaire_versions.version", ondelete="RESTRICT")
+    )
+    protocol_version: Mapped[str] = mapped_column(sa.Text)
+    time_zone: Mapped[str] = mapped_column(sa.Text)
+    preferences: Mapped[dict[str, object]] = mapped_column(JSONB(none_as_null=True))
+    consented_at: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True))
+    starts_at: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True))
+    ends_at: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True))
+    stopped_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))

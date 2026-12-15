@@ -51,7 +51,11 @@ export type ReminderStatus =
   | "syncPending"
   | "loading";
 
-export type ReminderView = { preferences: Preferences | null; status: ReminderStatus };
+export type ReminderView = {
+  deviceId?: string;
+  preferences: Preferences | null;
+  status: ReminderStatus;
+};
 
 export type NotificationDriver = {
   authorized: (request: boolean) => Promise<boolean>;

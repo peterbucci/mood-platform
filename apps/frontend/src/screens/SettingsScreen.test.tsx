@@ -3,6 +3,7 @@ import { act, fireEvent, render, waitFor } from "@testing-library/react-native";
 import { verifyAndSaveOwnerKey } from "../api/client";
 import { createApiError } from "../api/errors";
 import { forgetOwnerKey, readOwnerKey } from "../api/ownerKey";
+import { currentPilot } from "../api/pilot";
 import { getWearableStatus } from "../api/wearables";
 import { useReminders } from "../hooks/useReminders";
 import SettingsPage from "../pages/SettingsPage";
@@ -13,6 +14,7 @@ jest.mock("@react-navigation/native", () => ({
 }));
 
 jest.mock("../api/wearables");
+jest.mock("../api/pilot");
 jest.mock("../hooks/useReminders", () => ({ useReminders: jest.fn() }));
 jest.mock("../api/client", () => ({ verifyAndSaveOwnerKey: jest.fn() }));
 jest.mock("../api/ownerKey", () => ({ readOwnerKey: jest.fn(), forgetOwnerKey: jest.fn() }));
@@ -22,17 +24,16 @@ const mockedStatus = jest.mocked(getWearableStatus);
 describe("SettingsScreen", () => {
   beforeEach(() => {
     jest.resetAllMocks();
-    jest
-      .mocked(useReminders)
-      .mockReturnValue({
-        status: "off",
-        preferences: null,
-        apply: jest.fn(),
-        started: jest.fn(),
-        finished: jest.fn(),
-        ownerChanged: jest.fn()
-      });
+    jest.mocked(useReminders).mockReturnValue({
+      status: "off",
+      preferences: null,
+      apply: jest.fn(),
+      started: jest.fn(),
+      finished: jest.fn(),
+      ownerChanged: jest.fn()
+    });
     jest.mocked(readOwnerKey).mockResolvedValue("t".repeat(32));
+    jest.mocked(currentPilot).mockResolvedValue(null);
     mockedStatus.mockResolvedValue("disconnected");
   });
 
@@ -41,6 +42,7 @@ describe("SettingsScreen", () => {
     const { getByLabelText, getByText, queryByText } = await render(<SettingsScreen />);
     await waitFor(() => expect(getByLabelText("Owner key").props.editable).toBe(true));
     expect(mockedStatus).not.toHaveBeenCalled();
+    expect(currentPilot).not.toHaveBeenCalled();
     expect(queryByText("Check-in reminders")).toBeNull();
     const field = getByLabelText("Owner key");
     expect(field.props.secureTextEntry).toBe(true);
@@ -48,10 +50,13 @@ describe("SettingsScreen", () => {
     await fireEvent.press(getByText("Verify and save"));
     await waitFor(() => expect(getByText("Disconnected")).toBeTruthy());
     expect(getByText("Check-in reminders")).toBeTruthy();
+    expect(getByText("Questionnaire pilot")).toBeTruthy();
+    expect(currentPilot).toHaveBeenCalledTimes(1);
     expect(verifyAndSaveOwnerKey).toHaveBeenCalledWith("a".repeat(35));
     expect(getByLabelText("Owner key").props.value).toBe("");
     await fireEvent.press(getByText("Forget key"));
     await waitFor(() => expect(queryByText("Wearable sync")).toBeNull());
+    expect(queryByText("Questionnaire pilot")).toBeNull();
     expect(queryByText("Check-in reminders")).toBeNull();
     expect(forgetOwnerKey).toHaveBeenCalledTimes(1);
     expect(mockedStatus).toHaveBeenCalledTimes(1);

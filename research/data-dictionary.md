@@ -5,9 +5,10 @@ define the planned private research export. The [prompt timing report](../apps/b
 provides operational counts and a provisional timing check. Normalized sensor readings and
 the study export pipeline still require implementation.
 
-The [private rating export](../apps/backend/diary.md#export-selected-ratings) returns the
-current revision of each selected entry, including partial answers. For study scoring use
-the original outcomes required by the [prospective protocol](protocols/prospective.md).
+The [private rating export](../apps/backend/diary.md#export-selected-ratings) rejects selections
+containing pilot records. It returns the current revision of each selected entry, including
+partial answers. For study scoring use the original outcomes required by the
+[prospective protocol](protocols/prospective.md).
 Preserve each [questionnaire definition](questionnaires/README.md) and its SHA-256 in the
 manifest. Combining versions requires an explicit rule for the entire set and protocol approval.
 
@@ -46,6 +47,26 @@ Keep clock comparisons, response delays and exclusion reasons for audit only.
 to a linked response. Study inclusion still requires the frozen sampling plan, study phase,
 instrument and original outcome. Exclude pilot, rehearsal, deleted and unlinked records.
 Enabling local reminders does not enroll a participant.
+
+## Excluded feasibility export
+
+Use [pilot protocol 1.0](protocols/measurement-pilot.md) and the dedicated private
+`measurement-pilot-v1` export. The header carries the protocol version, questionnaire version
+and SHA-256, pilot status, fully elapsed days and schedule deviation count. The server omits
+the private schedule, random seed, installation ID, consent time and pilot boundaries.
+
+| Field                                                                      | Meaning                                                                                                     |
+| -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `day`, `window`                                                            | Day 1–14 in the enrollment zone and window 1–3. Weeks contain days 1–7 and 8–14.                            |
+| `status`                                                                   | Outcome of a due opportunity. Pending, skipped, expired and incomplete prompts have no ratings.             |
+| `delivered`                                                                | True means delivery was observed. False means unknown.                                                      |
+| `timely`                                                                   | The response met the pilot delay limits. This confers no prospective eligibility.                           |
+| `time_to_start_seconds`, `delivery_to_start_seconds`, `completion_seconds` | Delays from schedule and known delivery to start and from start to submission. Missing intervals stay null. |
+| `ratings`                                                                  | Four original 1–7 ratings for a submitted response, including a late one, or null.                          |
+
+This extract omits calendar dates, IDs and notes. The linked ratings still constitute private
+data. Keep the extract out of all model inputs, reference histories, training, model selection
+and holdout evaluation. Never treat a missing row as evidence of a skipped or disabled prompt.
 
 ## Predictors and provenance
 
