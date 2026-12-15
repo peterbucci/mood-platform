@@ -7,9 +7,10 @@ import random
 import threading
 import time
 import uuid
+from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import UTC, date, datetime, timedelta
-from typing import Any
+from typing import Any, Protocol
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import httpx
@@ -17,6 +18,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.repositories.fitbit_token_repository import FitbitTokenRepository
 from app.repositories.integration_settings_repository import IntegrationSettingsRepository
+from app.schemas.wearable import WearableQuery, WearableReading
 from app.services.fitbit_api_client import FitbitApiClient
 from app.services.fitbit_integration_settings_service import FitbitIntegrationSettingsService
 from app.services.fitbit_token_service import FitbitTokenService
@@ -32,12 +34,37 @@ class FitbitAuthorizationError(Exception):
         self.signal_name = signal_name
 
 
+class WearableReader(Protocol):
+    def read(self, query: WearableQuery) -> tuple[WearableReading, ...]: ...
+
+
+def _fixture_revisions(readings: Iterable[WearableReading]) -> tuple[WearableReading, ...]:
+    # The same revision may be seen again on a later sync. Its first receipt wins.
+    versions: dict[tuple[str, str, str, str, int], WearableReading] = {}
+    for row in readings:
+        key = (*row.identity, row.revision)
+        previous = versions.get(key)
+        if previous is not None:
+            if previous.model_copy(update={"available_at": row.available_at}) != row:
+                raise ValueError("Conflicting readings for one source revision.")
+            if previous.available_at <= row.available_at:
+                continue
+        versions[key] = row
+    return tuple(versions.values())
+
+
 class StaticFitbitPayloadClient:
-    def __init__(self) -> None:
+    def __init__(self, *, readings: Iterable[WearableReading] | None = None) -> None:
+        self._payload: dict[str, Any] = {}
+        self._readings = None if readings is None else _fixture_revisions(readings)
+        if self._readings is not None:
+            # Explicit replay (even an empty fixture) never reads the legacy environment.
+            self._uses_static_payload = True
+            return
+
         raw_payload = os.getenv("FITBIT_STATIC_PAYLOAD", "").strip()
         self._uses_static_payload = bool(raw_payload)
         if not self._uses_static_payload:
-            self._payload: dict[str, Any] = {}
             return
 
         try:
@@ -55,6 +82,24 @@ class StaticFitbitPayloadClient:
             return
 
         self._payload = parsed_payload
+
+    def read(self, query: WearableQuery) -> tuple[WearableReading, ...]:
+        if self._readings is None:
+            raise ProviderConfigurationError("Dated replay requires explicit readings.")
+
+        latest: dict[tuple[str, str, str, str], WearableReading] = {}
+        for row in self._readings:
+            if row.subject_id != query.subject_id or row.signal not in query.signals:
+                continue
+            if row.available_at > query.as_of:
+                continue
+            previous = latest.get(row.identity)
+            if previous is None or previous.revision < row.revision:
+                latest[row.identity] = row
+
+        # A correction can move a record outside the window. Do not revive its old version.
+        visible = (row for row in latest.values() if query.in_window(row))
+        return tuple(sorted(visible, key=lambda row: (row.start_at, row.identity)))
 
     @property
     def is_configured(self) -> bool:

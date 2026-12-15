@@ -68,6 +68,10 @@ configuration and database metadata. Fitbit credentials cannot authorize a new c
 Google Health access will require fresh consent in
 [#131](https://github.com/peterbucci/mood-platform/issues/131).
 
+The [offline replay](backend/README.md#replay-synthetic-wearable-readings) for
+[#126](https://github.com/peterbucci/mood-platform/issues/126) uses a dated read interface for
+synthetic steps, heart rate and sleep. It runs independently of the worker and live configuration.
+
 For [#132](https://github.com/peterbucci/mood-platform/issues/132), run consented incremental
 ingestion on its own schedule, including when the diary is idle. Record each revision's first
 availability to this system. Preserve old versions. Advance a checkpoint only after durable writes.
