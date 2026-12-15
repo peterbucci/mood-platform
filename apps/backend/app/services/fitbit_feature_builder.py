@@ -62,6 +62,9 @@ from app.services.features import (
 from app.services.features import (
     features_from_water as features_from_water_feature,
 )
+from app.services.features.context_geo_time import to_local
+from app.services.features.heart import derive_heart_intraday_metrics
+from app.services.features.shared import MinuteSeries, extract_intraday_series, stddev
 
 MISSING_SIGNAL_MARKER = "__missing"
 
@@ -76,10 +79,7 @@ def build_feature_payload(
     notes: list[str] = []
     anchor = anchor_datetime or datetime.now(tz=UTC)
     raw_client_features = dict(client_features or {}) if isinstance(client_features, dict) else {}
-    source_timezone = _extract_source_timezone(
-        client_features=raw_client_features,
-        anchor_datetime=anchor,
-    )
+    source_timezone = _extract_source_timezone(client_features=raw_client_features)
     enriched_context_features, context_notes = enrich_context_features(
         client_features=raw_client_features,
         anchor_datetime=anchor,
@@ -154,6 +154,14 @@ def build_feature_payload(
         signal_keys=("heart_intraday",),
         missing_reason="missing_intraday_heart",
     )
+    sensor_anchor = to_local(anchor_datetime=anchor, source_timezone=source_timezone)
+    heart_series = extract_intraday_series(
+        blob=heart_intraday_blob, dataset_key="activities-heart-intraday", anchor=sensor_anchor
+    )
+    if not heart_series.data:
+        heart_series = extract_intraday_series(
+            blob=heart_blob, dataset_key="activities-heart-intraday", anchor=sensor_anchor
+        )
     latest_exercise_blob = _signal_blob(
         raw_fitbit_data=raw_fitbit_data,
         signal_keys=("latest_exercise",),
@@ -233,7 +241,8 @@ def build_feature_payload(
         steps_intraday_blob=steps_intraday_blob,
         calories_intraday_blob=calories_intraday_blob,
         azm_intraday_blob=azm_intraday_blob,
-        heart_intraday_blob=heart_intraday_blob,
+        sensor_anchor=sensor_anchor,
+        heart_series=heart_series,
         latest_exercise_blob=latest_exercise_blob,
         steps_7d_blob=steps_7d_blob,
         heart_7d_blob=heart_7d_blob,
@@ -270,8 +279,7 @@ def build_feature_payload(
         ),
         "heart_rate": _legacy_or_derived_heart_rate_section(
             raw_fitbit_data=raw_fitbit_data,
-            heart_blob=heart_blob,
-            heart_intraday_blob=heart_intraday_blob,
+            heart_series=heart_series,
             notes=notes,
         ),
         "resting_heart_rate": _legacy_or_derived_resting_heart_rate_section(
@@ -358,7 +366,8 @@ def build_derived_features(
     steps_intraday_blob: dict[str, Any] | None,
     calories_intraday_blob: dict[str, Any] | None,
     azm_intraday_blob: dict[str, Any] | None,
-    heart_intraday_blob: dict[str, Any] | None,
+    sensor_anchor: datetime,
+    heart_series: MinuteSeries,
     latest_exercise_blob: dict[str, Any] | None,
     steps_7d_blob: dict[str, Any] | None,
     heart_7d_blob: dict[str, Any] | None,
@@ -381,12 +390,14 @@ def build_derived_features(
 
     derived.update(
         derive_steps_intraday_metrics(
+            anchor=sensor_anchor,
             steps_intraday_blob=steps_intraday_blob,
             notes=notes,
         )
     )
     derived.update(
         derive_calories_intraday_metrics(
+            anchor=sensor_anchor,
             calories_intraday_blob=calories_intraday_blob,
             notes=notes,
         )
@@ -414,41 +425,21 @@ def build_derived_features(
     )
     derived.update(
         derive_azm_intraday_metrics(
+            anchor=sensor_anchor,
             azm_intraday_blob=azm_intraday_blob,
             notes=notes,
         )
     )
 
-    heart_series = _extract_intraday_series(
-        blob=heart_intraday_blob,
-        dataset_key="activities-heart-intraday",
-        value_key="value",
-    )
-    if not heart_series:
-        _add_note(notes, "missing_intraday_heart")
-    else:
-        derived["hrNow"] = _last_value(heart_series)
-        derived["hrAvgLast5m"] = _window_avg(heart_series, 5)
-        derived["hrAvgLast15m"] = _window_avg(heart_series, 15)
-        derived["hrAvgLast60m"] = _window_avg(heart_series, 60)
-        derived["hrMinLast15m"] = _window_min(heart_series, 15)
-        derived["hrMaxLast15m"] = _window_max(heart_series, 15)
-        now_value = _last_value(heart_series)
-        if now_value is not None:
-            if len(heart_series) >= 6:
-                derived["hrDelta5m"] = now_value - heart_series[-6]
-            if len(heart_series) >= 16:
-                derived["hrDelta15m"] = now_value - heart_series[-16]
-        derived["hrSlopeLast30m"] = _slope(heart_series[-30:])
-        derived["hrStdLast30m"] = _stddev(heart_series[-30:])
-        derived["hrStdLast60m"] = _stddev(heart_series[-60:])
-        derived["hrSlopeLast60m"] = _slope(heart_series[-60:])
-
+    derived.update(derive_heart_intraday_metrics(heart_series, notes))
     rhr_series = extract_resting_heart_rate_series_feature(heart_7d_blob=heart_7d_blob)
     if rhr_series:
-        derived["rhrMean7d"] = _window_avg(rhr_series, len(rhr_series))
-        derived["rhrStd7d"] = _stddev(rhr_series)
-        derived["restingHR7dTrend"] = _slope(rhr_series)
+        derived["rhrMean7d"] = statistics.mean(rhr_series)
+        derived["rhrStd7d"] = stddev(rhr_series)
+        if len(rhr_series) > 1:
+            derived["restingHR7dTrend"] = statistics.linear_regression(
+                range(len(rhr_series)), rhr_series
+            ).slope
     else:
         _add_note(notes, "missing_heart_7d")
 
@@ -739,27 +730,20 @@ def _legacy_or_derived_exercise_section(
 def _legacy_or_derived_heart_rate_section(
     *,
     raw_fitbit_data: dict[str, Any],
-    heart_blob: dict[str, Any] | None,
-    heart_intraday_blob: dict[str, Any] | None,
+    heart_series: MinuteSeries,
     notes: list[str],
 ) -> dict[str, Any]:
     legacy = _legacy_section(raw_fitbit_data=raw_fitbit_data, key="heart_rate")
-    if legacy is not None:
+    if legacy is not None and "activities-heart-intraday" not in legacy:
         return legacy
 
-    # Day-level heart stats should come from the same intraday minute signal used for
-    # derived heart features, so top-level and derived payloads stay consistent.
-    intraday_values = _extract_intraday_series(
-        blob=heart_intraday_blob,
-        dataset_key="activities-heart-intraday",
-        value_key="value",
-    )
-    if not intraday_values:
-        intraday_values = _extract_intraday_series(
-            blob=heart_blob,
-            dataset_key="activities-heart-intraday",
-            value_key="value",
-        )
+    # A rolling window can cross midnight, while this legacy section is local-day only.
+    anchor = heart_series.anchor
+    intraday_values = [
+        value
+        for at, value in heart_series.data.items()
+        if at.astimezone(anchor.tzinfo).date() == anchor.date()
+    ]
     if not intraday_values:
         _add_note(notes, "missing_intraday_hr_day_stats")
         return {"avg_bpm": None, "min_bpm": None, "max_bpm": None}
@@ -1089,138 +1073,12 @@ def _default_derived_features() -> dict[str, Any]:
     return {key: None for key in keys}
 
 
-def _extract_intraday_series(
-    *,
-    blob: dict[str, Any] | None,
-    dataset_key: str,
-    value_key: str,
-) -> list[float]:
-    payload = _blob_payload(blob)
-    dataset_parent = payload.get(dataset_key)
-    if not isinstance(dataset_parent, Mapping):
-        return []
-    dataset = dataset_parent.get("dataset")
-    if not isinstance(dataset, list):
-        return []
-    series: list[float] = []
-    for point in dataset:
-        if not isinstance(point, Mapping):
-            continue
-        value = point.get(value_key)
-        numeric_value = _to_float(value)
-        if numeric_value is not None:
-            series.append(numeric_value)
-    return series
-
-
-def _window_sum(values: list[float], window: int) -> float | None:
-    if not values:
-        return None
-    start_index = max(0, len(values) - max(1, window))
-    return float(sum(values[start_index:]))
-
-
-def _window_avg(values: list[float], window: int) -> float | None:
-    if not values:
-        return None
-    slice_values = values[max(0, len(values) - max(1, window)) :]
-    if not slice_values:
-        return None
-    return float(sum(slice_values) / len(slice_values))
-
-
-def _window_min(values: list[float], window: int) -> float | None:
-    if not values:
-        return None
-    slice_values = values[max(0, len(values) - max(1, window)) :]
-    if not slice_values:
-        return None
-    return float(min(slice_values))
-
-
-def _window_max(values: list[float], window: int) -> float | None:
-    if not values:
-        return None
-    slice_values = values[max(0, len(values) - max(1, window)) :]
-    if not slice_values:
-        return None
-    return float(max(slice_values))
-
-
-def _extract_source_timezone(*, client_features: dict[str, Any], anchor_datetime: datetime) -> str:
+def _extract_source_timezone(*, client_features: dict[str, Any]) -> str | None:
     for key in ("source_timezone", "timezone", "tz", "timeZone"):
         value = client_features.get(key)
         if isinstance(value, str) and value.strip():
             return value.strip()
-    anchor_tz = getattr(anchor_datetime.tzinfo, "key", None)
-    if isinstance(anchor_tz, str) and anchor_tz.strip():
-        return anchor_tz.strip()
-    return "UTC"
-
-
-def _rolling_max_sum(values: list[float], window: int) -> float | None:
-    if not values:
-        return None
-    actual_window = max(1, window)
-    if len(values) <= actual_window:
-        return float(sum(values))
-    return float(
-        max(
-            sum(values[index : index + actual_window])
-            for index in range(len(values) - actual_window + 1)
-        )
-    )
-
-
-def _zero_streak_max(values: list[float], window: int) -> int | None:
-    if not values:
-        return None
-    slice_values = values[max(0, len(values) - max(1, window)) :]
-    current = 0
-    max_streak = 0
-    for value in slice_values:
-        if value == 0:
-            current += 1
-            max_streak = max(max_streak, current)
-        else:
-            current = 0
-    return max_streak
-
-
-def _zero_count(values: list[float], window: int) -> int | None:
-    if not values:
-        return None
-    slice_values = values[max(0, len(values) - max(1, window)) :]
-    return sum(1 for value in slice_values if value == 0)
-
-
-def _slope(values: list[float]) -> float | None:
-    if not values or len(values) < 2:
-        return None
-    n = len(values)
-    x_values = list(range(n))
-    x_mean = (n - 1) / 2.0
-    y_mean = sum(values) / n
-    numerator = sum((x - x_mean) * (y - y_mean) for x, y in zip(x_values, values, strict=False))
-    denominator = sum((x - x_mean) ** 2 for x in x_values)
-    if denominator == 0:
-        return None
-    return float(numerator / denominator)
-
-
-def _stddev(values: list[float]) -> float | None:
-    if len(values) < 2:
-        return None
-    try:
-        return float(statistics.pstdev(values))
-    except statistics.StatisticsError:
-        return None
-
-
-def _last_value(values: list[float]) -> float | None:
-    if not values:
-        return None
-    return float(values[-1])
+    return None  # Keep the anchor's own zone, including fixed UTC offsets.
 
 
 def _sum_non_null(values: list[float | int | None]) -> float | int | None:

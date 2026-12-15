@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+import math
 import statistics
 from collections.abc import Mapping
-from datetime import UTC, datetime
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
+
+from app.services.features.windows import completed_window, in_window
 
 MISSING_SIGNAL_MARKER = "__missing"
 
@@ -115,111 +119,128 @@ def sum_non_null(values: list[float | int | None]) -> float | int | None:
     return float(sum(float(value) for value in numeric_values))
 
 
-def extract_intraday_series(
-    *,
-    blob: dict[str, Any] | None,
-    dataset_key: str,
-    value_key: str,
-) -> list[float]:
-    payload = blob_payload(blob)
-    dataset_parent = payload.get(dataset_key)
-    if not isinstance(dataset_parent, Mapping):
-        return []
-    dataset = dataset_parent.get("dataset")
-    if not isinstance(dataset, list):
-        return []
-    series: list[float] = []
+MINUTE = timedelta(minutes=1)
+
+
+def _instant(raw: Any, anchor: datetime, day: str | None = None) -> datetime | None:
+    """Local clocks refer to the requested Fitbit day, never the last occurrence before now."""
+    if not isinstance(raw, str):
+        return None
+    try:
+        if "T" in raw or " " in raw:
+            stamp = datetime.fromisoformat(raw)
+        else:
+            if raw[2:3] != ":":
+                return None
+            local_day = anchor.date() if day is None else date.fromisoformat(day)
+            stamp = datetime.combine(local_day, time.fromisoformat(raw))
+        if stamp.tzinfo is None:
+            stamp = stamp.replace(tzinfo=anchor.tzinfo)
+            # A missing or repeated wall minute has no unique UTC instant without an offset.
+            if stamp.utcoffset() != stamp.replace(fold=1).utcoffset():
+                return None
+        return stamp.astimezone(UTC)
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def eligible_minutes(
+    dataset: list[Any], anchor: datetime, day: str | None = None
+) -> dict[datetime, Any]:
+    """Legacy 1-minute bins. Only V2's stored readings provide verified receipt history."""
+    cutoff = anchor.astimezone(UTC)
+    _, end = completed_window(anchor, 1)
+    rows: dict[datetime, Any] = {}
     for point in dataset:
         if not isinstance(point, Mapping):
             continue
-        numeric_value = to_float(point.get(value_key))
-        if numeric_value is not None:
-            series.append(numeric_value)
-    return series
+        raw = point.get("start_at", point.get("time", point.get("minute")))
+        local_day = point.get("dateTime", day)
+        start = _instant(raw, anchor, local_day)
+        if start is None or start.second or start.microsecond or start >= end:
+            continue
+        if "end_at" in point and _instant(point["end_at"], anchor, local_day) != start + MINUTE:
+            continue
+        if "available_at" in point:
+            received = _instant(point["available_at"], anchor, local_day)
+            if received is None or not start + MINUTE <= received <= cutoff:
+                continue
+        value = point.get("value", point)
+        if isinstance(value, bool):
+            continue
+        # Without revision IDs, conflicting copies cannot be resolved by list order.
+        rows[start] = value if rows.get(start, value) == value else None
+    return dict(sorted(rows.items()))
 
 
-def window_sum(values: list[float], window: int) -> float | None:
-    if not values:
-        return None
-    start_index = max(0, len(values) - max(1, window))
-    return float(sum(values[start_index:]))
+@dataclass(frozen=True)
+class MinuteSeries:
+    """Sparse, ordered UTC buckets for the retired one-minute Fitbit format."""
 
+    anchor: datetime
+    data: dict[datetime, float]
 
-def window_avg(values: list[float], window: int) -> float | None:
-    if not values:
-        return None
-    slice_values = values[max(0, len(values) - max(1, window)) :]
-    if not slice_values:
-        return None
-    return float(sum(slice_values) / len(slice_values))
-
-
-def window_min(values: list[float], window: int) -> float | None:
-    if not values:
-        return None
-    slice_values = values[max(0, len(values) - max(1, window)) :]
-    if not slice_values:
-        return None
-    return float(min(slice_values))
-
-
-def window_max(values: list[float], window: int) -> float | None:
-    if not values:
-        return None
-    slice_values = values[max(0, len(values) - max(1, window)) :]
-    if not slice_values:
-        return None
-    return float(max(slice_values))
-
-
-def rolling_max_sum(values: list[float], window: int) -> float | None:
-    if not values:
-        return None
-    actual_window = max(1, window)
-    if len(values) <= actual_window:
-        return float(sum(values))
-    return float(
-        max(
-            sum(values[index : index + actual_window])
-            for index in range(len(values) - actual_window + 1)
+    def window(self, minutes: int, *, skip: int = 0) -> MinuteSeries:
+        start, end = completed_window(self.anchor, minutes)
+        end -= skip * MINUTE
+        return MinuteSeries(
+            self.anchor,
+            {t: v for t, v in self.data.items() if in_window(t, t + MINUTE, start, end)},
         )
-    )
+
+    def total(self) -> float | None:
+        return sum(self.data.values()) if self.data else None
+
+    def slope(self) -> float | None:
+        if len(self.data) < 2:
+            return None
+        start = next(iter(self.data))
+        times = [(at - start) / MINUTE for at in self.data]
+        return statistics.linear_regression(times, list(self.data.values())).slope
+
+    def zero_streak(self) -> int | None:
+        if not self.data:
+            return None
+        previous = None
+        current = longest = 0
+        for at, value in self.data.items():
+            if previous is None or at - previous != MINUTE:
+                current = 0
+            current = current + 1 if value == 0 else 0
+            longest = max(longest, current)
+            previous = at
+        return longest
+
+    def peak_sum(self, minutes: int) -> float | None:
+        peaks = []
+        for t in self.data:
+            window = (t - i * MINUTE for i in range(minutes))
+            peaks.append(sum(self.data[at] for at in window if at in self.data))
+        return max(peaks, default=None)
 
 
-def zero_streak_max(values: list[float], window: int) -> int | None:
-    if not values:
-        return None
-    slice_values = values[max(0, len(values) - max(1, window)) :]
-    current = 0
-    max_streak = 0
-    for value in slice_values:
-        if value == 0:
-            current += 1
-            max_streak = max(max_streak, current)
-        else:
-            current = 0
-    return max_streak
-
-
-def zero_count(values: list[float], window: int) -> int | None:
-    if not values:
-        return None
-    slice_values = values[max(0, len(values) - max(1, window)) :]
-    return sum(1 for value in slice_values if value == 0)
-
-
-def slope(values: list[float]) -> float | None:
-    if not values or len(values) < 2:
-        return None
-    n = len(values)
-    x_values = list(range(n))
-    x_mean = (n - 1) / 2.0
-    y_mean = sum(values) / n
-    numerator = sum((x - x_mean) * (y - y_mean) for x, y in zip(x_values, values, strict=False))
-    denominator = sum((x - x_mean) ** 2 for x in x_values)
-    if denominator == 0:
-        return None
-    return float(numerator / denominator)
+def extract_intraday_series(
+    *, blob: dict[str, Any] | None, dataset_key: str, anchor: datetime
+) -> MinuteSeries:
+    payload = blob_payload(blob)
+    parent = payload.get(dataset_key)
+    if is_missing_blob(blob) or not isinstance(parent, Mapping):
+        return MinuteSeries(anchor, {})
+    dataset = parent.get("dataset")
+    if not isinstance(dataset, list) or parent.get("datasetInterval", 1) != 1:
+        return MinuteSeries(anchor, {})
+    if parent.get("datasetType", "minute") != "minute":
+        return MinuteSeries(anchor, {})
+    day = parent.get("dateTime")
+    summary = payload.get(dataset_key.removesuffix("-intraday"))
+    if day is None and isinstance(summary, list) and summary and isinstance(summary[0], Mapping):
+        day = summary[0].get("dateTime")
+    data = {}
+    for at, raw in eligible_minutes(dataset, anchor, day).items():
+        value = to_float(raw)
+        if value is not None and math.isfinite(value) and value >= 0:
+            data[at] = value
+    return MinuteSeries(anchor, data)
 
 
 def stddev(values: list[float]) -> float | None:
@@ -229,9 +250,3 @@ def stddev(values: list[float]) -> float | None:
         return float(statistics.pstdev(values))
     except statistics.StatisticsError:
         return None
-
-
-def last_value(values: list[float]) -> float | None:
-    if not values:
-        return None
-    return float(values[-1])

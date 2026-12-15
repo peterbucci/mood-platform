@@ -16,6 +16,9 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.db.session import get_database_url_from_env
 from app.repositories.diary_repository import DiaryRepository
+from app.repositories.wearable_repository import WearableRepository
+from app.services.features.snapshot import VERSION as WINDOW_VERSION
+from app.services.features.snapshot import build_snapshot
 from app.services.mood_entry_service import get_owner_user_id
 from app.services.worker_runtime import WorkerRuntime
 from app.settings import ProviderConfigurationError, get_settings
@@ -114,6 +117,16 @@ def build_session_factory() -> sessionmaker[Session]:
 DiaryExtractor = Callable[[uuid.UUID, datetime], dict[str, object]]
 
 
+def stored_window_extractor(session_factory: sessionmaker[Session]) -> DiaryExtractor:
+    def extract(owner: uuid.UUID, cutoff: datetime) -> dict[str, object]:
+        with session_factory() as session:
+            return build_snapshot(
+                WearableRepository(session, owner), subject_id=str(owner), observed_at=cutoff
+            )
+
+    return extract
+
+
 def process_pending_once(
     *,
     session_factory: sessionmaker[Session],
@@ -129,8 +142,8 @@ def process_pending_once(
     with session_factory() as session:
         pending = DiaryRepository(session, owner).pending(version, request_batch_size)
     completed = 0
-    for entry_id, cutoff in pending:
-        # No open database transaction during extraction. A competing worker
+    for entry_id, cutoff, retrospective in pending:
+        # Release the queue transaction before extraction. A competing worker
         # or deletion may win before the conditional update.
         try:
             snapshot = diary_extractor(owner, cutoff.astimezone(UTC))
@@ -148,6 +161,15 @@ def process_pending_once(
             for value in snapshot.values()
         ):
             snapshot = {**snapshot, "analysis_eligible": False, "missing_reason": "no_measurements"}
+        if retrospective:
+            # A personal history can show measurements, but recalled answers cannot
+            # serve as targets for a real-time estimate.
+            snapshot = {
+                **snapshot,
+                "analysis_eligible": False,
+                "ineligibility_reason": "retrospective",
+                "predictors": {},
+            }
         with session_factory.begin() as session:
             if DiaryRepository(session, owner).fulfill(entry_id, version, snapshot):
                 completed += 1
@@ -238,6 +260,11 @@ def main() -> int:
     session_factory = build_session_factory()
     run_worker(
         session_factory=session_factory,
+        diary_extractor=(
+            stored_window_extractor(session_factory)
+            if get_settings().FEATURE_EXTRACTOR_VERSION == WINDOW_VERSION
+            else None
+        ),
         base_idle_sleep_seconds=_parse_env_float(
             name="WORKER_BASE_IDLE_SLEEP_SECONDS",
             default=DEFAULT_WORKER_BASE_IDLE_SLEEP_SECONDS,

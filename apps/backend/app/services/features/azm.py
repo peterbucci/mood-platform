@@ -1,110 +1,98 @@
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
+from datetime import datetime
 from typing import Any
 
 from app.services.features.shared import (
+    MinuteSeries,
     add_note,
     blob_payload,
-    rolling_max_sum,
-    slope,
+    eligible_minutes,
+    is_missing_blob,
     sum_non_null,
     to_float,
-    window_sum,
-    zero_streak_max,
 )
 
 
 def derive_azm_intraday_metrics(
     *,
     azm_intraday_blob: dict[str, Any] | None,
+    anchor: datetime,
     notes: list[str],
 ) -> dict[str, float | int | None]:
-    derived: dict[str, float | int | None] = {}
-    azm_total_series, azm_fat_series, azm_cardio_series, azm_peak_series = extract_azm_series(
-        blob=azm_intraday_blob
-    )
-    if not azm_total_series:
+    dataset = extract_azm_dataset(payload=blob_payload(azm_intraday_blob))
+    rows = eligible_minutes(dataset, anchor)
+
+    def series(*names: str) -> MinuteSeries:
+        values = {}
+        for at, point in rows.items():
+            if isinstance(point, Mapping):
+                raw = next((point[key] for key in names if key in point), None)
+            else:
+                raw = point if "value" in names else None
+            value = to_float(raw)
+            if value is not None and math.isfinite(value) and value >= 0:
+                values[at] = value
+        return MinuteSeries(anchor, values)
+
+    total = series("activeZoneMinutes", "value", "minutes")
+    if is_missing_blob(azm_intraday_blob) or not total.data:
         add_note(notes, "missing_intraday_azm")
-        return derived
+        return {}
 
-    derived["azmLast30m"] = window_sum(azm_total_series, 30)
-    derived["azmLast60m"] = window_sum(azm_total_series, 60)
-    derived["azmFatBurnLast30m"] = window_sum(azm_fat_series, 30)
-    derived["azmCardioLast30m"] = window_sum(azm_cardio_series, 30)
-    derived["azmPeakLast30m"] = window_sum(azm_peak_series, 30)
-    derived["azmIntensityMinutes30m"] = sum_non_null(
-        [derived["azmCardioLast30m"], derived["azmPeakLast30m"]]
-    )
-    derived["azmIntensityMinutes60m"] = sum_non_null(
-        [window_sum(azm_cardio_series, 60), window_sum(azm_peak_series, 60)]
-    )
-    derived["azmZeroStreakMax60m"] = zero_streak_max(azm_total_series, 60)
-    derived["azmSlopeLast60m"] = slope(azm_total_series[-60:])
-    derived["azmSpike30m"] = rolling_max_sum(azm_total_series, 30)
-    derived["azmFatBurnMinutes"] = sum_non_null(azm_fat_series)
-    derived["azmCardioMinutes"] = sum_non_null(azm_cardio_series)
-    derived["azmPeakMinutes"] = sum_non_null(azm_peak_series)
-    return derived
-
-
-def extract_azm_series(
-    *,
-    blob: dict[str, Any] | None,
-) -> tuple[list[float], list[float], list[float], list[float]]:
-    payload = blob_payload(blob)
-    dataset = extract_azm_dataset(payload=payload)
-    if not dataset:
-        return [], [], [], []
-
-    total: list[float] = []
-    fat: list[float] = []
-    cardio: list[float] = []
-    peak: list[float] = []
-    for point in dataset:
-        if not isinstance(point, Mapping):
-            continue
-        value = point.get("value")
-        normalized_value = value if isinstance(value, Mapping) else point
-        total_value = to_float(
-            normalized_value.get("activeZoneMinutes")
-            or normalized_value.get("value")
-            or normalized_value.get("minutes")
-        )
-        fat_value = to_float(
-            normalized_value.get("fatBurnActiveZoneMinutes") or normalized_value.get("fatBurn")
-        )
-        cardio_value = to_float(
-            normalized_value.get("cardioActiveZoneMinutes") or normalized_value.get("cardio")
-        )
-        peak_value = to_float(
-            normalized_value.get("peakActiveZoneMinutes") or normalized_value.get("peak")
-        )
-
-        total.append(total_value or 0.0)
-        fat.append(fat_value or 0.0)
-        cardio.append(cardio_value or 0.0)
-        peak.append(peak_value or 0.0)
-    return total, fat, cardio, peak
+    fat = series("fatBurnActiveZoneMinutes", "fatBurn")
+    cardio = series("cardioActiveZoneMinutes", "cardio")
+    peak = series("peakActiveZoneMinutes", "peak")
+    hour = total.window(60)
+    cardio_30 = cardio.window(30).total()
+    peak_30 = peak.window(30).total()
+    return {
+        "azmLast30m": total.window(30).total(),
+        "azmLast60m": hour.total(),
+        "azmFatBurnLast30m": fat.window(30).total(),
+        "azmCardioLast30m": cardio_30,
+        "azmPeakLast30m": peak_30,
+        "azmIntensityMinutes30m": sum_non_null([cardio_30, peak_30]),
+        "azmIntensityMinutes60m": sum_non_null(
+            [cardio.window(60).total(), peak.window(60).total()]
+        ),
+        "azmZeroStreakMax60m": hour.zero_streak(),
+        "azmSlopeLast60m": hour.slope(),
+        "azmSpike30m": hour.peak_sum(30),
+        "azmFatBurnMinutes": fat.total(),
+        "azmCardioMinutes": cardio.total(),
+        "azmPeakMinutes": peak.total(),
+    }
 
 
 def extract_azm_dataset(*, payload: dict[str, Any]) -> list[Any]:
-    candidate_keys = (
+    for key in (
         "activities-active-zone-minutes-intraday",
         "activities-active-zone-minutes",
         "activities-azm-intraday",
-    )
-    for key in candidate_keys:
+    ):
         parent = payload.get(key)
         if isinstance(parent, Mapping):
             dataset = parent.get("dataset")
             if isinstance(dataset, list):
-                return dataset
+                if (
+                    parent.get("datasetInterval", 1) != 1
+                    or parent.get("datasetType", "minute") != "minute"
+                ):
+                    return []
+                return [
+                    {"dateTime": parent.get("dateTime"), **point}
+                    for point in dataset
+                    if isinstance(point, Mapping)
+                ]
         if isinstance(parent, list):
-            for entry in parent:
-                if not isinstance(entry, Mapping):
-                    continue
-                minutes = entry.get("minutes")
-                if isinstance(minutes, list):
-                    return minutes
+            return [
+                {"dateTime": entry.get("dateTime"), **point}
+                for entry in parent
+                if isinstance(entry, Mapping) and isinstance(entry.get("minutes"), list)
+                for point in entry["minutes"]
+                if isinstance(point, Mapping)
+            ]
     return []

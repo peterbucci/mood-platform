@@ -2,68 +2,67 @@ from __future__ import annotations
 
 import statistics
 from collections.abc import Mapping
+from datetime import datetime
 from typing import Any
 
 from app.services.features.shared import (
     add_note,
     blob_payload,
     extract_intraday_series,
-    rolling_max_sum,
-    slope,
     stddev,
     to_float,
-    window_sum,
-    zero_count,
-    zero_streak_max,
 )
 
 
 def derive_steps_intraday_metrics(
     *,
     steps_intraday_blob: dict[str, Any] | None,
+    anchor: datetime,
     notes: list[str],
 ) -> dict[str, float | int | None]:
     derived: dict[str, float | int | None] = {}
     steps_series = extract_intraday_series(
         blob=steps_intraday_blob,
         dataset_key="activities-steps-intraday",
-        value_key="value",
-    )
-    if not steps_series:
+        anchor=anchor,
+    ).window(180)
+    if not steps_series.data:
         add_note(notes, "missing_intraday_steps")
         return derived
 
-    derived["stepsLast5m"] = window_sum(steps_series, 5)
-    derived["stepsLast15m"] = window_sum(steps_series, 15)
-    derived["stepsLast30m"] = window_sum(steps_series, 30)
-    derived["stepsLast60m"] = window_sum(steps_series, 60)
-    derived["stepsLast3h"] = window_sum(steps_series, 180)
-    derived["stepBurst5m"] = rolling_max_sum(steps_series, 5)
-    derived["zeroStreakMax60m"] = zero_streak_max(steps_series, 60)
-    derived["stepsSlopeLast60m"] = slope(steps_series[-60:])
-    recent_5 = window_sum(steps_series, 5)
-    previous_10 = window_sum(steps_series[-15:-5], 10)
-    if recent_5 is not None and previous_10 is not None:
-        derived["stepsAccel5to15m"] = recent_5 - (previous_10 / 2.0)
-    derived["sedentaryMinsLast3h"] = zero_count(steps_series, 180)
+    hour = steps_series.window(60)
+    recent_5 = steps_series.window(5)
+    derived["stepsLast5m"] = recent_5.total()
+    derived["stepsLast15m"] = steps_series.window(15).total()
+    derived["stepsLast30m"] = steps_series.window(30).total()
+    derived["stepsLast60m"] = hour.total()
+    derived["stepsLast3h"] = steps_series.total()
+    derived["stepBurst5m"] = steps_series.peak_sum(5)
+    derived["zeroStreakMax60m"] = hour.zero_streak()
+    derived["stepsSlopeLast60m"] = hour.slope()
+    previous_10 = steps_series.window(15, skip=5).data
+    if len(previous_10) == 10 and len(recent_5.data) == 5:
+        derived["stepsAccel5to15m"] = sum(recent_5.data.values()) - sum(previous_10.values()) / 2
+    derived["sedentaryMinsLast3h"] = sum(v == 0 for v in steps_series.data.values())
     return derived
 
 
 def derive_calories_intraday_metrics(
     *,
     calories_intraday_blob: dict[str, Any] | None,
+    anchor: datetime,
     notes: list[str],
 ) -> dict[str, float | None]:
     derived: dict[str, float | None] = {}
     calories_series = extract_intraday_series(
         blob=calories_intraday_blob,
         dataset_key="activities-calories-intraday",
-        value_key="value",
-    )
-    if not calories_series:
+        anchor=anchor,
+    ).window(180)
+    if not calories_series.data:
         add_note(notes, "missing_intraday_calories")
         return derived
-    derived["caloriesOutLast3h"] = window_sum(calories_series, 180)
+    derived["caloriesOutLast3h"] = calories_series.total()
     return derived
 
 

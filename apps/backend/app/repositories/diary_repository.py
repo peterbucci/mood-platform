@@ -334,10 +334,10 @@ class DiaryRepository:
         )
         return dict(pairs.all()) == revisions
 
-    def pending(self, version: str, limit: int = 25) -> Sequence[tuple[UUID, datetime]]:
-        """Only hand IDs and cutoffs to the extractor, never answers or free text."""
+    def pending(self, version: str, limit: int = 25) -> Sequence[tuple[UUID, datetime, bool]]:
+        """The worker uses the retrospective flag outside the sensor extractor."""
         return self.session.execute(
-            sa.select(MoodEntry.id, MoodEntry.entry_at)
+            sa.select(MoodEntry.id, MoodEntry.entry_at, MoodEntry.source == "retrospective")
             .join(MoodSnapshot, MoodEntry.id == MoodSnapshot.entry_id)
             .where(
                 MoodEntry.user_id == self.owner,

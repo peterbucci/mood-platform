@@ -40,6 +40,18 @@ def test_startup_never_dispatches_legacy_jobs(monkeypatch, mode, two_iterations)
     factory.assert_not_called()
 
 
+def test_version_opt_in_installs_only_the_stored_reader(monkeypatch):
+    monkeypatch.setenv("FEATURE_EXTRACTOR_VERSION", worker.WINDOW_VERSION)
+    monkeypatch.setenv("FITBIT_STATIC_PAYLOAD", '{"steps": 42}')
+    factory, extractor, start = Mock(), Mock(), Mock()
+    monkeypatch.setattr(worker, "build_session_factory", lambda: factory)
+    monkeypatch.setattr(worker, "stored_window_extractor", extractor)
+    monkeypatch.setattr(worker, "run_worker", start)
+    assert worker.main() == 0
+    extractor.assert_called_once_with(factory)
+    assert start.call_args.kwargs["diary_extractor"] is extractor.return_value
+
+
 def test_fixture_factory_cannot_fall_back_to_live_access(monkeypatch):
     monkeypatch.delenv("FITBIT_STATIC_PAYLOAD", raising=False)
     monkeypatch.setenv("FITBIT_CLIENT_ID", "old-client")
@@ -49,7 +61,10 @@ def test_fixture_factory_cannot_fall_back_to_live_access(monkeypatch):
 
 def test_provider_configuration_error_pauses_all_jobs(monkeypatch, two_iterations, caplog):
     repo = Mock()
-    repo.pending.return_value = [(uuid4(), datetime.now(UTC)), (uuid4(), datetime.now(UTC))]
+    repo.pending.return_value = [
+        (uuid4(), datetime.now(UTC), False),
+        (uuid4(), datetime.now(UTC), False),
+    ]
     monkeypatch.setattr(worker, "DiaryRepository", Mock(return_value=repo))
     extract = Mock(side_effect=ProviderConfigurationError("synthetic-secret"))
     worker.run_worker(session_factory=MagicMock(), diary_extractor=extract)
@@ -67,7 +82,7 @@ def test_provider_configuration_error_pauses_all_jobs(monkeypatch, two_iteration
 def test_no_measurements_are_explicitly_ineligible(monkeypatch, data):
     repo = Mock()
     entry = uuid4()
-    repo.pending.return_value = [(entry, datetime.now(UTC))]
+    repo.pending.return_value = [(entry, datetime.now(UTC), False)]
     monkeypatch.setattr(worker, "DiaryRepository", Mock(return_value=repo))
     assert (
         worker.process_pending_once(session_factory=MagicMock(), diary_extractor=lambda *_: data)
@@ -80,7 +95,10 @@ def test_no_measurements_are_explicitly_ineligible(monkeypatch, data):
 def test_temporary_failure_does_not_drop_later_zero_reading(monkeypatch):
     repo = Mock()
     first, second = uuid4(), uuid4()
-    repo.pending.return_value = [(first, datetime.now(UTC)), (second, datetime.now(UTC))]
+    repo.pending.return_value = [
+        (first, datetime.now(UTC), False),
+        (second, datetime.now(UTC), False),
+    ]
     monkeypatch.setattr(worker, "DiaryRepository", Mock(return_value=repo))
     extract = Mock(side_effect=[TimeoutError(), {"steps": 0}])
     assert worker.process_pending_once(session_factory=MagicMock(), diary_extractor=extract) == 1

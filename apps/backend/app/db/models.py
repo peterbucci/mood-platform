@@ -550,6 +550,50 @@ class MoodRevision(Base):
     replaced_at: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True))
 
 
+class WearableRevision(Base):
+    """First receipt of a source revision, independent of check-ins and snapshot jobs."""
+
+    __tablename__ = "wearable_readings"
+    __table_args__ = (
+        sa.CheckConstraint("revision > 0", name="ck_wearable_revision"),
+        sa.CheckConstraint("end_at > start_at", name="ck_wearable_interval"),
+        sa.CheckConstraint(
+            "available_at >= coalesce(end_at, start_at)", name="ck_wearable_available"
+        ),
+        sa.CheckConstraint(
+            "(signal, unit) IN (('steps', 'steps'), ('heart_rate', 'bpm'), ('sleep', 'minutes'))",
+            name="ck_wearable_unit",
+        ),
+        sa.CheckConstraint(
+            "(value IS NULL) = (missing_reason IS NOT NULL)", name="ck_wearable_missing"
+        ),
+        sa.CheckConstraint(
+            "(signal = 'sleep' AND value IS NOT NULL) = (is_main_sleep IS NOT NULL)"
+            " AND (is_main_sleep IS NULL OR end_at IS NOT NULL)",
+            name="ck_wearable_sleep",
+        ),
+        sa.Index(
+            "ix_wearable_window", "user_id", "signal", sa.text("(coalesce(end_at, start_at))")
+        ),
+    )
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        sa.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    signal: Mapped[str] = mapped_column(sa.Text, primary_key=True)
+    source: Mapped[str] = mapped_column(sa.Text, primary_key=True)
+    record_id: Mapped[str] = mapped_column(sa.Text, primary_key=True)
+    revision: Mapped[int] = mapped_column(sa.BigInteger, primary_key=True, autoincrement=False)
+    start_at: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True))
+    end_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    available_at: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True))
+    time_zone: Mapped[str] = mapped_column(sa.Text)
+    value: Mapped[float | None] = mapped_column(sa.Double)
+    unit: Mapped[str] = mapped_column(sa.Text)
+    missing_reason: Mapped[str | None] = mapped_column(sa.Text)
+    is_main_sleep: Mapped[bool | None] = mapped_column(sa.Boolean)
+
+
 class MoodSnapshot(Base):
     """One pending or completed enrichment per diary entry and extractor version."""
 
