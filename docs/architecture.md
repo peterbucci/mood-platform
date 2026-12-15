@@ -86,7 +86,10 @@ checks. A late reading can inform a later observation. For
 [#128](https://github.com/peterbucci/mood-platform/issues/128), `diary-window-v2` also selects
 the [last completed main sleep](backend/README.md#previous-night-sleep) by end time and
 availability. It keeps bedtime spread and valid-night counts separate from predictors.
-The versioned predictor contract follows in [#129](https://github.com/peterbucci/mood-platform/issues/129).
+For [#129](https://github.com/peterbucci/mood-platform/issues/129), the
+[v3 predictor contract](backend/README.md#predictor-contract) validates the three wearable
+inputs at extraction and read time. The [history baseline](../apps/backend/diary.md#prior-answers-for-history)
+uses earlier, eligible prompt revisions independently of the sensor job.
 
 **Regression example.** A check-in starts at 10:00. A 09:55 reading first received at 10:02 is
 ineligible even if the job runs at 10:05. Replaying after a noon sync must produce the original

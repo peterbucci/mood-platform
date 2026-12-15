@@ -560,6 +560,8 @@ def test_fulfillment_creates_label_from_request_client_mood() -> None:
                 {
                     "moodCategory": "calm",
                     "moodEmotion": "Relaxed",
+                    "stress": 4,
+                    "extra": {"labels": [{"note": "synthetic only"}]},
                 }
             ),
         )
@@ -599,9 +601,14 @@ def test_fulfillment_creates_label_from_request_client_mood() -> None:
                     (request_id,),
                 )
                 labels = cursor.fetchall()
+                cursor.execute("SELECT data FROM features WHERE id = %s", (feature_id,))
+                data = cursor.fetchone()[0]
 
         assert len(labels) == 1
         assert labels[0] == (feature_id, request_id, "calm", "Relaxed")
+        assert json.loads(data)["steps"] == {"count": 1400}
+        for text in ("moodCategory", "moodEmotion", '"stress"', "Relaxed", "synthetic only"):
+            assert text not in data
 
 
 class _temporary_database:

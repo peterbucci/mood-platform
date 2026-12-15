@@ -40,7 +40,7 @@ def test_startup_never_dispatches_legacy_jobs(monkeypatch, mode, two_iterations)
     factory.assert_not_called()
 
 
-@pytest.mark.parametrize("version", ["diary-window-v1", "diary-window-v2"])
+@pytest.mark.parametrize("version", ["diary-window-v1", "diary-window-v2", "diary-window-v3"])
 def test_version_opt_in_installs_only_the_stored_reader(monkeypatch, version):
     monkeypatch.setenv("FEATURE_EXTRACTOR_VERSION", version)
     monkeypatch.setenv("FITBIT_STATIC_PAYLOAD", '{"steps": 42}')

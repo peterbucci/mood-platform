@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.db.session import get_database_url_from_env
 from app.repositories.diary_repository import DiaryRepository
 from app.repositories.wearable_repository import WearableRepository
+from app.schemas.predictors import VERSION, PredictorSnapshot
 from app.services.features.snapshot import SUPPORTED_VERSIONS, build_snapshot
 from app.services.mood_entry_service import get_owner_user_id
 from app.services.worker_runtime import WorkerRuntime
@@ -151,6 +152,29 @@ def process_pending_once(
         # or deletion may win before the conditional update.
         try:
             snapshot = diary_extractor(owner, cutoff.astimezone(UTC))
+            # Earlier injected extractors lack per-signal support. Preserve measured zeros.
+            if version != VERSION and not any(
+                value is not None and not (isinstance(value, dict) and value.get("__missing"))
+                for value in snapshot.values()
+            ):
+                snapshot = {
+                    **snapshot,
+                    "analysis_eligible": False,
+                    "missing_reason": "no_measurements",
+                }
+            if retrospective:
+                # Preserve measurements for display, but never predict a recalled answer.
+                snapshot = {
+                    **snapshot,
+                    "predictors": {},
+                    "analysis_eligible": False,
+                    "ineligibility_reason": "retrospective",
+                }
+            if version == VERSION:
+                # Bind the result to the queued observation, including injected extractors.
+                checked = PredictorSnapshot.model_validate(snapshot)
+                checked.check_observation(cutoff, retrospective)
+                snapshot = checked.model_dump(mode="json", exclude_unset=True)
         except ProviderConfigurationError:
             # A provider-wide failure cannot be fixed by trying another event.
             raise
@@ -158,22 +182,6 @@ def process_pending_once(
             # Keep this job pending. Do not log payloads or delay other entries.
             logger.warning("Diary snapshot unavailable. Retrying on a later iteration.")
             continue
-        # A completed extraction can have no usable measurements. Preserve a
-        # measured zero and never promote an empty result to a training example.
-        if not any(
-            value is not None and not (isinstance(value, dict) and value.get("__missing"))
-            for value in snapshot.values()
-        ):
-            snapshot = {**snapshot, "analysis_eligible": False, "missing_reason": "no_measurements"}
-        if retrospective:
-            # A personal history can show measurements, but recalled answers cannot
-            # serve as targets for a real-time estimate.
-            snapshot = {
-                **snapshot,
-                "analysis_eligible": False,
-                "ineligibility_reason": "retrospective",
-                "predictors": {},
-            }
         with session_factory.begin() as session:
             if DiaryRepository(session, owner).fulfill(entry_id, version, snapshot):
                 completed += 1

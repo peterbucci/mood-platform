@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from app.repositories.feature_request_repository import PENDING_STATUS, FeatureRequestRepository
 from app.services.fitbit_anchoring import FitbitAnchorContext, build_anchor_context
-from app.services.fitbit_feature_builder import build_feature_payload
+from app.services.fitbit_feature_builder import build_feature_payload, legacy_context_inputs
 from app.services.weather_context_client import WeatherContextClient
 from app.settings import Settings, get_settings
 
@@ -192,14 +192,13 @@ class RequestFulfillmentService:
                     raw_fitbit_data = dict(raw_fitbit_data)
                     raw_fitbit_data["latest_exercise"] = latest_exercise_blob
 
+            mood_selection = self._extract_mood_selection(client_features=client_features)
             feature_payload = self._extract_feature_payload(
                 raw_fitbit_data=raw_fitbit_data,
                 request_id=request.id,
-                request=request,
-                client_features=client_features,
+                client_features=legacy_context_inputs(client_features),
                 request_context=anchor_ctx,
             )
-            mood_selection = self._extract_mood_selection(client_features=client_features)
             if not self._is_request_pending_for_persist(
                 request_id=request.id,
                 user_id=request.user_id,
@@ -340,7 +339,6 @@ class RequestFulfillmentService:
         *,
         raw_fitbit_data: dict[str, Any],
         request_id: str,
-        request,
         client_features: dict[str, Any],
         request_context: FitbitAnchorContext,
     ) -> dict[str, Any]:
@@ -773,5 +771,5 @@ def _is_valid_timezone_name(value: str) -> bool:
     try:
         ZoneInfo(value)
         return True
-    except ZoneInfoNotFoundError:
+    except (ValueError, ZoneInfoNotFoundError):
         return False

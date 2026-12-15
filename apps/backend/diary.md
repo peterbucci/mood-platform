@@ -61,6 +61,30 @@ resubmission of that event or a second response to the same prompt. Future datas
 must track dependencies by entry ID and revision, check for invalidations before reuse and
 purge affected private copies. The server cannot erase a previously downloaded file.
 
+### Prior answers for history
+
+Call [`history_at`](app/services/features/history.py) separately for each target. Supply the
+owner-scoped repository, observation cutoff, rating name, frozen questionnaire version and
+explicit IDs qualified for this study and phase. An empty selection has no history. The reader
+checks the instrument digest, linked prompt, timing and clock evidence, and pilot exclusion.
+Personal, retrospective, legacy and deleted entries cannot supply the baseline.
+
+Observation and submission must both precede the cutoff. First server receipt and any
+correction used may equal the cutoff. For each event, the first revision replaced **after**
+the cutoff was still current then. Use the live revision when no such archive exists. The
+most recent qualifying observation wins, with descending event ID breaking ties. If a 09:00
+response arrives at 09:10 and is corrected at 10:30, a 10:00 prediction uses the original
+value with an age of one hour. Replaying at 10:00 after the edit gives the same inputs.
+
+Only `inputs.previous_value`, `inputs.age_hours` and `inputs.missing` enter the separate
+baseline. Without a qualifying response the first two are null and the flag is true. Keep
+the event ID, as-of revision and availability in provenance. Record the current revision at
+build time for every dependency in the private manifest. Before reuse, check
+`DiaryRepository.manifest_current` and rerun study selection. An edit or deletion invalidates
+dependent exports, history features, splits and model results. Discard affected copies and
+rebuild at the original cutoffs from retained revisions. Deletion also removes the event
+from earlier history on rebuild. The server cannot recall downloaded copies.
+
 ## HTTP examples
 
 Use the [owner bearer header](../../docs/backend/owner-access.md) on every route. The following
@@ -94,8 +118,8 @@ synthetic body for `POST /diary` deliberately leaves energy and stress unanswere
 
 Invalid questionnaires, values and corrections return 422. The worker can process pending
 jobs through an injected extractor that receives only the owner and observation cutoff. The
-integration test uses synthetic inputs. No live diary extractor is configured until the stored
-measurement pipeline is available (#127 and #132). Pending jobs do not delay history or edits.
+integration test uses synthetic inputs. The [stored-reading worker](../../docs/backend/README.md#diary-worker)
+is opt-in. Live ingestion remains separate. Pending jobs do not delay history or edits.
 
 ## Prompt sync
 
