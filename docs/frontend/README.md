@@ -4,7 +4,7 @@ This directory covers the Expo React Native frontend for Mood Platform.
 
 ## App Shell
 
-The app opens on **Diary**. Use the four tabs along the bottom to switch screens. Each
+The app opens on **Diary** by default. Use the four tabs along the bottom to switch screens. Each
 main screen has **Check in** at the top. Detail screens have a back button.
 
 - **Diary** (`/diary`) groups check-ins by day. Open an entry (`/diary/:id`) for the answers,
@@ -18,7 +18,20 @@ main screen has **Check in** at the top. Detail screens have a back button.
 - **Health** (`/health`) shows watch status and links to **Past readings** (`/features`) and
   **Past requests** (`/requests`). Open a saved reading at `/features/:id`.
 - **Settings** (`/settings`) starts with **Diary access** for a new device. After enrollment,
-  open **Reminders**, **Watch connection** or **Research study** for more options.
+  open **Reminders**, **Watch connection**, **Start screen** or **Research study** for more options.
+
+### Choose a start screen
+
+Open **Settings → Start screen** and tap **Diary**, **Trends**, **Health**, **Settings** or
+**Check in**. A check mark shows the saved choice. It takes effect the next time you open the
+app from scratch. Returning to the app from the background keeps your place. A direct link
+still opens its destination. **Check in** stays at the top of every tab.
+
+The choice stays on this device. The app saves only the route name in SecureStore on mobile
+or in local storage for the current browser site. Browser access to your diary still ends
+when you reload or close the tab. If the choice is missing, unreadable or refers to an old
+screen such as Requests or Features, the app opens Diary. A failed save leaves the previous
+selection in place.
 
 The [router](../../apps/frontend/src/router/AppRouter.tsx) keeps earlier links working.
 `/dashboard` opens Trends and `/features/:id/mood-label` opens the saved reading in read-only

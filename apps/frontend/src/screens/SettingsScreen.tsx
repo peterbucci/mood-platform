@@ -6,6 +6,7 @@ import MeasurementPilot from "../components/settings/MeasurementPilot";
 import OwnerAccessCard from "../components/settings/OwnerAccessCard";
 import ReminderSettings from "../components/settings/ReminderSettings";
 import SettingsSection from "../components/settings/SettingsSection";
+import StartScreenSetting from "../components/settings/StartScreenSetting";
 import AppButton from "../components/ui/AppButton";
 import InfoText from "../components/ui/InfoText";
 import { useDiaryResource } from "../hooks/useDiaryResource";
@@ -26,6 +27,8 @@ export default function SettingsScreen({ onForget, startWithAccess, startWithWat
       <ReminderSettings />
       <View style={styles.divider} />
       <WearableSettings initiallyOpen={startWithWatch} />
+      <View style={styles.divider} />
+      <StartScreenSetting />
     </View>
   );
 

@@ -1,4 +1,4 @@
-import { useCallback, useState, type ComponentType } from "react";
+import { useCallback, useEffect, useState, type ComponentType } from "react";
 import {
   NavigationContainer,
   useNavigationContainerRef,
@@ -19,6 +19,8 @@ import RequestsPage from "../pages/RequestsPage";
 import SettingsPage from "../pages/SettingsPage";
 import TrendsPage from "../pages/TrendsPage";
 import ReminderProvider from "../reminders/ReminderProvider";
+import { defaultStart, type StartDestination } from "./destinations";
+import { readStart } from "./startPreference";
 
 export type RootStackParamList = {
   Dashboard: undefined;
@@ -38,7 +40,7 @@ const Stack = createNativeStackNavigator<RootStackParamList>();
 export const linking: LinkingOptions<RootStackParamList> = {
   prefixes: ["mood-platform://", "http://localhost:19006"],
   config: {
-    initialRouteName: "Diary",
+    initialRouteName: defaultStart,
     screens: {
       Dashboard: { path: "trends", alias: ["dashboard"] },
       Health: "health",
@@ -76,18 +78,33 @@ const NotFoundScreen = withAppLayout(NotFoundPage);
 
 export default function AppRouter() {
   const navigation = useNavigationContainerRef<RootStackParamList>();
+  const [start, setStart] = useState<StartDestination>();
   const [ready, setReady] = useState(false);
+  useEffect(() => {
+    let mounted = true;
+    void readStart()
+      .catch<StartDestination>(() => defaultStart)
+      .then((name) => {
+        if (mounted) setStart(name);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
   const open = useCallback(
     (params: { promptId: string; questionnaireVersion: string }) => {
       navigation.navigate("QuickCapture", params);
     },
     [navigation]
   );
+  // Supply only the stack default. An explicit incoming link still owns its route and history.
+  if (!start) return null;
   return (
     <SafeAreaProvider>
       <ReminderProvider ready={ready} open={open}>
         <NavigationContainer ref={navigation} onReady={() => setReady(true)} linking={linking}>
-          <Stack.Navigator initialRouteName="Diary" screenOptions={{ headerShown: false }}>
+          <Stack.Navigator initialRouteName={start} screenOptions={{ headerShown: false }}>
             <Stack.Group screenOptions={{ animation: "none" }}>
               <Stack.Screen name="Diary" component={DiaryScreen} />
               <Stack.Screen name="Dashboard" component={DashboardScreen} />

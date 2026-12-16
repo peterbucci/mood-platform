@@ -7,6 +7,7 @@ import { currentPilot } from "../api/pilot";
 import { getWearableStatus } from "../api/wearables";
 import { useReminders } from "../hooks/useReminders";
 import SettingsPage from "../pages/SettingsPage";
+import { readStart } from "../router/startPreference";
 import SettingsScreen from "./SettingsScreen";
 
 jest.mock("@react-navigation/native", () => ({
@@ -15,6 +16,7 @@ jest.mock("@react-navigation/native", () => ({
 
 jest.mock("../api/wearables");
 jest.mock("../api/pilot");
+jest.mock("../router/startPreference");
 jest.mock("../hooks/useReminders", () => ({ useReminders: jest.fn() }));
 jest.mock("../api/client", () => ({ verifyAndSaveOwnerKey: jest.fn() }));
 jest.mock("../api/ownerKey", () => ({ readOwnerKey: jest.fn(), forgetOwnerKey: jest.fn() }));
@@ -33,6 +35,7 @@ describe("SettingsScreen", () => {
       ownerChanged: jest.fn()
     });
     jest.mocked(readOwnerKey).mockResolvedValue("t".repeat(32));
+    jest.mocked(readStart).mockResolvedValue("Dashboard");
     jest.mocked(currentPilot).mockResolvedValue(null);
     mockedStatus.mockResolvedValue("disconnected");
   });
@@ -44,12 +47,15 @@ describe("SettingsScreen", () => {
     expect(mockedStatus).not.toHaveBeenCalled();
     expect(currentPilot).not.toHaveBeenCalled();
     expect(queryByText("Reminders")).toBeNull();
+    expect(queryByText("Start screen")).toBeNull();
+    expect(readStart).not.toHaveBeenCalled();
     const field = getByLabelText("Owner key");
     expect(field.props.secureTextEntry).toBe(true);
     await fireEvent.changeText(field, "a".repeat(35));
     await fireEvent.press(getByText("Verify and save"));
     await waitFor(() => expect(getByText("Disconnected")).toBeTruthy());
     expect(getByText("Reminders")).toBeTruthy();
+    expect(getByText("Start screen")).toBeTruthy();
     expect(getByText("Research study")).toBeTruthy();
     expect(currentPilot).toHaveBeenCalledTimes(1);
     expect(verifyAndSaveOwnerKey).toHaveBeenCalledWith("a".repeat(35));
@@ -59,6 +65,7 @@ describe("SettingsScreen", () => {
     await waitFor(() => expect(queryByText("Watch connection")).toBeNull());
     expect(queryByText("Research study")).toBeNull();
     expect(queryByText("Reminders")).toBeNull();
+    expect(queryByText("Start screen")).toBeNull();
     expect(forgetOwnerKey).toHaveBeenCalledTimes(1);
     expect(mockedStatus).toHaveBeenCalledTimes(1);
   });
@@ -67,6 +74,9 @@ describe("SettingsScreen", () => {
     const screen = await render(<SettingsScreen />);
     expect(await screen.findByText("Disconnected")).toBeTruthy();
     expect(screen.getByText("Off")).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Start screen, Trends", expanded: false })
+    ).toBeTruthy();
     expect(screen.getByText("Not enrolled")).toBeTruthy();
     expect(screen.queryByText(/Diary server/)).toBeNull();
     expect(screen.queryByLabelText("Owner key")).toBeNull();

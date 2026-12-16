@@ -3,17 +3,9 @@ import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import type { RootStackParamList } from "../../router/AppRouter";
+import { tabs, type TabName } from "../../router/destinations";
 import { colors, radius, spacing } from "../../theme";
 import Icon from "../ui/Icon";
-
-export const tabs = [
-  { name: "Diary", label: "Diary", icon: "book" },
-  { name: "Dashboard", label: "Trends", icon: "trends" },
-  { name: "Health", label: "Health", icon: "health" },
-  { name: "Settings", label: "Settings", icon: "settings" }
-] as const;
-
-export type TabName = (typeof tabs)[number]["name"];
 
 export default function Navigation({ active }: { active: TabName | undefined }) {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
