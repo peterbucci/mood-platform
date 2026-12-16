@@ -1,12 +1,15 @@
-import { fireEvent, render, waitFor } from "@testing-library/react-native";
+import { fireEvent, render } from "@testing-library/react-native";
 
-import { deleteFeature, getFeatureById } from "../api/features";
+import { deleteFeature, getFeatureById, setFeatureLabel } from "../api/features";
 import { createApiError } from "../api/errors";
 import type { RootStackParamList } from "../router/AppRouter";
 import type { FeatureRecord } from "../types/features";
 import FeatureDetailPage from "./FeatureDetailPage";
 
 jest.mock("../api/features");
+jest.mock("@react-navigation/native", () => ({
+  useFocusEffect: (effect: () => void) => require("react").useEffect(effect, [effect])
+}));
 
 const mockedGetFeatureById = jest.mocked(getFeatureById);
 const mockedDeleteFeature = jest.mocked(deleteFeature);
@@ -80,169 +83,82 @@ function makeProps(id: string) {
 describe("FeatureDetailPage", () => {
   beforeEach(() => {
     jest.resetAllMocks();
-    jest.useFakeTimers();
-    jest.setSystemTime(new Date("2026-03-07T20:05:00Z"));
   });
 
-  afterEach(() => {
-    jest.useRealTimers();
-  });
-
-  it("loads a feature by id and renders summary-first detail with section tabs", async () => {
+  it("opens a saved reading with a short summary and accessible, optional details", async () => {
     mockedGetFeatureById.mockResolvedValue(DETAIL_FEATURE);
+    const props = makeProps(DETAIL_FEATURE.id);
+    const screen = await render(<FeatureDetailPage {...props} />);
+    expect(await screen.findByText("Calm · Relaxed")).toBeTruthy();
+    expect(screen.getByText(/without a score/)).toBeTruthy();
+    expect(mockedGetFeatureById).toHaveBeenCalledWith(DETAIL_FEATURE.id, expect.anything());
+    expect(screen.getByText("Saved from Fitbit")).toBeTruthy();
+    expect(screen.getByText("7h 03m")).toBeTruthy();
+    expect(screen.getByText("4,567")).toBeTruthy();
+    expect(screen.getByText("62 bpm")).toBeTruthy();
+    expect(screen.queryByText("906 kcal")).toBeNull();
+    expect(screen.queryByText("Sleep Efficiency")).toBeNull();
+    expect(screen.queryByText("America/New_York")).toBeNull();
 
-    const props = makeProps("feature-detail-1");
-    const { getAllByText, getByTestId, getByText, queryByText } = await render(
-      <FeatureDetailPage {...props} />
-    );
+    await fireEvent.press(screen.getByRole("button", { name: "Sleep", expanded: false }));
+    expect(screen.getByText("Sleep Efficiency")).toBeTruthy();
+    expect(screen.getByText("91%")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Sleep", expanded: true }));
+    expect(screen.queryByText("Sleep Efficiency")).toBeNull();
 
-    await waitFor(() => {
-      expect(mockedGetFeatureById).toHaveBeenCalledWith("feature-detail-1");
-      expect(getByText("Snapshot Summary")).toBeTruthy();
-      expect(getByText("Key Metrics")).toBeTruthy();
-      expect(getByText("Detailed Sections")).toBeTruthy();
-      expect(getByText("Metadata")).toBeTruthy();
-      expect(getAllByText("Calm").length).toBeGreaterThan(0);
-      expect(getByText("Relaxed")).toBeTruthy();
-      expect(getByText("Captured after a recent Fitbit sync.")).toBeTruthy();
-      expect(getByText("7h 03m")).toBeTruthy();
-      expect(getAllByText("4,567").length).toBeGreaterThan(0);
-      expect(getAllByText("62 bpm").length).toBeGreaterThan(0);
-      expect(getAllByText("906 kcal").length).toBeGreaterThan(0);
-      expect(getAllByText("Fitbit").length).toBeGreaterThan(0);
-    });
+    await fireEvent.press(screen.getByRole("button", { name: "Activity" }));
+    expect(screen.getByText("906 kcal")).toBeTruthy();
 
-    expect(getAllByText("Activity").length).toBeGreaterThan(0);
-    expect(getAllByText("Steps").length).toBeGreaterThan(0);
-    expect(getByText("Movement, activity, and exertion signals from this snapshot.")).toBeTruthy();
-    expect(queryByText("Sleep-related signals that help explain the snapshot context.")).toBeNull();
-
-    await fireEvent.press(getByTestId("feature-detail-section-tab-sleep"));
-
-    await waitFor(() => {
-      expect(getAllByText("Sleep").length).toBeGreaterThan(0);
-      expect(getByText("Sleep-related signals that help explain the snapshot context.")).toBeTruthy();
-      expect(getAllByText("Sleep Efficiency").length).toBeGreaterThan(0);
-      expect(getAllByText("91%").length).toBeGreaterThan(0);
-    });
+    await fireEvent.press(screen.getByRole("button", { name: "Technical details" }));
+    expect(screen.getByText("America/New_York")).toBeTruthy();
+    expect(screen.getByText("v3.2.1")).toBeTruthy();
+    expect(screen.queryByText(/steps_count/)).toBeNull();
+    await fireEvent.press(screen.getByRole("button", { name: "Original data" }));
+    expect(screen.getByText(/steps_count/)).toBeTruthy();
+    expect(screen.queryByText(/userId/)).toBeNull();
+    expect(screen.queryByRole("button", { name: /delete|edit|label/i })).toBeNull();
+    expect(mockedDeleteFeature).not.toHaveBeenCalled();
+    expect(setFeatureLabel).not.toHaveBeenCalled();
   });
 
-  it("shows Add Mood Label CTA when feature has no label", async () => {
-    mockedGetFeatureById.mockResolvedValue(UNLABELED_FEATURE);
-
-    const props = makeProps("feature-detail-unlabeled");
-    const { getByText } = await render(<FeatureDetailPage {...props} />);
-
-    await waitFor(() => {
-      expect(getByText("Snapshot Summary")).toBeTruthy();
-      expect(getByText("Not labeled")).toBeTruthy();
-      expect(getByText("Add Mood Label")).toBeTruthy();
+  it("preserves zero steps and offers no editor for missing labels", async () => {
+    mockedGetFeatureById.mockResolvedValue({
+      ...UNLABELED_FEATURE,
+      data: { activity: { steps_count: 0 } }
     });
+    const screen = await render(<FeatureDetailPage {...makeProps(UNLABELED_FEATURE.id)} />);
+    expect(await screen.findByText("No mood label was saved.")).toBeTruthy();
+    expect(screen.getByText("0")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /delete|edit|label/i })).toBeNull();
   });
 
-  it("navigates to mood editor screen from the summary card action", async () => {
-    mockedGetFeatureById.mockResolvedValue(DETAIL_FEATURE);
-    const props = makeProps("feature-detail-1");
-    const { getByTestId } = await render(<FeatureDetailPage {...props} />);
-
-    await waitFor(() => {
-      expect(getByTestId("feature-detail-mood-action")).toBeTruthy();
-    });
-
-    await fireEvent.press(getByTestId("feature-detail-mood-action"));
-
-    expect((props.navigation as never as { navigate: jest.Mock }).navigate).toHaveBeenCalledWith(
-      "FeatureMoodLabel",
-      { id: "feature-detail-1" }
-    );
+  it("shows a missing reading without navigating to another record", async () => {
+    mockedGetFeatureById.mockRejectedValue(createApiError({ message: "missing", status: 404 }));
+    const screen = await render(<FeatureDetailPage {...makeProps("missing")} />);
+    expect(await screen.findByText("This reading is no longer available.")).toBeTruthy();
+    expect(screen.queryByRole("button")).toBeNull();
   });
 
-  it("keeps raw JSON collapsed until the debug toggle is opened", async () => {
-    mockedGetFeatureById.mockResolvedValue(DETAIL_FEATURE);
-    const props = makeProps("feature-detail-1");
-    const { getByTestId, getByText, queryByText } = await render(<FeatureDetailPage {...props} />);
-
-    await waitFor(() => {
-      expect(getByText("Debug Data")).toBeTruthy();
-      expect(getByTestId("feature-detail-raw-json-toggle")).toBeTruthy();
-    });
-
-    expect(queryByText(/"id": "feature-detail-1"/)).toBeNull();
-
-    await fireEvent.press(getByTestId("feature-detail-raw-json-toggle"));
-
-    await waitFor(() => {
-      expect(getByText(/"id": "feature-detail-1"/)).toBeTruthy();
-    });
+  it("handles an offline failure without leaking details and retries the same reading", async () => {
+    mockedGetFeatureById
+      .mockRejectedValueOnce(new Error("sensitive"))
+      .mockResolvedValueOnce(DETAIL_FEATURE);
+    const screen = await render(<FeatureDetailPage {...makeProps(DETAIL_FEATURE.id)} />);
+    await fireEvent.press(await screen.findByText("Try again"));
+    expect(screen.queryByText("sensitive")).toBeNull();
+    expect(await screen.findByText("Calm · Relaxed")).toBeTruthy();
+    expect(mockedGetFeatureById).toHaveBeenCalledTimes(2);
   });
 
-  it("deletes a feature snapshot from the confirmation modal and returns to history", async () => {
-    mockedGetFeatureById.mockResolvedValue(DETAIL_FEATURE);
-    mockedDeleteFeature.mockResolvedValue({ id: DETAIL_FEATURE.id });
-    const props = makeProps("feature-detail-1");
-    const { getByTestId, getByText } = await render(<FeatureDetailPage {...props} />);
-
-    await waitFor(() => {
-      expect(getByTestId("feature-delete-button")).toBeTruthy();
-    });
-
-    await fireEvent.press(getByTestId("feature-delete-button"));
-
-    expect(getByText("Delete Feature Snapshot?")).toBeTruthy();
-    expect(getByText("Any linked mood labels will also be removed.")).toBeTruthy();
-
-    await fireEvent.press(getByTestId("confirm-delete-feature-button"));
-
-    await waitFor(() => {
-      expect(mockedDeleteFeature).toHaveBeenCalledWith("feature-detail-1");
-      expect((props.navigation as never as { replace: jest.Mock }).replace).toHaveBeenCalledWith("Features");
-    });
-  });
-
-  it("shows an error when feature deletion fails", async () => {
-    mockedGetFeatureById.mockResolvedValue(DETAIL_FEATURE);
-    mockedDeleteFeature.mockRejectedValue(new Error("Unable to delete feature snapshot. Please try again."));
-    const props = makeProps("feature-detail-1");
-    const { getByTestId, getByText } = await render(<FeatureDetailPage {...props} />);
-
-    await waitFor(() => {
-      expect(getByTestId("feature-delete-button")).toBeTruthy();
-    });
-
-    await fireEvent.press(getByTestId("feature-delete-button"));
-    await fireEvent.press(getByTestId("confirm-delete-feature-button"));
-
-    await waitFor(() => {
-      expect(getByText("Unable to delete feature snapshot")).toBeTruthy();
-      expect(getByText("Unable to delete feature snapshot. Please try again.")).toBeTruthy();
-    });
-
-    expect((props.navigation as never as { replace: jest.Mock }).replace).not.toHaveBeenCalled();
-  });
-
-  it("renders a not found state when feature id does not resolve", async () => {
-    mockedGetFeatureById.mockRejectedValue(
-      createApiError({ message: "Feature not found.", status: 404 })
-    );
-
-    const props = makeProps("missing-feature");
-    const { getByText } = await render(<FeatureDetailPage {...props} />);
-
-    await waitFor(() => {
-      expect(getByText("Feature missing-feature was not found.")).toBeTruthy();
-    });
-  });
-
-  it("renders error state when feature detail request fails", async () => {
-    mockedGetFeatureById.mockRejectedValue(new Error("Failed to load feature detail."));
-
-    const props = makeProps("feature-detail-1");
-    const { getByText } = await render(<FeatureDetailPage {...props} />);
-
-    await waitFor(() => {
-      expect(getByText("Something went wrong")).toBeTruthy();
-      expect(getByText("Failed to load feature detail.")).toBeTruthy();
-      expect(getByText("Try Again")).toBeTruthy();
-    });
+  it("aborts a stale read when another link opens", async () => {
+    mockedGetFeatureById
+      .mockReturnValueOnce(new Promise(() => {}))
+      .mockResolvedValueOnce(DETAIL_FEATURE);
+    const screen = await render(<FeatureDetailPage {...makeProps("previous")} />);
+    const signal = mockedGetFeatureById.mock.calls[0][1];
+    expect(signal?.aborted).toBe(false);
+    await screen.rerender(<FeatureDetailPage {...makeProps(DETAIL_FEATURE.id)} />);
+    expect(signal?.aborted).toBe(true);
+    expect(await screen.findByText("Calm · Relaxed")).toBeTruthy();
   });
 });

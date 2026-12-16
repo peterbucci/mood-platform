@@ -9,28 +9,26 @@ without a watch, a provider account or a running background worker.
 1. Follow [setup](docs/getting-started.md) with an isolated database and synthetic data.
    Upgrade the schema and [configure owner access](docs/backend/owner-access.md). Older
    clients need the new bearer credential before they can access private routes.
-2. Open **Diary**, choose **Open Settings**, verify the server address and enroll the device.
-3. Choose **Check in**. Rate pleasantness, activation, energy and stress from 1 to 7. A personal
-   entry can be partial. A prompt requires all four answers or an explicit skip.
-4. Choose **View entry** to inspect the saved observation, correct it or delete it. If a save
-   is interrupted, retry on the same screen. Keep the app open until the server confirms it.
+2. The app opens to **Diary**. Select **Settings** at the bottom, open **Diary access**,
+   verify the server address and enroll the device.
+3. Choose **Check in** at the top. Rate pleasantness, activation, energy and stress from 1 to 7.
+   Tap the question mark for help. A personal entry can be partial. A reminder requires all
+   four answers or an explicit skip.
+4. Choose **Save check-in**. If you see **Waiting to sync**, keep the app open while online.
+   Open the saved entry in **Diary** to see the answers, correct them or delete the entry.
+5. Select **Trends** to see one rating at a time across recent synced check-ins.
 
 The [measurement contract](apps/backend/diary.md) defines the fields and migration.
 The [study plan](research/README.md) is a draft. The two-week feasibility pilot and eight-week
-study have not run. Scheduled notifications, durable offline replay, live wearable enrichment
-for diary observations and model evaluation are tracked separately.
+study have not run. [Reminders and offline check-ins](docs/frontend/README.md#check-in-reminders)
+are available on Android and iOS.
 
 ## Wearable status and earlier records
 
-**Settings → Wearable sync** shows the local connection state. Fitbit sync has ended. Existing
-credentials cannot start a new connection. Google Health will require fresh consent when it
-becomes available. Check-ins and diary history work in every connection state.
-
-Use **Diary** for new four-rating observations. **Dashboard**, **Requests** and **Features**
-still show historical labels and snapshots. The app no longer creates or polls Fitbit requests.
-The [dashboard changes](https://github.com/peterbucci/mood-platform/issues/133),
-[navigation changes](https://github.com/peterbucci/mood-platform/issues/147) and
-[diary snapshot details](https://github.com/peterbucci/mood-platform/issues/148) are planned.
+Open **Health** to browse **Past readings** or **Past requests**. Both lists are read-only.
+Older mood labels keep their original wording and have no rating. **Settings → Watch connection**
+shows the local connection state. Fitbit sync has ended. Google Health sync will require
+fresh consent when it becomes available. Check-ins work in every connection state.
 
 ## Historical screenshots
 

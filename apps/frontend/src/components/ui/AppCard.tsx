@@ -42,8 +42,8 @@ export default function AppCard({ children, style, testID, tone = "default" }: A
 
 const styles = StyleSheet.create({
   card: {
-    borderRadius: radius.md,
-    borderWidth: 1,
+    borderRadius: radius.lg,
+    borderWidth: StyleSheet.hairlineWidth,
     gap: spacing.sm,
     padding: spacing.lg
   }

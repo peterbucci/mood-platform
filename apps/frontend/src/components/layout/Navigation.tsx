@@ -3,36 +3,47 @@ import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import type { RootStackParamList } from "../../router/AppRouter";
-import { colors, radius, spacing, typography } from "../../theme";
+import { colors, radius, spacing } from "../../theme";
+import Icon from "../ui/Icon";
 
-type NavigationProps = {
-  currentRouteName?: string;
-};
-
-const LINKS = [
-  { routeName: "Dashboard", label: "Dashboard" },
-  { routeName: "Diary", label: "Diary" },
-  { routeName: "Requests", label: "Requests" },
-  { routeName: "Features", label: "Features" },
-  { routeName: "Settings", label: "Settings" }
+export const tabs = [
+  { name: "Diary", label: "Diary", icon: "book" },
+  { name: "Dashboard", label: "Trends", icon: "trends" },
+  { name: "Health", label: "Health", icon: "health" },
+  { name: "Settings", label: "Settings", icon: "settings" }
 ] as const;
 
-export default function Navigation({ currentRouteName }: NavigationProps) {
-  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+export type TabName = (typeof tabs)[number]["name"];
 
+export default function Navigation({ active }: { active: TabName | undefined }) {
+  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   return (
-    <View style={styles.container}>
-      {LINKS.map((link) => {
-        const isActive = currentRouteName === link.routeName;
+    <View accessibilityRole="tablist" style={styles.bar}>
+      {tabs.map(({ name, label, icon }) => {
+        const selected = name === active;
         return (
           <Pressable
-            key={link.routeName}
-            accessibilityRole="button"
-            onPress={() => navigation.navigate(link.routeName, undefined, { pop: true })}
-            style={[styles.link, isActive ? styles.linkActive : null]}
+            key={name}
+            accessibilityRole="tab"
+            accessibilityLabel={label}
+            accessibilityState={{ selected }}
+            onPress={() => navigation.navigate(name, undefined, { pop: true })}
+            style={({ pressed }) => [styles.tab, pressed && styles.pressed]}
           >
-            <Text style={[styles.linkLabel, isActive ? styles.linkLabelActive : null]}>
-              {link.label}
+            <View style={[styles.icon, selected && styles.active]}>
+              <Icon
+                name={icon}
+                size={22}
+                color={selected ? colors.primaryStrong : colors.textMuted}
+              />
+            </View>
+            <Text
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              maxFontSizeMultiplier={1.35}
+              style={[styles.label, selected && styles.selected]}
+            >
+              {label}
             </Text>
           </Pressable>
         );
@@ -42,29 +53,31 @@ export default function Navigation({ currentRouteName }: NavigationProps) {
 }
 
 const styles = StyleSheet.create({
-  container: {
+  bar: {
+    width: "100%",
+    maxWidth: 700,
+    alignSelf: "center",
     flexDirection: "row",
-    flexWrap: "wrap",
-    gap: spacing.sm
-  },
-  link: {
-    backgroundColor: colors.neutralSurface,
-    borderColor: colors.neutralBorder,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    minHeight: 34,
-    paddingHorizontal: spacing.md,
     paddingVertical: spacing.xs
   },
-  linkActive: {
-    backgroundColor: colors.textPrimary,
-    borderColor: colors.textPrimary
+  tab: {
+    flex: 1,
+    minWidth: 0,
+    minHeight: 54,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 3
   },
-  linkLabel: {
-    ...typography.bodyStrong,
-    color: colors.textSecondary
+  pressed: { opacity: 0.65 },
+  icon: {
+    width: "80%",
+    maxWidth: 58,
+    height: 31,
+    borderRadius: radius.pill,
+    alignItems: "center",
+    justifyContent: "center"
   },
-  linkLabelActive: {
-    color: colors.inverseText
-  }
+  active: { backgroundColor: colors.primarySurface },
+  label: { color: colors.textMuted, fontWeight: "500", fontSize: 12 },
+  selected: { color: colors.primaryStrong, fontWeight: "700" }
 });

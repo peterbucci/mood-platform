@@ -8,8 +8,7 @@ type MockResponseOptions = {
 };
 
 function createMockResponse({ body, status }: MockResponseOptions): Response {
-  const rawBody =
-    body === undefined ? "" : typeof body === "string" ? body : JSON.stringify(body);
+  const rawBody = body === undefined ? "" : typeof body === "string" ? body : JSON.stringify(body);
 
   return {
     ok: status >= 200 && status < 300,
@@ -89,6 +88,28 @@ describe("features api module", () => {
     );
     expect((global.fetch as jest.Mock).mock.calls[1][0]).toBe(
       "https://api.example.test/features/f-1"
+    );
+  });
+
+  it("keeps old links on the requested reading and forwards cancellation", async () => {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const { getFeatureById } = require("./features");
+    for (const id of ["", "latest", ".", "..", "../other", "a\\b"]) {
+      await expect(getFeatureById(id)).rejects.toMatchObject({ status: 404 });
+    }
+    expect(global.fetch).not.toHaveBeenCalled();
+
+    const { signal } = new AbortController();
+    (global.fetch as jest.Mock).mockResolvedValueOnce(
+      createMockResponse({
+        body: { id: "other", userId: "u", createdAt: 1, source: "fitbit", data: {} },
+        status: 200
+      })
+    );
+    await expect(getFeatureById("f?x#y", signal)).rejects.toThrow("Invalid feature payload.");
+    expect(global.fetch).toHaveBeenCalledWith(
+      "https://api.example.test/features/f%3Fx%23y",
+      expect.objectContaining({ method: "GET", signal })
     );
   });
 

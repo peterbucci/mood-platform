@@ -20,8 +20,35 @@ beforeEach(() => {
   reminders.mockReturnValue({ preferences: saved, status: "off", ...actions });
 });
 
-it("only opts in on explicit save, retaining local times, quiet hours and the schedule seed", async () => {
+async function openReminders() {
   const screen = await render(<ReminderSettings />);
+  await fireEvent.press(screen.getByText("Reminders"));
+  return screen;
+}
+
+it("counts active windows, expands times on demand and retains draft edits on collapse", async () => {
+  const preferences = defaultPreferences("synthetic");
+  preferences.enabled = true;
+  preferences.windows[1].enabled = false;
+  reminders.mockReturnValue({ preferences, status: "ready", ...actions });
+  const screen = await render(<ReminderSettings />);
+  expect(screen.getByText("2 times a day")).toBeTruthy();
+  expect(screen.queryByText("Edit schedule")).toBeNull();
+  await fireEvent.press(screen.getByText("Reminders"));
+  expect(screen.getByText("Window 1 · 08:00 to 11:00")).toBeTruthy();
+  expect(screen.queryByText(/Window 2/)).toBeNull();
+  expect(screen.getByText("Quiet hours · 22:00 to 07:00")).toBeTruthy();
+  await fireEvent.press(screen.getByText("Edit schedule"));
+  await fireEvent.changeText(screen.getByLabelText("Window 1 start"), "0915");
+  await fireEvent.press(screen.getByText("Reminders"));
+  expect(screen.getByText("Unsaved changes")).toBeTruthy();
+  await fireEvent.press(screen.getByText("Reminders"));
+  expect(screen.getByLabelText("Window 1 start")).toHaveDisplayValue("09:15");
+  expect(apply).not.toHaveBeenCalled();
+});
+
+it("only opts in on explicit save, retaining local times, quiet hours and the schedule seed", async () => {
+  const screen = await openReminders();
   const setup = screen.getByRole("button", { name: "Set up reminders" });
   expect(setup).toHaveProp("accessibilityState", expect.objectContaining({ expanded: false }));
   expect(screen.queryByLabelText("Window 1 start")).toBeNull();
@@ -48,7 +75,7 @@ it("only opts in on explicit save, retaining local times, quiet hours and the sc
 });
 
 it("prevents overlapping windows and discards edits on cancel", async () => {
-  const screen = await render(<ReminderSettings />);
+  const screen = await openReminders();
   await fireEvent.press(screen.getByText("Set up reminders"));
   await fireEvent.changeText(screen.getByLabelText("Window 1 end"), "1300");
   expect(screen.getByRole("alert")).toHaveTextContent(/overlap/);
@@ -60,7 +87,7 @@ it("prevents overlapping windows and discards edits on cancel", async () => {
 });
 
 it("disabling a window discards incomplete input for that window", async () => {
-  const screen = await render(<ReminderSettings />);
+  const screen = await openReminders();
   await fireEvent.press(screen.getByText("Set up reminders"));
   await fireEvent.changeText(screen.getByLabelText("Window 1 end"), "");
   expect(screen.getByRole("button", { name: "Turn on reminders" })).toBeDisabled();
@@ -71,7 +98,7 @@ it("disabling a window discards incomplete input for that window", async () => {
 
 it("allows immediate opt-out even with invalid unsaved edits", async () => {
   reminders.mockReturnValue({ preferences: enabled, status: "ready", ...actions });
-  const screen = await render(<ReminderSettings />);
+  const screen = await openReminders();
   await fireEvent.press(screen.getByText("Edit schedule"));
   await fireEvent.changeText(screen.getByLabelText("Quiet hours start"), "2500");
   expect(screen.getByRole("button", { name: "Save schedule" })).toBeDisabled();
@@ -82,7 +109,7 @@ it("allows immediate opt-out even with invalid unsaved edits", async () => {
 it("keeps a failed edit for retry without showing private errors", async () => {
   apply.mockRejectedValueOnce(new Error("private details"));
   reminders.mockReturnValue({ preferences: enabled, status: "ready", ...actions });
-  const screen = await render(<ReminderSettings />);
+  const screen = await openReminders();
   await fireEvent.press(screen.getByText("Edit schedule"));
   await fireEvent.changeText(screen.getByLabelText("Window 2 end"), "1615");
   await fireEvent.press(screen.getByText("Save schedule"));
@@ -98,7 +125,7 @@ it("offers app settings on permission errors and keeps the draft for retry", asy
   const open = jest.spyOn(Linking, "openSettings").mockResolvedValue(undefined);
   try {
     apply.mockRejectedValueOnce(new ReminderSetupError("permission"));
-    const screen = await render(<ReminderSettings />);
+    const screen = await openReminders();
     await fireEvent.press(screen.getByText("Set up reminders"));
     await fireEvent.changeText(screen.getByLabelText("Window 1 start"), "0900");
     await fireEvent.press(screen.getByText("Turn on reminders"));

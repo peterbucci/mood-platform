@@ -6,13 +6,12 @@ import { ReminderSetupError } from "../../reminders/model";
 import { type Preferences, validatePreferences } from "../../reminders/schedule";
 import { colors, radius, spacing, typography } from "../../theme";
 import AppButton from "../ui/AppButton";
-import AppCard from "../ui/AppCard";
 import InfoText from "../ui/InfoText";
-import SettingsSectionHeader from "./SettingsSectionHeader";
+import SettingsSection from "./SettingsSection";
 
 const notices = {
-  off: "Off. Choose when to get a reminder.",
-  ready: "On. Times follow your local time zone.",
+  off: "Off",
+  ready: "On",
   denied: "Notifications are blocked. Allow them in your device settings, then save again.",
   unsupported: "Reminders are unavailable here. You can still check in manually.",
   error: "Could not confirm your schedule. Check notification access and try again.",
@@ -80,6 +79,13 @@ export default function ReminderSettings() {
   const applying = useRef(false);
   const busy = saving || status === "loading";
   const validation = draft ? validatePreferences(draft) : null;
+  const windows = preferences?.windows.filter((window) => window.enabled) ?? [];
+  const summary =
+    status === "ready" && preferences?.enabled
+      ? windows.length === 1
+        ? "Once a day"
+        : `${windows.length} times a day`
+      : notices[status];
 
   async function save(next: Preferences) {
     if (applying.current || busy) return;
@@ -109,15 +115,43 @@ export default function ReminderSettings() {
   }
 
   return (
-    <AppCard>
-      <SettingsSectionHeader title="Check-in reminders" />
-      {!failed && (
-        <Text accessibilityLiveRegion="polite" style={styles.message}>
-          {notices[status]}
-        </Text>
-      )}
+    <SettingsSection
+      name="bell"
+      tone="peach"
+      title="Reminders"
+      summary={
+        failed
+          ? "Could not save changes"
+          : draft && status !== "denied"
+            ? "Unsaved changes"
+            : summary
+      }
+      warning={!!failed || status === "denied" || status === "error"}
+      disabled={busy || status === "unsupported" || (!preferences && status !== "denied")}
+    >
       {preferences && status !== "unsupported" && (
         <>
+          {!draft &&
+            (preferences.enabled ? (
+              <>
+                <InfoText>
+                  One reminder at a random time in each window, in your local time zone.
+                </InfoText>
+                {preferences.windows.map(
+                  (window, index) =>
+                    window.enabled && (
+                      <Text key={index} style={styles.message}>
+                        Window {index + 1} · {window.start} to {window.end}
+                      </Text>
+                    )
+                )}
+                <InfoText tone="helper">
+                  Quiet hours · {preferences.quietStart} to {preferences.quietEnd}
+                </InfoText>
+              </>
+            ) : (
+              <InfoText>Choose when to get a reminder. You can check in at any time.</InfoText>
+            ))}
           <View style={styles.row}>
             <Pressable
               accessibilityRole="button"
@@ -224,7 +258,7 @@ export default function ReminderSettings() {
           onPress={() => Linking.openSettings().catch(() => setFailed("settings"))}
         />
       )}
-    </AppCard>
+    </SettingsSection>
   );
 }
 

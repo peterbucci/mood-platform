@@ -1,12 +1,14 @@
-import { fireEvent, render, waitFor } from "@testing-library/react-native";
+import { fireEvent, render } from "@testing-library/react-native";
 import { useNavigation } from "@react-navigation/native";
 
-import { getFeatures } from "../api/features";
+import { createApiError } from "../api/errors";
+import { deleteFeature, getFeatures, setFeatureLabel } from "../api/features";
 import type { FeatureRecord } from "../types/features";
 import FeaturesPage from "./FeaturesPage";
 
 jest.mock("../api/features");
 jest.mock("@react-navigation/native", () => ({
+  useFocusEffect: (effect: () => void) => require("react").useEffect(effect, [effect]),
   useNavigation: jest.fn()
 }));
 
@@ -72,96 +74,49 @@ const FEATURE_D: FeatureRecord = {
 };
 
 describe("FeaturesPage", () => {
+  const navigate = jest.fn();
   beforeEach(() => {
     jest.resetAllMocks();
-    jest.useFakeTimers();
-    jest.setSystemTime(new Date("2026-03-07T20:00:00Z"));
-    mockedUseNavigation.mockReturnValue({
-      navigate: jest.fn()
-    } as never);
-  });
-
-  afterEach(() => {
-    jest.useRealTimers();
-  });
-
-  it("renders grouped feature history with compact summaries", async () => {
-    mockedGetFeatures.mockResolvedValue([FEATURE_A, FEATURE_B, FEATURE_C, FEATURE_D]);
-
-    const { getAllByText, getByText } = await render(<FeaturesPage />);
-
-    await waitFor(() => {
-      expect(getByText("Features")).toBeTruthy();
-      expect(getByText("Total captures")).toBeTruthy();
-      expect(getByText("Last capture")).toBeTruthy();
-      expect(getByText("Recent category")).toBeTruthy();
-      expect(getByText("Capture history")).toBeTruthy();
-      expect(getByText("Today")).toBeTruthy();
-      expect(getByText("Yesterday")).toBeTruthy();
-      expect(getByText("Cheerful")).toBeTruthy();
-      expect(getByText("Relaxed")).toBeTruthy();
-      expect(getAllByText("Not labeled").length).toBeGreaterThan(0);
-      expect(getAllByText("2h ago").length).toBeGreaterThan(0);
-      expect(getByText("4")).toBeTruthy();
-      expect(getAllByText("Calm").length).toBeGreaterThan(0);
-      expect(getByText(/ID 9577\.\.\.d470/)).toBeTruthy();
-      expect(getAllByText("View details").length).toBeGreaterThan(0);
-    });
-  });
-
-  it("navigates to feature detail when row is tapped", async () => {
-    const navigate = jest.fn();
     mockedUseNavigation.mockReturnValue({ navigate } as never);
-    mockedGetFeatures.mockResolvedValue([FEATURE_A]);
+  });
 
-    const { getByTestId } = await render(<FeaturesPage />);
-
-    await waitFor(() => {
-      expect(getByTestId(`feature-history-item-${FEATURE_A.id}`)).toBeTruthy();
-    });
-
-    await fireEvent.press(getByTestId(`feature-history-item-${FEATURE_A.id}`));
-
+  it("opens past readings in date order and preserves unscored labels", async () => {
+    mockedGetFeatures.mockResolvedValue([FEATURE_C, FEATURE_B, FEATURE_A, FEATURE_A, FEATURE_D]);
+    const screen = await render(<FeaturesPage />);
+    expect(await screen.findByText("Energized · Cheerful")).toBeTruthy();
+    expect(screen.getByText("Calm · Relaxed")).toBeTruthy();
+    expect(screen.getByText("Calm · Peaceful")).toBeTruthy();
+    expect(screen.getByText(/Mood labels have no score/)).toBeTruthy();
+    expect(screen.getAllByText("Fitbit")).toHaveLength(4);
+    const links = screen.getAllByRole("button");
+    expect(links).toHaveLength(4);
+    await fireEvent.press(links[0]);
     expect(navigate).toHaveBeenCalledWith("FeatureDetail", { id: FEATURE_A.id });
+    await fireEvent.press(links[3]);
+    expect(navigate).toHaveBeenCalledWith("FeatureDetail", { id: FEATURE_D.id });
+    expect(deleteFeature).not.toHaveBeenCalled();
+    expect(setFeatureLabel).not.toHaveBeenCalled();
   });
 
-  it("renders empty state when no features exist", async () => {
-    mockedGetFeatures.mockResolvedValue([]);
-
-    const { getByText } = await render(<FeaturesPage />);
-
-    await waitFor(() => {
-      expect(getByText("No previous snapshots")).toBeTruthy();
-      expect(getByText("You can find your check-ins in Diary.")).toBeTruthy();
-    });
+  it("preserves unfamiliar or incomplete mood text without inventing a score", async () => {
+    mockedGetFeatures.mockResolvedValue([
+      { ...FEATURE_A, label: { category: "Mixed", emotion: "Curious" } },
+      { ...FEATURE_B, label: { emotion: "Bittersweet" } }
+    ]);
+    const screen = await render(<FeaturesPage />);
+    expect(await screen.findByText("Mixed · Curious")).toBeTruthy();
+    expect(screen.getByText("Bittersweet")).toBeTruthy();
+    expect(screen.queryByText(/\/10|\/5|Unknown/)).toBeNull();
   });
 
-  it("renders error state when feature history fetch fails", async () => {
-    mockedGetFeatures.mockRejectedValue(new Error("Failed to load feature history."));
-
-    const { getByText } = await render(<FeaturesPage />);
-
-    await waitFor(() => {
-      expect(getByText("Unable to load feature history")).toBeTruthy();
-      expect(getByText("Failed to load feature history.")).toBeTruthy();
-      expect(getByText("Try Again")).toBeTruthy();
-    });
-  });
-
-  it("refreshes feature history from the header action", async () => {
-    mockedGetFeatures.mockResolvedValue([FEATURE_A]);
-
-    const { getByTestId } = await render(<FeaturesPage />);
-
-    await waitFor(() => {
-      expect(getByTestId("features-refresh-button")).toBeTruthy();
-      expect(mockedGetFeatures).toHaveBeenCalledTimes(1);
-    });
-
-    await fireEvent.press(getByTestId("features-refresh-button"));
-
-    await waitFor(() => {
-      expect(mockedGetFeatures).toHaveBeenCalledTimes(2);
-    });
+  it("offers a retry after access is restored and handles empty history", async () => {
+    mockedGetFeatures
+      .mockRejectedValueOnce(createApiError({ status: 401, message: "private" }))
+      .mockResolvedValueOnce([]);
+    const screen = await render(<FeaturesPage />);
+    expect(await screen.findByText(/Check your owner key in Settings/)).toBeTruthy();
+    expect(screen.queryByText("private")).toBeNull();
+    await fireEvent.press(screen.getByText("Try again"));
+    expect(await screen.findByText("No past readings to show.")).toBeTruthy();
   });
 });

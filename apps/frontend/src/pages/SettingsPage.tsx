@@ -11,5 +11,11 @@ export default function SettingsPage({ navigation, route }: Props) {
     navigation.reset({ index: 0, routes: [{ name: "Settings", key: route.key }] });
   }
 
-  return <SettingsScreen onForget={clearPrivateScreens} />;
+  return (
+    <SettingsScreen
+      onForget={clearPrivateScreens}
+      startWithWatch={route.params?.watch === true}
+      startWithAccess={route.params?.access === true || route.params?.fromCapture === true}
+    />
+  );
 }

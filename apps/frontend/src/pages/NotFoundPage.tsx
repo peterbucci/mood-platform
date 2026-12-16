@@ -1,23 +1,5 @@
-import { StyleSheet, Text, View } from "react-native";
-
-import ErrorState from "../components/states/ErrorState";
+import InfoText from "../components/ui/InfoText";
 
 export default function NotFoundPage() {
-  return (
-    <View style={styles.container}>
-      <Text style={styles.title}>Page Not Found</Text>
-      <ErrorState message="We could not find the route you requested." />
-    </View>
-  );
+  return <InfoText>This link is no longer available. Choose a tab below to continue.</InfoText>;
 }
-
-const styles = StyleSheet.create({
-  container: {
-    gap: 10
-  },
-  title: {
-    color: "#111827",
-    fontSize: 24,
-    fontWeight: "700"
-  }
-});
