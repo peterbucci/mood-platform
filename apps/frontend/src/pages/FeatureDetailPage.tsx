@@ -17,30 +17,13 @@ import { useDiaryResource } from "../hooks/useDiaryResource";
 import type { RootStackParamList } from "../router/AppRouter";
 import { colors, spacing, typography } from "../theme";
 import type { FeatureRecord } from "../types/features";
-import {
-  buildFeatureSections,
-  extractFeatureKeyMetrics,
-  extractFeatureMetadata,
-  type FeatureSectionTitle
-} from "../utils/featureFormatting";
+import { extractFeatureMetadata, featureReadings } from "../utils/featureFormatting";
 
 type Props = NativeStackScreenProps<RootStackParamList, "FeatureDetail">;
 
-const sectionTitles: Record<FeatureSectionTitle, string> = {
-  Activity: "Activity",
-  "Heart / Recovery": "Heart rate and recovery",
-  Sleep: "Sleep",
-  "Daily / Context": "About the day",
-  "Personal / Baseline": "Your usual levels",
-  Other: "Other readings"
-};
-
 function Reading({ feature }: { feature: FeatureRecord }) {
   const metadata = extractFeatureMetadata(feature);
-  const metrics = extractFeatureKeyMetrics(feature.data).filter(({ key }) =>
-    ["steps", "sleep-duration", "resting-hr", "average-hr"].includes(key)
-  );
-  const sections = buildFeatureSections(feature.data);
+  const { metrics, sections } = featureReadings(feature.data);
   const hasLabel = Boolean(feature.label?.category || feature.label?.emotion);
   return (
     <View style={styles.container}>
@@ -58,16 +41,9 @@ function Reading({ feature }: { feature: FeatureRecord }) {
           <InfoText tone="helper">No mood label was saved.</InfoText>
         )}
         {metrics.map(({ key, label, value }) => (
-          <FeatureValueRow
-            key={key}
-            label={label.replace(" HR", " heart rate")}
-            value={value}
-            showDivider
-          />
+          <FeatureValueRow key={key} label={label} value={value} showDivider />
         ))}
-        {!sections.length && !metrics.length ? (
-          <InfoText tone="muted">No measurements were saved.</InfoText>
-        ) : null}
+        {!sections.length ? <InfoText tone="muted">No supported readings to show.</InfoText> : null}
       </AppCard>
 
       <AppCard style={styles.details}>
@@ -75,9 +51,9 @@ function Reading({ feature }: { feature: FeatureRecord }) {
           More details
         </Text>
         {sections.map(({ title, rows }) => (
-          <FeatureSectionCard key={title} title={sectionTitles[title]}>
+          <FeatureSectionCard key={title} title={title}>
             {rows.map((row) => (
-              <FeatureValueRow key={row.id} label={row.label} value={row.value} />
+              <FeatureValueRow key={row.key} label={row.label} value={row.value} />
             ))}
           </FeatureSectionCard>
         ))}

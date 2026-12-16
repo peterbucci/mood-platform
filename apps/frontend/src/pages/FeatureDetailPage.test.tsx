@@ -4,6 +4,7 @@ import { deleteFeature, getFeatureById, setFeatureLabel } from "../api/features"
 import { createApiError } from "../api/errors";
 import type { RootStackParamList } from "../router/AppRouter";
 import type { FeatureRecord } from "../types/features";
+import examples from "../utils/fixtures/wearableSignals.json";
 import FeatureDetailPage from "./FeatureDetailPage";
 
 jest.mock("../api/features");
@@ -119,6 +120,28 @@ describe("FeatureDetailPage", () => {
     expect(screen.queryByRole("button", { name: /delete|edit|label/i })).toBeNull();
     expect(mockedDeleteFeature).not.toHaveBeenCalled();
     expect(setFeatureLabel).not.toHaveBeenCalled();
+  });
+
+  it("recognizes the backend archive fields without promoting an unknown score", async () => {
+    mockedGetFeatureById.mockResolvedValue(examples.legacy);
+    const screen = await render(<FeatureDetailPage {...makeProps(examples.legacy.id)} />);
+    expect(await screen.findByText("1,234")).toBeTruthy();
+    expect(screen.getByText("72.5 bpm")).toBeTruthy();
+    expect(screen.getByText("7h 08m")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Heart rate and recovery" }));
+    expect(screen.getAllByText("Average heart rate")).toHaveLength(2);
+    expect(screen.queryByText(/experimental/i)).toBeNull();
+    expect(screen.queryByText("7")).toBeNull();
+  });
+
+  it("does not claim an unsupported archive is empty or expose its raw fields", async () => {
+    mockedGetFeatureById.mockResolvedValue({
+      ...UNLABELED_FEATURE,
+      data: { experimental_score: 893, notes: ["private"] }
+    });
+    const screen = await render(<FeatureDetailPage {...makeProps(UNLABELED_FEATURE.id)} />);
+    expect(await screen.findByText("No supported readings to show.")).toBeTruthy();
+    expect(screen.queryByText(/experimental|893|private/i)).toBeNull();
   });
 
   it("preserves zero steps and offers no editor for missing labels", async () => {
