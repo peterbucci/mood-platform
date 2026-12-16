@@ -14,6 +14,9 @@ from app import questionnaires
 from app.db.session import _session_factory
 from app.main import app
 from app.repositories.diary_repository import DiaryRepository
+from app.schemas.predictors import VERSION
+from app.services.features.snapshot import build_snapshot
+from app.services.fitbit_data_client import StaticFitbitPayloadClient
 from app.worker import process_pending_once
 from fastapi.testclient import TestClient
 
@@ -116,6 +119,57 @@ def test_worker_stopped_and_late_completion(client, owner, migrated_diary_databa
         assert conn.execute("select entry_id from mood_deletions").fetchall() == [(entry_id,)]
 
 
+def test_snapshot_is_private_and_stays_with_the_original_observation(
+    client: TestClient, owner: UUID, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FEATURE_EXTRACTOR_VERSION", VERSION)
+    monkeypatch.setenv("PGTZ", "America/New_York")
+    latest = "/diary/snapshots/latest"
+    assert client.get(latest, headers={"Authorization": ""}).status_code == 401
+    assert client.get(latest).json() is None
+    # The earlier observation arrives last and finishes processing first.
+    second = client.post("/diary", json=check_in(observed_at="2026-07-07T14:00:01Z")).json()
+    first = client.post("/diary", json=check_in()).json()
+    entry_id = UUID(first["id"])
+    path = f"/diary/{entry_id}/snapshot"
+    assert client.get(path, headers={"Authorization": ""}).status_code == 401
+    assert client.get(f"/diary/{uuid4()}/snapshot").status_code == 404
+    assert client.get(path).json()["status"] == "pending"
+    cutoff = datetime.fromisoformat(first["observed_at"])
+    data = build_snapshot(
+        StaticFitbitPayloadClient(readings=[]), subject_id=str(owner), observed_at=cutoff
+    )
+    with _session_factory()() as session:
+        assert DiaryRepository(session, owner).fulfill(entry_id, VERSION, data)
+        session.commit()
+
+    monkeypatch.setenv("FEATURE_EXTRACTOR_VERSION", "new-release")
+    result = client.get(path).json()
+    assert result["entry_id"] == first["id"]
+    assert result["cutoff"] == first["observed_at"] != first["answered_at"]
+    assert result["extractor_version"] == VERSION
+    assert result["status"] == "missing"
+    pending = client.get(f"/diary/{second['id']}/snapshot").json()
+    assert pending["status"] == "pending" and pending["entry_id"] == second["id"]
+    assert client.get(latest).json() == pending
+    assert client.get("/diary").json() == [second, first]
+    update = {"expected_revision": 1, "energy": 7, "note": "synthetic edit"}
+    assert client.patch(f"/diary/{entry_id}", json=update).status_code == 200
+    assert client.get(path).json() == result
+    with monkeypatch.context() as other:
+        other.setenv("OWNER_USER_ID", str(uuid4()))
+        assert client.get(path).status_code == 404
+        assert client.get(latest).json() is None
+        foreign = client.post("/diary", json=check_in(observed_at="2026-07-07T14:00:02Z")).json()
+        assert client.get(latest).json()["entry_id"] == foreign["id"]
+    assert client.get(latest).json() == pending
+    assert client.delete(f"/diary/{second['id']}").status_code == 204
+    assert client.get(latest).json() == result
+    assert client.delete(f"/diary/{entry_id}").status_code == 204
+    assert client.get(path).status_code == 404
+    assert client.get(latest).json() is None
+
+
 def test_concurrent_first_write_and_owner_isolation(client, owner, monkeypatch):
     body = check_in()
     with ThreadPoolExecutor(max_workers=5) as executor:
@@ -183,6 +237,7 @@ def test_chronological_history_legacy_and_invalid_input(client):
         "label_emotion": "Quiet",
     }
     old_id = client.post("/moods", json=old).json()["id"]
+    assert client.get("/diary/snapshots/latest").json() is None
     for value in (0, 8, 1.2, False, "7"):
         assert client.post("/diary", json=check_in(stress=value)).status_code == 422
     new = client.post("/diary", json=check_in(source="retrospective")).json()
@@ -192,6 +247,7 @@ def test_chronological_history_legacy_and_invalid_input(client):
     assert legacy["id"] == old_id and legacy["eligibility"] == "legacy"
     assert legacy["label_emotion"] == "Quiet" and legacy["activation"] is None
     assert legacy["questionnaire_version"] is None and legacy["time_zone"] is None
+    assert client.get(f"/diary/{old_id}/snapshot").json()["status"] == "unavailable"
     assert (
         client.patch(f"/diary/{old_id}", json={"expected_revision": 1, "energy": 4}).status_code
         == 409

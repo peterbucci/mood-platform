@@ -5,8 +5,8 @@ import { StyleSheet, Text, View } from "react-native";
 import { isApiError } from "../api/errors";
 import { getFeatureById } from "../api/features";
 import ArchivedMood from "../components/features/ArchivedMood";
-import FeatureSectionCard from "../components/features/FeatureSectionCard";
 import FeatureValueRow from "../components/features/FeatureValueRow";
+import ReadingGroups from "../components/features/ReadingGroups";
 import EmptyState from "../components/states/EmptyState";
 import ErrorState from "../components/states/ErrorState";
 import LoadingState from "../components/states/LoadingState";
@@ -17,13 +17,13 @@ import { useDiaryResource } from "../hooks/useDiaryResource";
 import type { RootStackParamList } from "../router/AppRouter";
 import { colors, spacing, typography } from "../theme";
 import type { FeatureRecord } from "../types/features";
-import { extractFeatureMetadata, featureReadings } from "../utils/featureFormatting";
+import { extractFeatureMetadata } from "../utils/featureFormatting";
+import { legacyReadings } from "../utils/wearableSignals";
 
 type Props = NativeStackScreenProps<RootStackParamList, "FeatureDetail">;
 
 function Reading({ feature }: { feature: FeatureRecord }) {
   const metadata = extractFeatureMetadata(feature);
-  const { metrics, sections } = featureReadings(feature.data);
   const hasLabel = Boolean(feature.label?.category || feature.label?.emotion);
   return (
     <View style={styles.container}>
@@ -40,34 +40,24 @@ function Reading({ feature }: { feature: FeatureRecord }) {
         ) : (
           <InfoText tone="helper">No mood label was saved.</InfoText>
         )}
-        {metrics.map(({ key, label, value }) => (
-          <FeatureValueRow key={key} label={label} value={value} showDivider />
-        ))}
-        {!sections.length ? <InfoText tone="muted">No supported readings to show.</InfoText> : null}
       </AppCard>
 
       <AppCard style={styles.details}>
         <Text accessibilityRole="header" style={styles.heading}>
-          More details
+          Watch readings
         </Text>
-        {sections.map(({ title, rows }) => (
-          <FeatureSectionCard key={title} title={title}>
-            {rows.map((row) => (
-              <FeatureValueRow key={row.key} label={row.label} value={row.value} />
-            ))}
-          </FeatureSectionCard>
-        ))}
-        <FeatureSectionCard title="Technical details">
-          <FeatureValueRow label="Start time" value={metadata.windowStart} />
-          <FeatureValueRow label="End time" value={metadata.windowEnd} />
-          <FeatureValueRow label="Time zone" value={metadata.sourceTimezone} />
-          <FeatureValueRow label="Extractor version" value={metadata.extractorVersion} />
-          <FeatureSectionCard title="Original data">
-            <Text selectable style={styles.raw}>
-              {JSON.stringify(feature.data, null, 2)}
-            </Text>
-          </FeatureSectionCard>
-        </FeatureSectionCard>
+        <ReadingGroups
+          readings={legacyReadings(feature.data)}
+          details={
+            <>
+              <FeatureValueRow label="Source" value={metadata.source} />
+              <FeatureValueRow label="Start time (local)" value={metadata.windowStart} />
+              <FeatureValueRow label="End time (local)" value={metadata.windowEnd} />
+              <FeatureValueRow label="Original time zone" value={metadata.sourceTimezone} />
+              <FeatureValueRow label="Extractor version" value={metadata.extractorVersion} />
+            </>
+          }
+        />
       </AppCard>
     </View>
   );
@@ -111,6 +101,5 @@ const styles = StyleSheet.create({
   container: { gap: spacing.md },
   title: { ...typography.cardTitle, color: colors.textPrimary },
   details: { gap: 0, paddingBottom: spacing.xs },
-  heading: { ...typography.cardTitle, color: colors.textPrimary, marginBottom: spacing.md },
-  raw: { ...typography.helper, color: colors.textSecondary, fontFamily: "monospace" }
+  heading: { ...typography.cardTitle, color: colors.textPrimary, marginBottom: spacing.md }
 });

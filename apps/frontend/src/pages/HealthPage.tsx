@@ -2,6 +2,7 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { getWearableStatus } from "../api/wearables";
+import EntryReadings from "../components/features/EntryReadings";
 import AppButton from "../components/ui/AppButton";
 import AppCard from "../components/ui/AppCard";
 import Icon, { IconBadge } from "../components/ui/Icon";
@@ -17,7 +18,7 @@ const history = [
   {
     route: "Features",
     title: "Past readings",
-    summary: "Activity, sleep and mood labels",
+    summary: "Activity, heart rate, sleep and older mood labels",
     icon: "archive"
   },
   {
@@ -71,6 +72,10 @@ export default function HealthPage({ navigation }: Props) {
           )
         )}
       </AppCard>
+      <Text accessibilityRole="header" style={[styles.title, styles.history]}>
+        Watch readings
+      </Text>
+      <EntryReadings latest />
       <Text accessibilityRole="header" style={[styles.title, styles.history]}>
         Fitbit history
       </Text>

@@ -1,18 +1,23 @@
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
 import { colors, spacing, typography } from "../../theme";
 
 type FeatureValueRowProps = {
   label: string;
-  showDivider?: boolean;
   value: string;
 };
 
-export default function FeatureValueRow({ label, showDivider = false, value }: FeatureValueRowProps) {
+export default function FeatureValueRow({ label, value }: FeatureValueRowProps) {
+  const { width, fontScale } = useWindowDimensions();
+  const stacked = width < 380 || fontScale > 1.15;
   return (
-    <View style={[styles.row, showDivider ? styles.rowDivider : null]}>
-      <Text style={styles.label}>{label}</Text>
-      <Text style={styles.value}>{value}</Text>
+    <View
+      accessible
+      accessibilityLabel={`${label}, ${value}`}
+      style={[styles.row, stacked && styles.stacked]}
+    >
+      <Text style={[styles.label, !stacked && styles.column]}>{label}</Text>
+      <Text style={[styles.value, !stacked && styles.column]}>{value}</Text>
     </View>
   );
 }
@@ -20,9 +25,7 @@ export default function FeatureValueRow({ label, showDivider = false, value }: F
 const styles = StyleSheet.create({
   label: {
     ...typography.body,
-    color: colors.textSecondary,
-    flex: 1,
-    paddingRight: spacing.md
+    color: colors.textSecondary
   },
   row: {
     alignItems: "flex-start",
@@ -31,14 +34,12 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     paddingVertical: spacing.sm
   },
-  rowDivider: {
-    borderTopColor: colors.border,
-    borderTopWidth: 1
-  },
+  stacked: { flexDirection: "column", gap: spacing.xxs },
+  column: { flex: 1 },
   value: {
     ...typography.bodyStrong,
     color: colors.textPrimary,
-    flex: 1,
+    fontVariant: ["tabular-nums"],
     textAlign: "right"
   }
 });

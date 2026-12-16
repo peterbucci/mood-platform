@@ -5,6 +5,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { deleteEntry, getEntry } from "../api/diary";
 import CheckInForm from "../components/diary/CheckInForm";
+import EntryReadings from "../components/features/EntryReadings";
 import ErrorState from "../components/states/ErrorState";
 import LoadingState from "../components/states/LoadingState";
 import AppButton from "../components/ui/AppButton";
@@ -154,6 +155,7 @@ export default function DiaryEntryPage({ navigation, route }: Props) {
           })}
         </AppCard>
       )}
+      {!legacy && <EntryReadings key={entry.id} entry={entry} />}
       <AppCard style={styles.group}>
         <Pressable
           accessibilityRole="button"

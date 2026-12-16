@@ -50,6 +50,16 @@ class DiaryRepository:
             .offset(offset)
         ).all()
 
+    def latest_diary_entry_id(self) -> UUID | None:
+        """Select by check-in time, regardless of snapshot presence or completion."""
+        e = MoodEntry
+        return self.session.scalar(
+            sa.select(e.id)
+            .where(e.user_id == self.owner, e.schema_version != 0)
+            .order_by(e.entry_at.desc(), e.id.desc())
+            .limit(1)
+        )
+
     def questionnaire_hashes(self, versions: set[str]) -> dict[str, str]:
         releases = self.session.execute(
             sa.select(QuestionnaireVersion.version, QuestionnaireVersion.definition_sha256).where(
@@ -403,6 +413,27 @@ class DiaryRepository:
             )
             .order_by(MoodEntry.entry_at, MoodEntry.id)
             .limit(limit)
+        ).all()
+
+    def snapshot_rows(
+        self, entry_id: UUID
+    ) -> Sequence[
+        tuple[int, datetime, bool, str | None, datetime | None, dict[str, object] | None]
+    ]:
+        """Keep entries without an intent visible and detect ambiguous versions in one read."""
+        e, s = MoodEntry, MoodSnapshot
+        return self.session.execute(
+            sa.select(
+                e.schema_version,
+                e.entry_at,
+                e.source == "retrospective",
+                s.extractor_version,
+                s.fulfilled_at,
+                s.data,
+            )
+            .outerjoin(s, s.entry_id == e.id)
+            .where(e.user_id == self.owner, e.id == entry_id)
+            .limit(2)
         ).all()
 
     def completed_snapshot(

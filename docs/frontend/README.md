@@ -119,7 +119,13 @@ on the server. If the lookup fails, use **Try again** or verify the owner key.
 
 **Reconnect later** means the server detected an earlier Fitbit setup. Fitbit sync has ended.
 [Google Health access](https://github.com/peterbucci/mood-platform/issues/131) will require
-fresh consent. Live sync and coverage reports are unavailable. Check-ins work without a watch.
+fresh consent. Live sync is unavailable. Check-ins work without a watch.
+
+Open a synced check-in in **Diary** and expand **Watch readings**, or expand **Latest check-in**
+in **Health**. Both load [saved readings](../../apps/backend/diary.md#saved-watch-readings)
+for that check-in on demand. Opening the section never starts a sync. With the default
+[worker settings](../backend/README.md#diary-worker), the app explains that watch readings
+weren’t set up for that check-in.
 
 The [history list](../../apps/frontend/src/components/features/HistoryList.tsx) pages through
 past readings and requests on demand. The app neither creates nor polls requests. Both lists
@@ -127,21 +133,23 @@ are read-only. A request with a saved reading opens that reading. Historical moo
 remain unscored and stay out of Trends.
 
 Planned work covers [diary summaries](https://github.com/peterbucci/mood-platform/issues/133),
-[date-range trends](https://github.com/peterbucci/mood-platform/issues/134) and wearable details.
+[date-range trends](https://github.com/peterbucci/mood-platform/issues/134),
+[reading formats](https://github.com/peterbucci/mood-platform/issues/103) and
+[check-in details](https://github.com/peterbucci/mood-platform/issues/148).
 
 ### Wearable signal definitions
 
-The **Past readings** detail screen uses
-[wearable-display-v1](../../apps/frontend/src/utils/wearableSignals.ts) to give older Fitbit
-fields the same labels, units and formats as current readings. A recorded step count of zero
-stays zero. Missing readings and denied access never imply zero steps. Coverage describes
-how much of the window was observed. The source identifies where a reading came from.
-The fallback for unknown fields keeps internal names and raw data out of reading labels.
+Diary, Health and **Past readings** use
+[wearable-display-v1](../../apps/frontend/src/utils/wearableSignals.ts) to group **Activity**,
+**Heart rate and recovery** and **Sleep** first. Tap a group to see its measurements.
+**Source and coverage** shows where readings came from and how much of the recording window
+was observed, when known. For check-ins, the window applies to steps and heart rate. Sleep
+uses the last completed main sleep session. A recorded step count of zero stays zero.
+Missing readings and denied access never imply zero steps.
 
-Reuse these definitions for [grouping](https://github.com/peterbucci/mood-platform/issues/102),
-[formatting](https://github.com/peterbucci/mood-platform/issues/103) and
-[check-in details](https://github.com/peterbucci/mood-platform/issues/148). The diary API
-does not yet return a wearable snapshot with an entry.
+Older records can also include **About the day** and **Your usual levels**. **Other readings**
+uses generic labels for displayable measurements the app does not recognize. Internal field
+names, private metadata and raw data stay hidden.
 
 ## Frontend API Client And Environment Config
 

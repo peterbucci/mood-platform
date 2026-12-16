@@ -118,14 +118,17 @@ history. When Check in opens first, Diary sits underneath it in the navigation s
 Returning from the background keeps the current screen and draft.
 
 Trends reads up to seven of the most recent synced entries and keeps only those using the
-current questionnaire. It shows one rating at a time and computes no aggregates. Health keeps
-earlier readings and requests read-only. Historical categories stay unscored. The app reads
-local watch status without starting a provider sync.
+current questionnaire. It shows one rating at a time and computes no aggregates. Diary and Health
+load [saved watch readings](../apps/backend/diary.md#saved-watch-readings) on demand. Diary uses
+the selected entry ID. Health requests the latest check-in without fetching the answers.
+The server checks the stored snapshot against the original cutoff before returning display fields.
+Opening a reading or checking watch status never starts a provider sync. Health keeps earlier
+Fitbit readings and requests read-only. Historical categories stay unscored.
 
 The planned [diary summaries](https://github.com/peterbucci/mood-platform/issues/133) and
 [date-range trends](https://github.com/peterbucci/mood-platform/issues/134) will use diary events
-over the requested local dates. Use a bounded number of queries. Fetch full sensor JSON only for
-detail. Show four independent trends with missingness and counts.
+over the requested local dates. Use a bounded number of queries. Keep sensor lookups out of
+the history list. Show four independent trends with missingness and counts.
 
 The [draft research plan](../research/README.md) tracks [#136](https://github.com/peterbucci/mood-platform/issues/136).
 Keep the instrument in `questionnaires/`, the feasibility and prospective plans in `protocols/`,

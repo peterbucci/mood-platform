@@ -75,15 +75,20 @@ export function shortenFeatureId(featureId: string): string {
 }
 
 export function formatFeatureSource(source: string): string {
-  if (source === "fitbit-pipeline") {
-    return "Fitbit";
+  switch (source) {
+    case "fitbit":
+    case "fitbit-pipeline":
+      return "Fitbit";
+    case "google_health":
+      return "Google Health";
+    case "phone":
+      return "Phone";
+    case "seed-script":
+    case "demo":
+      return "Demo";
+    default:
+      return "Wearable";
   }
-
-  return source
-    .split(/[-_]+/)
-    .filter(Boolean)
-    .map((segment) => segment.charAt(0).toUpperCase() + segment.slice(1))
-    .join(" ");
 }
 
 export function formatFeatureTimestamp(createdAt: number): string {
