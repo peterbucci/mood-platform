@@ -15,16 +15,22 @@ Use synthetic records in an isolated development environment. The Compose stack 
 ports and has no named PostgreSQL data volume. Keep personal data on a separately protected database
 with a tested backup and restore procedure.
 
-1. From the repository root, copy `.env.example` to `.env` on a new checkout. Preserve any existing
-   private configuration. Use `Copy-Item .env.example .env` on PowerShell or `cp .env.example .env` on Unix.
+1. For a **new local diary** run this from the repository root. It creates a private `.env` with a
+   random owner key, leaves provider credentials blank and refuses to overwrite an existing file.
+   Skip this step if you already have an `.env`.
+
+   ```sh
+   python -c "from pathlib import Path; import secrets; template = Path('.env.example').read_text(encoding='utf-8'); Path('.env').open('x', encoding='utf-8').write(template.replace('OWNER_API_KEY=', 'OWNER_API_KEY=' + secrets.token_urlsafe(32)))"
+   ```
+
 2. Install the root and mobile workspace packages with `npm ci`. In a Python virtual environment run
    `python -m pip install -r apps/backend/requirements.txt pytest ruff pre-commit`. Run
    `pre-commit install` to enable local hooks.
-3. Replace the placeholder `APP_SECRET_ENCRYPTION_KEY` in your private environment with a valid
-   Fernet key from `cryptography.fernet.Fernet.generate_key()`. Keep the same key across upgrades.
-   Never replace a key used for existing encrypted settings. Migration 000018 validates a supplied
-   key even on a fresh database. Use the same environment for any host-side Alembic commands.
-4. Generate a private `OWNER_API_KEY` and follow [Owner access](backend/owner-access.md) to
+3. New diary and demo databases need no encryption key. **For upgrades**, keep the original
+   `APP_SECRET_ENCRYPTION_KEY` in the server and migration environments. Migration 000018
+   requires it for existing integration secrets and validates any nonempty key, even on a fresh
+   database. Never replace a key used to encrypt existing settings.
+4. Keep `OWNER_API_KEY` private and follow [Owner access](backend/owner-access.md) to
    enroll the client after startup. The verifier uses `API_HEALTH_URL=http://localhost:8000/health/ready`
    and a host-accessible `DATABASE_URL`.
 5. Set the public `EXPO_PUBLIC_API_BASE_URL` for the Expo process following the
@@ -102,12 +108,15 @@ python -m alembic -c apps/backend/alembic.ini upgrade head
 
 ## Environment Notes
 
-Required for normal local runtime:
+The API and worker require a PostgreSQL `DATABASE_URL` with a database name. The API also needs
+`OWNER_API_KEY` in every mode. Use the same optional `OWNER_USER_ID` UUID on both processes.
+Readiness checks PostgreSQL and `REDIS_URL`. Only `EXPO_PUBLIC_API_BASE_URL` belongs in Expo.
+Compose overrides the host URLs for its internal network and sets the database name to `mood`.
 
-- `DATABASE_URL`
-- `EXPO_PUBLIC_API_BASE_URL`
-- `OWNER_API_KEY` for private API access
-- `APP_SECRET_ENCRYPTION_KEY` for encrypted integration-secret storage
+Leave `WEARABLE_MODE=diary` for the [local stack](#local-development-stack). You can also run
+`python scripts/start_local.py --backend-only` with Docker Desktop for the isolated diary stack.
+See [startup configuration](backend/README.md#startup-configuration) for the dedicated demo
+database, Google Health checks and worker limits. No mode starts live sync in this release.
 
 ## Try a synthetic check-in
 
@@ -118,6 +127,8 @@ Required for normal local runtime:
 3. Inspect **Settings → Wearable sync**. A fresh local install normally shows **Disconnected**.
    A dedicated [demo database](backend/owner-access.md#isolate-demonstrations) shows **Demo**.
    **Migration required** means the server detected old Fitbit settings or tokens.
+   **Invalid settings** means Google Health was selected but its server configuration needs
+   attention. Check the API startup log for the field names. You can still save check-ins.
 
 Fitbit sync has ended. Keep existing history and the original encryption key. Google Health
 will require fresh consent when it becomes available. No wearable credentials are needed for

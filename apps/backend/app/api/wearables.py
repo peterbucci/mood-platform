@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 
 from app.dependencies import get_integration_settings_repository
 from app.repositories.integration_settings_repository import (
@@ -17,12 +17,15 @@ router = APIRouter(tags=["wearables"])
 
 @router.get("/wearables/status")
 def get_wearable_status(
+    request: Request,
     repository: Annotated[
         IntegrationSettingsRepository, Depends(get_integration_settings_repository)
     ],
 ) -> WearableStatus:
     try:
-        return wearable_status(repository, get_owner_user_id(), get_settings())
+        return wearable_status(
+            repository, get_owner_user_id(), get_settings(), request.state.wearable_mode
+        )
     except IntegrationSettingsRepositoryError as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,

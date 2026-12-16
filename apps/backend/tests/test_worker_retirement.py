@@ -11,6 +11,12 @@ from app.services.fitbit_data_client import build_fitbit_client
 from app.settings import ProviderConfigurationError
 
 
+@pytest.fixture(autouse=True)
+def offline_worker(monkeypatch):
+    monkeypatch.setenv("DATABASE_URL", "postgresql://localhost/worker_test")
+    monkeypatch.delenv("WEARABLE_MODE", raising=False)
+
+
 @pytest.fixture
 def two_iterations(monkeypatch):
     def forbid_network(*args, **kwargs):

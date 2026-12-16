@@ -3,13 +3,14 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import signal
 import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
-from typing import Any
+from typing import Any, TypeVar
 
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
@@ -22,6 +23,7 @@ from app.services.features.snapshot import SUPPORTED_VERSIONS, build_snapshot
 from app.services.mood_entry_service import get_owner_user_id
 from app.services.worker_runtime import WorkerRuntime
 from app.settings import ProviderConfigurationError, get_settings
+from app.startup import validate_startup
 
 logger = logging.getLogger(__name__)
 
@@ -87,7 +89,7 @@ class WorkerHealthServer:
         self._server = ThreadingHTTPServer((self._host, self._port), _HealthHandler)
         self._thread = Thread(target=self._server.serve_forever, daemon=True)
         self._thread.start()
-        logger.info("Worker health server started on %s:%s", self._host, self.bound_port)
+        logger.info("Worker health server started.")
 
     def stop(self) -> None:
         if self._server is None:
@@ -242,33 +244,49 @@ def run_worker(
         health_server.stop()
 
 
-def _parse_env_float(name: str, default: float) -> float:
-    raw_value = os.getenv(name, "").strip()
-    if not raw_value:
-        return default
-    try:
-        return float(raw_value)
-    except ValueError:
-        logger.warning("Invalid %s value '%s'; using default %s.", name, raw_value, default)
-        return default
+Number = TypeVar("Number", int, float)
 
 
-def _parse_env_int(name: str, default: int) -> int:
-    raw_value = os.getenv(name, "").strip()
-    if not raw_value:
-        return default
+def _env_number(name: str, default: Number, minimum: float, maximum: float) -> Number:
+    # Only missing overrides get defaults. Never include the input or conversion error in logs.
     try:
-        return int(raw_value)
+        value = type(default)(os.getenv(name, str(default)))
     except ValueError:
-        logger.warning("Invalid %s value '%s'; using default %s.", name, raw_value, default)
-        return default
+        pass
+    else:
+        if minimum <= value <= maximum:
+            return value
+    kind = "an integer" if isinstance(default, int) else "a number"
+    raise RuntimeError(f"{name} must be {kind} between {minimum} and {maximum}.")
 
 
 def main() -> int:
+    base = _env_number(
+        "WORKER_BASE_IDLE_SLEEP_SECONDS", DEFAULT_WORKER_BASE_IDLE_SLEEP_SECONDS, 0.1, 300
+    )
+    maximum = _env_number(
+        "WORKER_MAX_IDLE_SLEEP_SECONDS", DEFAULT_WORKER_MAX_IDLE_SLEEP_SECONDS, 0.1, 300
+    )
+    if maximum < base:
+        raise RuntimeError(
+            "WORKER_MAX_IDLE_SLEEP_SECONDS must be at least WORKER_BASE_IDLE_SLEEP_SECONDS."
+        )
+    multiplier = _env_number("WORKER_BACKOFF_MULTIPLIER", DEFAULT_WORKER_BACKOFF_MULTIPLIER, 1, 10)
+    batch = _env_number("WORKER_REQUEST_BATCH_SIZE", DEFAULT_WORKER_REQUEST_BATCH_SIZE, 1, 1000)
+    port = _env_number("WORKER_HEALTH_PORT", DEFAULT_WORKER_HEALTH_PORT, 1, 65535)
+    host = os.getenv("WORKER_HEALTH_HOST", DEFAULT_WORKER_HEALTH_HOST).strip()
+    if len(host) > 253 or not all(
+        re.fullmatch(r"[a-zA-Z0-9_-]{1,63}", label) for label in host.removesuffix(".").split(".")
+    ):
+        raise RuntimeError("WORKER_HEALTH_HOST must be a hostname or IPv4 address.")
+    level = os.getenv("LOG_LEVEL", "INFO").strip().upper()
+    if level not in logging.getLevelNamesMapping():
+        raise RuntimeError("LOG_LEVEL must be a Python logging level such as INFO or WARNING.")
     logging.basicConfig(
-        level=os.getenv("LOG_LEVEL", "INFO"),
+        level=level,
         format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
     )
+    validate_startup(require_owner_key=False)
     session_factory = build_session_factory()
     version = get_settings().FEATURE_EXTRACTOR_VERSION
     run_worker(
@@ -278,27 +296,12 @@ def main() -> int:
             if version in SUPPORTED_VERSIONS
             else None
         ),
-        base_idle_sleep_seconds=_parse_env_float(
-            name="WORKER_BASE_IDLE_SLEEP_SECONDS",
-            default=DEFAULT_WORKER_BASE_IDLE_SLEEP_SECONDS,
-        ),
-        max_idle_sleep_seconds=_parse_env_float(
-            name="WORKER_MAX_IDLE_SLEEP_SECONDS",
-            default=DEFAULT_WORKER_MAX_IDLE_SLEEP_SECONDS,
-        ),
-        backoff_multiplier=_parse_env_float(
-            name="WORKER_BACKOFF_MULTIPLIER",
-            default=DEFAULT_WORKER_BACKOFF_MULTIPLIER,
-        ),
-        request_batch_size=_parse_env_int(
-            name="WORKER_REQUEST_BATCH_SIZE",
-            default=DEFAULT_WORKER_REQUEST_BATCH_SIZE,
-        ),
-        health_host=os.getenv("WORKER_HEALTH_HOST", DEFAULT_WORKER_HEALTH_HOST),
-        health_port=_parse_env_int(
-            name="WORKER_HEALTH_PORT",
-            default=DEFAULT_WORKER_HEALTH_PORT,
-        ),
+        base_idle_sleep_seconds=base,
+        max_idle_sleep_seconds=maximum,
+        backoff_multiplier=multiplier,
+        request_batch_size=batch,
+        health_host=host,
+        health_port=port,
     )
     return 0
 

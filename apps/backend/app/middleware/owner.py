@@ -12,11 +12,15 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 PUBLIC_ROUTES = frozenset({("GET", "/health/live"), ("GET", "/health/ready")})
 
 
+def valid_owner_key(value: str) -> bool:
+    return value != "replace-with-strong-random-value" and bool(
+        re.fullmatch(r"[A-Za-z0-9_-]{32,128}", value)
+    )
+
+
 def _owner_error(scope: Scope) -> JSONResponse | None:
     expected = os.getenv("OWNER_API_KEY", "")
-    if expected == "replace-with-strong-random-value" or not re.fullmatch(
-        r"[A-Za-z0-9_-]{32,128}", expected
-    ):
+    if not valid_owner_key(expected):
         return JSONResponse({"detail": "Owner access unavailable."}, status_code=503)
 
     values = Headers(scope=scope).getlist("authorization")

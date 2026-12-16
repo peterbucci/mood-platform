@@ -12,6 +12,13 @@ from fastapi.testclient import TestClient
 from scripts import seed_recent_requests_features_labels as seeder
 
 
+@pytest.fixture(autouse=True)
+def local_api(monkeypatch):
+    monkeypatch.setenv("DATABASE_URL", "postgresql://localhost/owner_test")
+    monkeypatch.setenv("OWNER_API_KEY", secrets.token_urlsafe(32))
+    monkeypatch.delenv("WEARABLE_MODE", raising=False)
+
+
 def _bearer(key: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {key}"}
 
@@ -67,11 +74,12 @@ def test_all_private_operations_require_a_single_bearer(monkeypatch) -> None:
 
 @pytest.mark.parametrize("value", [None, "", "replace-with-strong-random-value", "too-short"])
 def test_no_permissive_default(monkeypatch, value: str | None) -> None:
-    if value is None:
-        monkeypatch.delenv("OWNER_API_KEY", raising=False)
-    else:
-        monkeypatch.setenv("OWNER_API_KEY", value)
     with TestClient(app) as client:
+        # Keep enforcing the boundary if the key is removed after successful startup.
+        if value is None:
+            monkeypatch.delenv("OWNER_API_KEY", raising=False)
+        else:
+            monkeypatch.setenv("OWNER_API_KEY", value)
         for method, path in (
             ("GET", "/wearables/status"),
             ("POST", "/diary"),

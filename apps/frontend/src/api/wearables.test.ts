@@ -17,7 +17,7 @@ describe("wearable status", () => {
     global.fetch = originalFetch;
   });
 
-  it.each(["disconnected", "migration_required", "demo", "connected"])(
+  it.each(["disconnected", "migration_required", "invalid_settings", "demo", "connected"])(
     "reads %s through the authenticated API without calling Fitbit",
     async (status) => {
       const { signal } = new AbortController();

@@ -28,6 +28,54 @@ alembic -c alembic.ini revision --autogenerate -m "describe change"
 The migration environment reads `DATABASE_URL` and converts
 `postgresql://...` URLs to `postgresql+psycopg://...` for SQLAlchemy.
 
+## Startup configuration
+
+Use the [local diary example](../getting-started.md#first-time-setup) for a fresh installation.
+The API and worker validate the PostgreSQL URL and optional owner UUID before serving or starting
+the loop. The API requires a private [owner key](owner-access.md) in every mode. Missing or
+invalid values stop the affected process. The worker has no owner login and its health listener
+must stay private. A running process still needs working dependencies to pass readiness.
+
+Set `WEARABLE_MODE` consistently on the API and worker, then restart both. A blank or unknown
+mode stops startup. Retired Fitbit settings never enable a provider.
+
+| Mode                         | Behavior                                                                                                                                                                                                                            |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `diary` (default when unset) | Save check-ins and read history without Google, Fitbit or a new encryption key. Ignore unused provider settings.                                                                                                                    |
+| `demo`                       | Use a [separate synthetic database](owner-access.md#isolate-demonstrations) named `mood_demo` or `mood_demo_<suffix>`. Startup rejects this mode on an ordinary database. A demo database always disables Google, even if selected. |
+| `google_health`              | Validate Google configuration locally. A valid setup still needs future owner consent. No live authorization or sync runs yet.                                                                                                      |
+
+For Google Health, set these fields only in the private server environment.
+
+- `GOOGLE_HEALTH_CLIENT_ID` and `GOOGLE_HEALTH_CLIENT_SECRET` are the web OAuth credentials.
+  Use nonempty printable ASCII values without spaces. Fitbit credentials cannot substitute.
+- `GOOGLE_HEALTH_REDIRECT_URI` must match the [registered callback](https://developers.google.com/identity/protocols/oauth2/web-server#uri-validation).
+  Use HTTPS with a DNS hostname and a plain callback path. Local development can use HTTP on
+  `localhost`, `127.0.0.1` or `[::1]`, for example `http://localhost:8000/google-health/oauth/callback`.
+  Omit user information, query strings and fragments. The retired Fitbit callback is unavailable.
+  Startup checks syntax only. The example route is for the upcoming authorization story.
+- `APP_SECRET_ENCRYPTION_KEY` must be a Fernet key. For new encrypted storage generate one privately
+  with `cryptography.fernet.Fernet.generate_key()`. Preserve the original key on upgrades.
+
+If any Google field fails, the startup log names the fields to fix and Google Health stays
+disabled. Diary writes and jobs using stored readings can continue. Correct the server settings
+or select `diary`, then restart both processes. Check [wearable status](#wearable-status) again.
+
+### Worker limits
+
+Omit optional overrides for defaults. Blank, nonfinite or out-of-range numbers stop only the
+worker. The maximum idle interval must be at least the base interval.
+
+| Setting                          | Default   | Accepted values                               |
+| -------------------------------- | --------- | --------------------------------------------- |
+| `WORKER_BASE_IDLE_SLEEP_SECONDS` | 1         | 0.1–300 seconds                               |
+| `WORKER_MAX_IDLE_SLEEP_SECONDS`  | 5         | 0.1–300 seconds                               |
+| `WORKER_BACKOFF_MULTIPLIER`      | 2         | 1–10                                          |
+| `WORKER_REQUEST_BATCH_SIZE`      | 100       | Integer 1–1,000                               |
+| `WORKER_HEALTH_HOST`             | `0.0.0.0` | Hostname or IPv4 address on a private network |
+| `WORKER_HEALTH_PORT`             | 3001      | Integer 1–65,535                              |
+| `LOG_LEVEL`                      | `INFO`    | Python logging level name                     |
+
 ## Wearable status
 
 After [owner enrollment](owner-access.md#enroll-a-device), `GET /wearables/status` returns a
@@ -36,7 +84,8 @@ for legacy settings or tokens locally. No credential values are returned and no 
 
 | Status               | Meaning                                                                                                                                         |
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `disconnected`       | There is no wearable setup. The diary works independently.                                                                                      |
+| `disconnected`       | No consented connection. Valid Google settings alone do not authorize access.                                                                   |
+| `invalid_settings`   | Google Health was selected and its configuration is invalid. Fix the fields named in the startup log. This takes precedence over legacy setup.  |
 | `migration_required` | The server detected previous Fitbit setup in storage or the environment. History stays accessible. Google Health will require fresh consent.    |
 | `demo`               | The API is using a dedicated `mood_demo` or `mood_demo_<suffix>` database. This takes precedence over legacy setup. Owner access still applies. |
 | `connected`          | Reserved for a future consented connection. This release performs no live sync.                                                                 |
@@ -285,7 +334,4 @@ For a host process, run `python -m app.worker` from `apps/backend`. Keep the wor
 listener private. `GET /healthz` on the worker's internal port (default 3001) reports process
 and loop state. Compose does not publish that port. An idle worker can be healthy.
 
-Use `WORKER_HEALTH_HOST` and `WORKER_HEALTH_PORT` for the listener. The idle loop honors
-`WORKER_BASE_IDLE_SLEEP_SECONDS`, `WORKER_MAX_IDLE_SLEEP_SECONDS` and
-`WORKER_BACKOFF_MULTIPLIER`. `WORKER_REQUEST_BATCH_SIZE` limits the batch when an extractor
-is supplied.
+See [worker limits](#worker-limits) for listener, polling and batch settings.
