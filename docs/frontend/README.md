@@ -127,8 +127,21 @@ are read-only. A request with a saved reading opens that reading. Historical moo
 remain unscored and stay out of Trends.
 
 Planned work covers [diary summaries](https://github.com/peterbucci/mood-platform/issues/133),
-[date-range trends](https://github.com/peterbucci/mood-platform/issues/134) and
-[entry-specific sensor details](https://github.com/peterbucci/mood-platform/issues/148).
+[date-range trends](https://github.com/peterbucci/mood-platform/issues/134) and wearable details.
+
+### Wearable signal definitions
+
+The **Past readings** detail screen uses
+[wearable-display-v1](../../apps/frontend/src/utils/wearableSignals.ts) to give older Fitbit
+fields the same labels, units and formats as current readings. A recorded step count of zero
+stays zero. Missing readings and denied access never imply zero steps. Coverage describes
+how much of the window was observed. The source identifies where a reading came from.
+The fallback for unknown fields keeps internal names and raw data out of reading labels.
+
+Reuse these definitions for [grouping](https://github.com/peterbucci/mood-platform/issues/102),
+[formatting](https://github.com/peterbucci/mood-platform/issues/103) and
+[check-in details](https://github.com/peterbucci/mood-platform/issues/148). The diary API
+does not yet return a wearable snapshot with an entry.
 
 ## Frontend API Client And Environment Config
 

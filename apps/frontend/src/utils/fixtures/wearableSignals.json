@@ -1,0 +1,122 @@
+{
+  "current": {
+    "extractor_version": "diary-window-v3",
+    "cutoff": "2026-01-15T10:00:00Z",
+    "window_start": "2026-01-15T09:30:00Z",
+    "window_end": "2026-01-15T10:00:00Z",
+    "signals": {
+      "steps": {
+        "source": "test-watch",
+        "value": 0.0,
+        "coverage": 0.8,
+        "latest_at": "2026-01-15T09:59:00Z",
+        "available_at": "2026-01-15T10:00:00Z",
+        "missing_reason": null,
+        "unit": "steps",
+        "observed_minutes": 24
+      },
+      "heart_rate": {
+        "source": "test-watch",
+        "value": 72.5,
+        "coverage": 0.8,
+        "latest_at": "2026-01-15T09:59:00Z",
+        "available_at": "2026-01-15T10:00:00Z",
+        "missing_reason": null,
+        "unit": "bpm",
+        "observed_minutes": 24
+      },
+      "sleep": {
+        "source": "test-watch",
+        "value": 427.75,
+        "coverage": 1.0,
+        "latest_at": "2026-01-15T08:00:00Z",
+        "available_at": "2026-01-15T10:00:00Z",
+        "missing_reason": null,
+        "unit": "minutes",
+        "wake_date": "2026-01-15",
+        "time_zone": "UTC",
+        "bedtime": {
+          "window_nights": 7,
+          "valid_nights": 1,
+          "minimum_nights": 2,
+          "stddev_minutes": null,
+          "missing_reason": "insufficient_nights"
+        }
+      }
+    },
+    "predictors": {
+      "steps_per_observed_minute": 0.0,
+      "mean_heart_rate_bpm": 72.5,
+      "sleep_minutes": 427.75
+    },
+    "analysis_eligible": null
+  },
+  "missing": {
+    "extractor_version": "diary-window-v3",
+    "cutoff": "2026-01-15T10:00:00Z",
+    "window_start": "2026-01-15T09:30:00Z",
+    "window_end": "2026-01-15T10:00:00Z",
+    "signals": {
+      "steps": {
+        "source": null,
+        "value": null,
+        "coverage": 0.0,
+        "latest_at": null,
+        "available_at": null,
+        "missing_reason": "absent",
+        "unit": "steps",
+        "observed_minutes": 0
+      },
+      "heart_rate": {
+        "source": "test-watch",
+        "value": null,
+        "coverage": 0.0,
+        "latest_at": null,
+        "available_at": "2026-01-15T10:00:00Z",
+        "missing_reason": "denied",
+        "unit": "bpm",
+        "observed_minutes": 0
+      },
+      "sleep": {
+        "source": "test-watch",
+        "value": null,
+        "coverage": 0.0,
+        "latest_at": null,
+        "available_at": "2026-01-15T10:00:00Z",
+        "missing_reason": "unsupported",
+        "unit": "minutes",
+        "wake_date": null,
+        "time_zone": "UTC",
+        "bedtime": {
+          "window_nights": 7,
+          "valid_nights": 0,
+          "minimum_nights": 2,
+          "stddev_minutes": null,
+          "missing_reason": "insufficient_nights"
+        }
+      }
+    },
+    "predictors": {},
+    "analysis_eligible": false,
+    "missing_reason": "no_measurements",
+    "ineligibility_reason": "no_usable_signals"
+  },
+  "legacy": {
+    "id": "synthetic-feature",
+    "userId": "synthetic",
+    "createdAt": 1768471200,
+    "source": "fitbit-pipeline",
+    "data": {
+      "steps": {
+        "count": 1234
+      },
+      "heart_rate": {
+        "avg_bpm": 72.5
+      },
+      "sleep": {
+        "total_sleep_minutes": 428
+      },
+      "experimental_score": 7
+    }
+  }
+}

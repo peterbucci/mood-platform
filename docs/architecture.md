@@ -91,6 +91,15 @@ For [#129](https://github.com/peterbucci/mood-platform/issues/129), the
 inputs at extraction and read time. The [history baseline](../apps/backend/diary.md#prior-answers-for-history)
 uses earlier, eligible prompt revisions independently of the sensor job.
 
+The [wearable display contract](frontend/README.md#wearable-signal-definitions) for
+[#104](https://github.com/peterbucci/mood-platform/issues/104) has its own version.
+In a snapshot, `signals.steps.value` counts steps across the observed minutes.
+The research input `predictors.steps_per_observed_minute` is a rate. Changing a display
+label leaves the API, predictor list and study eligibility unchanged.
+The [backend test](../apps/backend/tests/test_wearable_signal_contract.py) and
+[mobile test](../apps/frontend/src/utils/wearableSignals.test.ts) check the same
+[synthetic examples](../apps/frontend/src/utils/fixtures/wearableSignals.json).
+
 **Regression example.** A check-in starts at 10:00. A 09:55 reading first received at 10:02 is
 ineligible even if the job runs at 10:05. Replaying after a noon sync must produce the original
 inputs. Changing only the current ratings, emotions or notes must also leave the inputs unchanged.
