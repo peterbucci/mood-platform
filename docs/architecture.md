@@ -97,13 +97,21 @@ inputs. Changing only the current ratings, emotions or notes must also leave the
 
 ### 3. Read history and evaluate offline
 
-The [mobile app](frontend/README.md#app-shell) opens on Diary by default. The local
-[start screen](frontend/README.md#choose-a-start-screen) preference and navigator share
-the same supported routes and fallback. Trends reads up to seven of
-the most recent synced entries and keeps only those using the current questionnaire. It shows
-one rating at a time and computes no aggregates. Health keeps earlier readings and requests
-read-only. Historical categories stay unscored. The app reads local watch status without
-starting a provider sync.
+At launch the [mobile app](frontend/README.md#app-shell) checks for a readable owner key
+for the configured server before mounting the navigator. An enrolled device can start offline.
+Otherwise, **Connect your diary** requires [owner verification](backend/owner-access.md#enroll-a-device)
+before continuing. This also applies after a browser reload.
+
+A direct link takes priority over an eligible reminder tap, followed by the local
+[start screen](frontend/README.md#choose-a-start-screen) preference and finally Diary.
+Old Requests and Features preferences fall back to Diary. Their links still open read-only
+history. When Check in opens first, Diary sits underneath it in the navigation stack.
+Returning from the background keeps the current screen and draft.
+
+Trends reads up to seven of the most recent synced entries and keeps only those using the
+current questionnaire. It shows one rating at a time and computes no aggregates. Health keeps
+earlier readings and requests read-only. Historical categories stay unscored. The app reads
+local watch status without starting a provider sync.
 
 The planned [diary summaries](https://github.com/peterbucci/mood-platform/issues/133) and
 [date-range trends](https://github.com/peterbucci/mood-platform/issues/134) will use diary events

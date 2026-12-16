@@ -4,8 +4,9 @@ This directory covers the Expo React Native frontend for Mood Platform.
 
 ## App Shell
 
-The app opens on **Diary** by default. Use the four tabs along the bottom to switch screens. Each
-main screen has **Check in** at the top. Detail screens have a back button.
+On a new device, [connect your diary](#server-address-and-owner-access) first. The app then
+opens **Diary** by default. Use the four tabs along the bottom to switch screens. Each main
+screen has **Check in** at the top. Detail screens have a back button.
 
 - **Diary** (`/diary`) groups check-ins by day. Open an entry (`/diary/:id`) for the answers,
   then expand **Entry details** for context and **Technical details** for timing and version.
@@ -17,15 +18,19 @@ main screen has **Check in** at the top. Detail screens have a back button.
   **About this rating** to see the question and scale.
 - **Health** (`/health`) shows watch status and links to **Past readings** (`/features`) and
   **Past requests** (`/requests`). Open a saved reading at `/features/:id`.
-- **Settings** (`/settings`) starts with **Diary access** for a new device. After enrollment,
-  open **Reminders**, **Watch connection**, **Start screen** or **Research study** for more options.
+- **Settings** (`/settings`) lets you update **Diary access** and manage **Reminders**,
+  **Watch connection**, **Start screen** and **Research study**.
 
 ### Choose a start screen
 
 Open **Settings → Start screen** and tap **Diary**, **Trends**, **Health**, **Settings** or
-**Check in**. A check mark shows the saved choice. It takes effect the next time you open the
-app from scratch. Returning to the app from the background keeps your place. A direct link
-still opens its destination. **Check in** stays at the top of every tab.
+**Check in**. A check mark shows the saved choice. Switching apps and coming back keeps your
+place, including any unfinished check-in.
+
+When you open the app from scratch, a direct link takes you to its destination even if you
+also tapped a reminder. Otherwise, tapping an active reminder opens its check-in. In all other
+cases the app opens your saved start screen or **Diary** by default. If the app starts on
+**Check in**, tap **Cancel** or use Android's Back gesture to return to **Diary**.
 
 The choice stays on this device. The app saves only the route name in SecureStore on mobile
 or in local storage for the current browser site. Browser access to your diary still ends
@@ -34,8 +39,8 @@ screen such as Requests or Features, the app opens Diary. A failed save leaves t
 selection in place.
 
 The [router](../../apps/frontend/src/router/AppRouter.tsx) keeps earlier links working.
-`/dashboard` opens Trends and `/features/:id/mood-label` opens the saved reading in read-only
-mode. Unknown paths open the `NotFound` screen.
+`/dashboard` opens Trends. The history links `/requests`, `/features` and
+`/features/:id/mood-label` remain read-only. Unknown paths open the `NotFound` screen.
 
 ## Quick Capture
 
@@ -161,19 +166,22 @@ use a trusted HTTPS endpoint.
 
 1. Configure [owner access on the server](../backend/owner-access.md). Never set an Expo
    environment variable for the key or include it in a deep link.
-2. In **Settings → Diary access**, confirm the server address. Enter the key in the masked
-   field and choose **Verify and save**. The app checks `GET /owner/session` with a bearer
-   header and requires a 204 response before replacing a saved key. A rejected key leaves
-   the previous credential intact. Requests to private routes use the same header.
-3. After server rotation, repeat enrollment with the new key on each authorized device.
+2. On **Connect your diary**, confirm the server address under **Diary access**. Enter the key
+   in the masked field and choose **Verify and save**. The app checks `GET /owner/session`
+   with a bearer header. A 204 response opens your destination automatically, including
+   any link you followed. Requests to private routes use the same header.
+3. After server rotation, verify the new key in **Settings → Diary access** on each authorized
+   device. A rejected key leaves the previous credential intact.
    **Forget key** removes the local credential, clears unsaved drafts, pauses uploads and
    turns reminders off.
    Rotate the key on the server to revoke access for a lost device.
 
-Expo SecureStore holds the key on iOS and Android. Web sessions keep it only in memory and
-require enrollment after reload. Use a same-origin web deployment or a proxy that routes API
-requests to the backend. A different server URL requires fresh enrollment. Continue using
-synthetic data until the device, network and database are secured and tested.
+On iOS and Android the app looks up the server's key in Expo SecureStore. You see
+**Connect your diary** if the key is missing or unreadable or the server address has changed.
+An enrolled phone can open the app without an online key check, so you can still check in
+offline. Web sessions keep the key only in memory and require enrollment after a reload.
+Use a same-origin web deployment or a proxy that routes API requests to the backend.
+Use only synthetic data for testing.
 
 ## Run
 
@@ -200,7 +208,7 @@ running emulator or boots the first available Android virtual device. It applies
 same installation check to that emulator only.
 
 The `mood-platform-diary` Docker project has its own test database. ADB forwards the API
-on port 8000 and Metro on port 8082. Confirm that **Settings → Diary access** shows
+on port 8000 and Metro on port 8082. Confirm that **Connect your diary** shows
 `http://127.0.0.1:8000` before enrolling. Use synthetic entries only. Press Ctrl+C to
 stop Metro and release the USB forwards. To stop the test backend and keep the database,
 run `python .\scripts\start_local.py --stop`.

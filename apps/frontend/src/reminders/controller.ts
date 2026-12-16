@@ -9,7 +9,10 @@ import {
   ReminderSetupError,
   type ReminderState,
   type ReminderView,
-  promptEvent
+  armedReminder,
+  promptEvent,
+  reminderToOpen,
+  retainReminder
 } from "./model";
 import {
   defaultPreferences,
@@ -20,7 +23,6 @@ import {
 import { readReminders, saveReminders } from "./storage";
 
 const horizon = 14;
-const retainMs = 14 * 86_400_000;
 const instant = (item: Reminder) => Date.parse(item.scheduled_at);
 const pendingSync = (item: Reminder) => item.armed && item.dirty;
 
@@ -109,7 +111,7 @@ export class ReminderController {
         : [];
       const scheduled = new Set(await setupStep("schedule", () => this.driver.pending()));
       const events = state.events
-        .filter((event) => event.dirty || instant(event) >= now.getTime() - retainMs)
+        .filter((event) => retainReminder(event, now.getTime()))
         .map((event) => ({ ...event }));
       const keep = new Set<string>();
 
@@ -180,26 +182,16 @@ export class ReminderController {
       if (enrolled && (allowed || next.events.some(pendingSync))) this.send();
     });
 
-  // A tap is not evidence of when the OS delivered a notification.
   open = (id: string) =>
-    this.change(async () => {
-      const event = this.find(id);
-      if (!event || !this.state?.preferences.enabled || event.finished) return null;
-      if (instant(event) > this.now().getTime() && !event.delivered_at) return null;
-      return { promptId: id, questionnaireVersion: event.questionnaire_version };
-    });
-
-  private find(id: string) {
-    if (!this.enrolled) return;
-    return this.state?.events.find(
-      (event) => event.prompt_id === id && event.armed && !event.cancelled_at
+    this.change(async () =>
+      this.enrolled ? reminderToOpen(this.state, id, this.now().getTime()) : null
     );
-  }
 
   record = (id: string, kind: "started_at" | "delivered_at" | "finished", value?: string) =>
     this.change(async () => {
-      const event = this.find(id);
-      if (!event || !this.state || event[kind]) return;
+      if (!this.enrolled || !this.state) return;
+      const event = armedReminder(this.state, id);
+      if (!event || event[kind]) return;
       if (kind === "finished") event.finished = true;
       else {
         if (!value || !Number.isFinite(Date.parse(value))) return;

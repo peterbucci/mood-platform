@@ -40,6 +40,7 @@ export default function OwnerAccessCard({ onAccessChange, onForget, startWithAcc
       .catch(() => {
         if (active) {
           setEnrolled(false);
+          onAccessChange(false);
           setError("Unable to read the key on this device.");
         }
       })
