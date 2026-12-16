@@ -54,7 +54,8 @@ For Google Health, set these fields only in the private server environment.
   `localhost`, `127.0.0.1` or `[::1]`, for example `http://localhost:8000/google-health/oauth/callback`.
   Omit user information, query strings and fragments. The retired Fitbit callback is unavailable.
   Startup checks syntax only. The example route is for the upcoming authorization story.
-- `APP_SECRET_ENCRYPTION_KEY` must be a Fernet key. For new encrypted storage generate one privately
+- `APP_SECRET_ENCRYPTION_KEY` must contain only a URL-safe Fernet key, including the final `=`.
+  For new encrypted storage generate one privately
   with `cryptography.fernet.Fernet.generate_key()`. Preserve the original key on upgrades.
 
 If any Google field fails, the startup log names the fields to fix and Google Health stays

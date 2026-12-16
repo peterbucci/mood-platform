@@ -149,6 +149,11 @@ def test_missing_google_settings_report_every_field_and_leave_diary_available(
         ("GOOGLE_HEALTH_CLIENT_ID", "  "),
         ("GOOGLE_HEALTH_CLIENT_SECRET", "synthetic-private\nsecret"),
         ("APP_SECRET_ENCRYPTION_KEY", "synthetic-private"),
+        pytest.param(
+            "APP_SECRET_ENCRYPTION_KEY",
+            Fernet.generate_key().decode() + "synthetic-private",
+            id="fernet-key-with-trailing-text",
+        ),
         ("GOOGLE_HEALTH_REDIRECT_URI", "http://localhost.example.org/callback"),
         ("GOOGLE_HEALTH_REDIRECT_URI", "https://synthetic-private@diary.example.org/callback"),
         ("GOOGLE_HEALTH_REDIRECT_URI", "https://diary.example.org:bad/callback"),

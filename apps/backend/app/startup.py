@@ -84,6 +84,10 @@ def _google_errors() -> list[str]:
         EncryptionService(encryption_key=key)
     except EncryptionServiceConfigurationError:
         errors.append("Set APP_SECRET_ENCRYPTION_KEY to a valid Fernet key.")
+    else:
+        # Fernet's decoder can silently ignore extra bytes after the padding.
+        if not re.fullmatch(r"[A-Za-z0-9_-]{43}=", key):
+            errors.append("Use only the URL-safe Fernet key in APP_SECRET_ENCRYPTION_KEY.")
     return errors
 
 
