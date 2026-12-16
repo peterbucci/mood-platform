@@ -177,6 +177,26 @@ it("waits for successful enrollment and then resumes the linked entry", async ()
   expect(screen.getByRole("tab", { name: "Diary", selected: true })).toBeTruthy();
 });
 
+it("keeps the latest app link received while enrolling, even on a normal launch", async () => {
+  jest.mocked(readOwnerKey).mockResolvedValue(null);
+  jest.mocked(verifyAndSaveOwnerKey).mockResolvedValue(undefined);
+  const listener = jest.spyOn(Linking, "addEventListener");
+  const screen = await render(<AppRouter />);
+  const field = await screen.findByLabelText("Owner key");
+  const onLink = listener.mock.calls.find(([type]) => type === "url")?.[1];
+  await act(async () => {
+    onLink?.({ url: "mood-platform://health" });
+    onLink?.({ url: "mood-platform:/trends" });
+    onLink?.({ url: "exp://localhost:8082" });
+  });
+  expect(screen.queryByRole("tab")).toBeNull();
+  await fireEvent.changeText(field, "a".repeat(32));
+  await fireEvent.press(screen.getByText("Verify and save"));
+  expect(await screen.findByRole("tab", { name: "Trends", selected: true })).toBeTruthy();
+  expect(mockHealth).not.toHaveBeenCalled();
+  expect(read).not.toHaveBeenCalled();
+});
+
 it("keeps private screens closed when the owner key cannot be read", async () => {
   jest.mocked(readOwnerKey).mockRejectedValueOnce(new Error("Locked"));
   const screen = await render(<AppRouter />);

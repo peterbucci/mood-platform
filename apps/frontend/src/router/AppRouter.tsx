@@ -5,6 +5,7 @@ import {
   type LinkingOptions
 } from "@react-navigation/native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
+import { Linking, Platform } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import AppLayout from "../components/layout/AppLayout";
@@ -22,7 +23,7 @@ import TrendsPage from "../pages/TrendsPage";
 import ReminderProvider from "../reminders/ReminderProvider";
 import type { ReminderParams } from "../reminders/model";
 import { defaultStart } from "./destinations";
-import { prefixes, resolveLaunch, type Launch } from "./launch";
+import { isAppLink, prefixes, resolveLaunch, type Launch } from "./launch";
 
 export type RootStackParamList = {
   Dashboard: undefined;
@@ -79,36 +80,51 @@ const SettingsScreen = withAppLayout(SettingsPage);
 const NotFoundScreen = withAppLayout(NotFoundPage);
 
 export default function AppRouter() {
-  return (
-    <SafeAreaProvider>
-      <DiaryAccess>
-        <EnrolledRouter />
-      </DiaryAccess>
-    </SafeAreaProvider>
-  );
-}
-
-function EnrolledRouter() {
-  const navigation = useNavigationContainerRef<RootStackParamList>();
+  const [enrolled, setEnrolled] = useState<boolean | null>(null);
+  const [pendingUrl, setPendingUrl] = useState<string>();
   const [launch, setLaunch] = useState<Launch>();
-  const [ready, setReady] = useState(false);
+
+  // Native links received during enrollment may never appear in getInitialURL.
+  // Keep the latest until React Navigation takes over. Web reads the current path.
   useEffect(() => {
+    if (launch || Platform.OS === "web") return;
+    const listener = Linking.addEventListener("url", ({ url }) => {
+      if (isAppLink(url)) setPendingUrl(url);
+    });
+    return () => listener.remove();
+  }, [launch]);
+
+  useEffect(() => {
+    if (!enrolled || launch) return;
     let mounted = true;
-    void resolveLaunch().then((result) => {
+    void resolveLaunch(pendingUrl).then((result) => {
       if (mounted) setLaunch(result);
     });
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [enrolled, launch, pendingUrl]);
 
+  return (
+    <SafeAreaProvider>
+      {!enrolled ? (
+        <DiaryAccess checking={enrolled === null} onAccessChange={setEnrolled} />
+      ) : launch ? (
+        <EnrolledRouter launch={launch} />
+      ) : null}
+    </SafeAreaProvider>
+  );
+}
+
+function EnrolledRouter({ launch }: { launch: Launch }) {
+  const navigation = useNavigationContainerRef<RootStackParamList>();
+  const [ready, setReady] = useState(false);
   const open = useCallback(
     (params: ReminderParams) => {
       navigation.navigate("QuickCapture", params);
     },
     [navigation]
   );
-  if (!launch) return null;
   return (
     <ReminderProvider ready={ready} open={open} consumedId={launch.consumedId}>
       <NavigationContainer

@@ -1,4 +1,3 @@
-import { useState, type ReactNode } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
@@ -6,10 +5,9 @@ import { colors, radius, spacing, typography } from "../../theme";
 import OwnerAccessCard from "../settings/OwnerAccessCard";
 
 // Reuse the Settings form's local, server-bound key check. Only an explicit save goes online.
-export default function DiaryAccess({ children }: { children: ReactNode }) {
-  const [enrolled, setEnrolled] = useState<boolean | null>(null);
-  if (enrolled) return <>{children}</>;
+type Props = { checking: boolean; onAccessChange: (available: boolean) => void };
 
+export default function DiaryAccess({ checking, onAccessChange }: Props) {
   return (
     <SafeAreaView style={styles.root}>
       <ScrollView
@@ -18,13 +16,13 @@ export default function DiaryAccess({ children }: { children: ReactNode }) {
         contentContainerStyle={styles.content}
       >
         <View style={styles.column}>
-          {enrolled === false && (
+          {!checking && (
             <Text accessibilityRole="header" style={styles.title}>
               Connect your diary
             </Text>
           )}
           <View style={styles.card}>
-            <OwnerAccessCard onAccessChange={setEnrolled} startWithAccess />
+            <OwnerAccessCard onAccessChange={onAccessChange} startWithAccess />
           </View>
         </View>
       </ScrollView>

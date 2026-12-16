@@ -6,7 +6,15 @@ import { lastReminderId } from "../reminders/notifications";
 import { defaultStart, type StartDestination } from "./destinations";
 import { readStart } from "./startPreference";
 
-export const prefixes = ["mood-platform://", "http://localhost:19006/"];
+// React Navigation accepts both mood-platform:/path and mood-platform://path.
+export const prefixes = ["mood-platform:", "http://localhost:19006/"];
+
+export function isAppLink(url: string) {
+  // Launching the app with just the scheme or host is an ordinary open.
+  return prefixes.some(
+    (prefix) => url.startsWith(prefix) && /^\/*[^/?#]/.test(url.slice(prefix.length))
+  );
+}
 
 async function incomingLink(): Promise<string | undefined> {
   // React Navigation reads the location itself on web. Leave explicit paths in its hands.
@@ -24,12 +32,7 @@ async function incomingLink(): Promise<string | undefined> {
         timeout = setTimeout(() => resolve(null), 150);
       })
     ]);
-    if (!url) return;
-    // Launching the app with just the scheme or host is an ordinary open.
-    const linked = prefixes.some(
-      (prefix) => url.startsWith(prefix) && /^\/*[^/?#]/.test(url.slice(prefix.length))
-    );
-    return linked ? url : undefined;
+    return url && isAppLink(url) ? url : undefined;
   } catch {
     // A failed OS lookup must not block the reminder or the saved screen.
     return;
@@ -45,8 +48,8 @@ export type Launch = {
   initialState?: InitialState;
 };
 
-export async function resolveLaunch(): Promise<Launch> {
-  const url = await incomingLink();
+export async function resolveLaunch(pendingUrl?: string): Promise<Launch> {
+  const url = pendingUrl ?? (await incomingLink());
   if (url) {
     // An old notification response must not navigate over an intentionally opened link.
     return { start: defaultStart, url, consumedId: lastReminderId() ?? undefined };
