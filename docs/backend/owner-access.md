@@ -36,7 +36,8 @@ credential receives 401 and the replacement receives 204 at `GET /owner/session`
 
 Use exactly one `Authorization: Bearer <owner-key>` header on each private call. Missing,
 malformed, duplicate, invalid or retired credentials receive 401 with a Bearer challenge.
-A missing or invalid server key returns 503. The middleware runs before body parsing and
+The API refuses to start with a missing or invalid server key, including in demo mode.
+If the key becomes unavailable after startup, private calls return 503. The middleware runs before body parsing and
 database access. A healthy probe alone does not establish that owner credentials work.
 
 Only the exact `GET /health/live` and `GET /health/ready` probes are public on the API.

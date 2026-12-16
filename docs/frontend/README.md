@@ -88,8 +88,10 @@ The web client, corrections to sent entries and prompt skips require a connectio
 
 After owner enrollment, **Settings → Wearable sync** loads the authenticated
 [wearable status](../backend/README.md#wearable-status). **Refresh status** checks local setup.
-The app handles disconnected, migration required, demo and connected states. If the lookup fails,
-use **Try again** or verify the owner key. Check-ins work without a wearable.
+The app handles disconnected, migration required, invalid settings, demo and connected states.
+For **Invalid settings**, check the server startup log for the [Google Health fields](../backend/README.md#startup-configuration)
+to fix. Keep provider secrets on the server. If the lookup fails, use **Try again** or verify
+the owner key. Check-ins work without a wearable.
 
 Fitbit setup and sync have ended. An existing connection will require fresh consent when
 [Google Health access](https://github.com/peterbucci/mood-platform/issues/131) is available.

@@ -23,6 +23,7 @@ def offline(monkeypatch: pytest.MonkeyPatch) -> None:
         pytest.fail("The API attempted an outbound request")
 
     monkeypatch.setattr(httpx.HTTPTransport, "handle_request", no_network)
+    monkeypatch.delenv("WEARABLE_MODE", raising=False)
     for name in (
         "FITBIT_CLIENT_ID",
         "FITBIT_CLIENT_SECRET",
@@ -35,6 +36,7 @@ def offline(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_retired_routes_never_redirect_read_settings_or_queue_jobs(monkeypatch) -> None:
+    monkeypatch.setenv("DATABASE_URL", "postgresql://localhost/owner_test")
     monkeypatch.setenv("FITBIT_CLIENT_ID", "synthetic")
     monkeypatch.setenv("FITBIT_CLIENT_SECRET", "unused")
     monkeypatch.setitem(
@@ -78,6 +80,7 @@ def test_retired_routes_never_redirect_read_settings_or_queue_jobs(monkeypatch) 
     ],
 )
 def test_owner_status_uses_only_local_evidence(monkeypatch, database, legacy, client_id, status):
+    monkeypatch.setenv("DATABASE_URL", f"postgresql://localhost/{database}")
     owner = uuid4()
     monkeypatch.setenv("OWNER_USER_ID", str(owner))
     monkeypatch.setenv("FITBIT_CLIENT_ID", client_id)
@@ -96,6 +99,7 @@ def test_owner_status_uses_only_local_evidence(monkeypatch, database, legacy, cl
 
 
 def test_status_lookup_failure_is_not_disconnected(monkeypatch):
+    monkeypatch.setenv("DATABASE_URL", "postgresql://localhost/owner_test")
     repository = Mock(spec=IntegrationSettingsRepository)
     repository.wearable_configuration.side_effect = IntegrationSettingsRepositoryError("private")
     monkeypatch.setitem(

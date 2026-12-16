@@ -23,6 +23,11 @@ const wearableCopy: Record<WearableStatus, { title: string; message: string }> =
     message:
       "Fitbit sync has ended. Your history is safe and you can still check in. When Google Health sync is available, you’ll need to grant access again."
   },
+  invalid_settings: {
+    title: "Invalid settings",
+    message:
+      "Check the server startup logs for Google Health settings to fix. You can still check in and read your diary."
+  },
   demo: {
     title: "Demo",
     message: "This demo uses sample data. It does not read from your wearable."

@@ -90,6 +90,7 @@ describe("SettingsScreen", () => {
   it.each([
     ["disconnected", "Disconnected", /without connecting a wearable/],
     ["migration_required", "Migration required", /Google Health.*grant access again/],
+    ["invalid_settings", "Invalid settings", /server startup logs.*Google Health.*check in.*diary/],
     ["demo", "Demo", /sample data/],
     ["connected", "Connected", /save a check-in/]
   ] as const)(

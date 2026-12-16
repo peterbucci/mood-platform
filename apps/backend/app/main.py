@@ -1,3 +1,6 @@
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 
 from app.api.diary import router as diary_router
@@ -9,8 +12,15 @@ from app.api.owner import router as owner_router
 from app.api.requests import router as requests_router
 from app.api.wearables import router as wearables_router
 from app.middleware.owner import OwnerAccessMiddleware
+from app.startup import WearableMode, validate_startup
 
-app = FastAPI(title="Mood Platform API")
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI) -> AsyncIterator[dict[str, WearableMode]]:
+    yield {"wearable_mode": validate_startup(require_owner_key=True)}
+
+
+app = FastAPI(title="Mood Platform API", lifespan=lifespan)
 app.add_middleware(OwnerAccessMiddleware)
 app.include_router(health_router)
 app.include_router(owner_router)
