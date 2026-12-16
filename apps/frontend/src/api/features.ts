@@ -77,12 +77,11 @@ function toFeatureRecord(payload: unknown): FeatureRecord | null {
     source: payload.source,
     data,
     label: toFeatureMoodLabel(payload.label ?? payload.moodLabel ?? payload.mood_label),
-    summaryMetadata:
-      isRecord(payload.summaryMetadata)
-        ? payload.summaryMetadata
-        : isRecord(payload.summary_metadata)
-          ? payload.summary_metadata
-          : null,
+    summaryMetadata: isRecord(payload.summaryMetadata)
+      ? payload.summaryMetadata
+      : isRecord(payload.summary_metadata)
+        ? payload.summary_metadata
+        : null,
     extractorVersion:
       typeof payload.extractorVersion === "string" ? payload.extractorVersion : null,
     windowStart: typeof payload.windowStart === "string" ? payload.windowStart : null,
@@ -104,22 +103,32 @@ export async function getLatestFeature(): Promise<FeatureRecord | null> {
   return record;
 }
 
-export async function getFeatureById(id: string): Promise<FeatureRecord> {
-  const payload = await apiGet<unknown>(`/features/${id}`);
+export async function getFeatureById(id: string, signal?: AbortSignal): Promise<FeatureRecord> {
+  // Old links are untrusted. Keep them on a single record, away from /features/latest.
+  if (!id || id === "latest" || id === "." || id === ".." || /[/\\]/.test(id)) {
+    throw createApiError({ message: "Invalid reading link.", status: 404 });
+  }
+  const payload = await apiGet<unknown>(`/features/${encodeURIComponent(id)}`, { signal });
 
   const record = toFeatureRecord(payload);
-  if (!record) {
+  if (!record || record.id !== id) {
     throw createApiError({ message: "Invalid feature payload." });
   }
   return record;
 }
 
-export async function getFeatures(limit = 20, offset = 0, signal?: AbortSignal): Promise<FeatureRecord[]> {
+export async function getFeatures(
+  limit = 20,
+  offset = 0,
+  signal?: AbortSignal
+): Promise<FeatureRecord[]> {
   const query = new URLSearchParams({
     limit: String(limit),
     offset: String(offset)
   });
-  const payload = await apiGet<Partial<FeatureListResponse>>(`/features?${query.toString()}`, { signal });
+  const payload = await apiGet<Partial<FeatureListResponse>>(`/features?${query.toString()}`, {
+    signal
+  });
   if (!payload || !Array.isArray(payload.items)) {
     throw createApiError({ message: "Invalid feature list payload." });
   }

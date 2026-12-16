@@ -55,10 +55,17 @@ export default function AppButton({
       accessibilityRole="button"
       disabled={isDisabled}
       onPress={onPress}
-      style={[styles.button, buttonVariantStyle(variant), isDisabled ? styles.buttonDisabled : null, style]}
+      style={({ pressed }) => [
+        styles.button,
+        buttonVariantStyle(variant),
+        style,
+        (isDisabled || pressed) && styles.buttonDisabled
+      ]}
       testID={testID}
     >
-      <Text style={[styles.buttonText, { color: textColor(variant) }]}>{isLoading ? `${label}...` : label}</Text>
+      <Text style={[styles.buttonText, { color: textColor(variant) }]}>
+        {isLoading ? `${label}...` : label}
+      </Text>
     </Pressable>
   );
 }
@@ -66,10 +73,10 @@ export default function AppButton({
 const styles = StyleSheet.create({
   button: {
     alignItems: "center",
-    borderRadius: radius.sm,
+    borderRadius: radius.md,
     borderWidth: 0,
     justifyContent: "center",
-    minHeight: 42,
+    minHeight: 46,
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.sm
   },

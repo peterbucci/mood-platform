@@ -9,9 +9,8 @@ import { useReminders } from "../../hooks/useReminders";
 import type { Preferences } from "../../reminders/schedule";
 import { colors, spacing, typography } from "../../theme";
 import AppButton from "../ui/AppButton";
-import AppCard from "../ui/AppCard";
 import InfoText from "../ui/InfoText";
-import SettingsSectionHeader from "./SettingsSectionHeader";
+import SettingsSection from "./SettingsSection";
 
 function PilotPlan({ preferences, zone }: { preferences: Preferences; zone: string }) {
   return (
@@ -38,18 +37,20 @@ function PilotPlan({ preferences, zone }: { preferences: Preferences; zone: stri
   );
 }
 
-function Progress({ pilot }: { pilot: Pilot }) {
-  const labels = {
+function pilotSummary(pilot: Pilot | null | undefined) {
+  if (pilot === undefined) return "Checking pilot status…";
+  if (pilot === null) return "Not enrolled";
+  return {
     scheduled: "Scheduled",
     active: `Day ${pilot.elapsed_days + 1} of 14`,
     stopped: "Withdrawn",
     finished: "14 days complete"
-  };
+  }[pilot.status];
+}
+
+function Progress({ pilot }: { pilot: Pilot }) {
   return (
     <>
-      <Text accessibilityLiveRegion="polite" style={styles.status}>
-        {labels[pilot.status]}
-      </Text>
       <InfoText tone="helper">
         Planned for {pilot.first_day} through {pilot.last_day} in {pilot.time_zone} ·{" "}
         {pilot.questionnaire_version}
@@ -118,7 +119,7 @@ export default function MeasurementPilot() {
     } catch (reason) {
       if (signal.aborted) return;
       if (isApiError(reason) && reason.status === 401) {
-        setError("Verify your owner key above and refresh the pilot.");
+        setError("Verify your owner key in Diary access and refresh the pilot.");
       } else if (!ongoing && isApiError(reason) && reason.status === 409) {
         setError(
           "Could not start. Check that all three windows have synced, then refresh the pilot."
@@ -144,27 +145,32 @@ export default function MeasurementPilot() {
   }
 
   return (
-    <AppCard>
-      <SettingsSectionHeader title="Questionnaire pilot" />
+    <SettingsSection
+      name="clipboard"
+      tone="purple"
+      title="Research study"
+      summary={failed || error ? "Could not confirm pilot status" : pilotSummary(pilot)}
+      warning={failed || !!error}
+      disabled={busy || (!failed && pilot === undefined)}
+      onCollapse={() => setConfirm(false)}
+    >
       {failed || error ? (
         <>
           <Text accessibilityRole="alert" style={styles.error}>
             {error ||
               (needsAccess
-                ? "Verify your owner key above to check the pilot."
+                ? "Verify your owner key in Diary access to check the pilot."
                 : "Could not check the pilot. Reconnect and try again.")}
           </Text>
           <AppButton label="Refresh pilot" variant="outline" onPress={refresh} />
         </>
-      ) : pilot === undefined ? (
-        <InfoText>Checking pilot status…</InfoText>
-      ) : (
+      ) : pilot !== undefined ? (
         <>
           {pilot ? (
             <Progress pilot={pilot} />
           ) : (
             <InfoText>
-              Try the four questions for two weeks to see how they fit your day. Participation is
+              Try the four questions for two weeks to see how they fit your day. This pilot is
               optional.
             </InfoText>
           )}
@@ -222,8 +228,8 @@ export default function MeasurementPilot() {
             </View>
           )}
         </>
-      )}
-    </AppCard>
+      ) : null}
+    </SettingsSection>
   );
 }
 

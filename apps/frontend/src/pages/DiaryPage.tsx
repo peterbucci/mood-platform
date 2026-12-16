@@ -9,29 +9,46 @@ import ErrorState from "../components/states/ErrorState";
 import LoadingState from "../components/states/LoadingState";
 import AppButton from "../components/ui/AppButton";
 import AppCard from "../components/ui/AppCard";
+import Icon, { IconBadge } from "../components/ui/Icon";
 import InfoText from "../components/ui/InfoText";
-import SectionHeader from "../components/ui/SectionHeader";
 import { useDiaryResource } from "../hooks/useDiaryResource";
 import { usePendingCheckIns } from "../hooks/usePendingCheckIns";
 import type { RootStackParamList } from "../router/AppRouter";
-import { colors, spacing, typography } from "../theme";
+import { colors, radius, spacing, typography } from "../theme";
 import type { DiaryEntry } from "../types/diary";
-import { questionnaireFor } from "../utils/questionnaire";
+import { checkInTime, diaryDays, entryTitle } from "../utils/diaryFormatting";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Diary">;
 const pageSize = 15;
 
-function summary(entry: DiaryEntry) {
-  if (entry.schema_version === 0) {
-    return [entry.label_category_key, entry.label_emotion].filter(Boolean).join(" · ");
-  }
-  const definition = questionnaireFor(entry.questionnaire_version);
-  if (!definition) return "Update the app to view these ratings.";
+function EntryRow({ entry, onPress }: { entry: DiaryEntry; onPress: () => void }) {
+  const hour = new Date(entry.observed_at).getHours();
+  const night = hour < 5 || hour >= 18;
+  const title = entryTitle(entry, true);
+  const time = checkInTime(entry.observed_at);
+  const legacy = entry.schema_version === 0;
+  const status = legacy ? "Legacy entry" : entry.complete ? "Sent · Complete" : "Sent · Partial";
   return (
-    definition.questions
-      .filter(({ key }) => entry[key] !== null)
-      .map(({ key, title }) => `${title} ${entry[key]}`)
-      .join(" · ") || "No ratings"
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${title}, ${time}, ${status}${entry.revision > 1 ? ", edited" : ""}`}
+      accessibilityHint="View diary entry"
+      onPress={onPress}
+      style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+    >
+      <IconBadge
+        name={night ? "moon" : hour < 10 ? "sunrise" : "sun"}
+        tone={night ? "purple" : hour < 10 ? "peach" : "blue"}
+      />
+      <View style={styles.summary}>
+        <Text style={styles.title}>{title}</Text>
+        <Text style={styles.time}>
+          {time}
+          {legacy ? " · Legacy entry" : ""}
+        </Text>
+      </View>
+      <Icon name="chevron-right" size={18} color={colors.textMuted} />
+    </Pressable>
   );
 }
 
@@ -52,12 +69,6 @@ export default function DiaryPage({ navigation }: Props) {
   );
   return (
     <View style={styles.page}>
-      <SectionHeader
-        title="Diary"
-        subtitle={
-          pending.length ? "Check-ins waiting to sync appear first" : "Your check-ins, newest first"
-        }
-      />
       {storageError && (
         <InfoText tone="danger">
           Could not access pending check-ins. Unlock your device and reopen the app.
@@ -65,13 +76,16 @@ export default function DiaryPage({ navigation }: Props) {
       )}
       {needsAccess || pending.some((item) => item.status === "access") ? (
         <AppCard>
-          <Text accessibilityRole="header" style={styles.date}>
+          <Text accessibilityRole="header" style={styles.day}>
             Connect your diary
           </Text>
           <InfoText>
             Verify your owner key in Settings to read and save check-ins. No wearable is required.
           </InfoText>
-          <AppButton label="Open Settings" onPress={() => navigation.navigate("Settings")} />
+          <AppButton
+            label="Open Settings"
+            onPress={() => navigation.navigate("Settings", { access: true })}
+          />
         </AppCard>
       ) : null}
       <PendingCheckIns entries={pending} retryEntry={retryEntry} deleteEntry={deleteEntry} />
@@ -85,26 +99,25 @@ export default function DiaryPage({ navigation }: Props) {
       ) : history.length === 0 && (offset > 0 || (!pending.length && !storageError)) ? (
         <EmptyState message={offset ? "No older entries." : "Use Check in to start your diary."} />
       ) : (
-        history.map((item) => (
-          <Pressable
-            key={item.id}
-            accessibilityRole="button"
-            accessibilityHint="View diary entry"
-            onPress={() => navigation.navigate("DiaryEntry", { id: item.id })}
-          >
-            <AppCard>
-              <Text style={styles.date}>{new Date(item.observed_at).toLocaleString()}</Text>
-              <InfoText>{summary(item)}</InfoText>
-              <InfoText tone="helper">
-                {item.schema_version === 0
-                  ? "Legacy entry"
-                  : item.complete
-                    ? "Sent · Complete"
-                    : "Sent · Partial"}
-                {item.revision > 1 ? " · Edited" : ""}
-              </InfoText>
-            </AppCard>
-          </Pressable>
+        diaryDays(history).map(({ key, items, day, date }) => (
+          <View key={key} style={styles.section}>
+            <View style={styles.sectionHeader}>
+              <Text accessibilityRole="header" style={styles.day}>
+                {day}
+              </Text>
+              <Text style={styles.time}>{date}</Text>
+            </View>
+            <View style={styles.group}>
+              {items.map((item, i) => (
+                <View key={item.id} style={i ? styles.divider : undefined}>
+                  <EntryRow
+                    entry={item}
+                    onPress={() => navigation.navigate("DiaryEntry", { id: item.id })}
+                  />
+                </View>
+              ))}
+            </View>
+          </View>
         ))
       )}
       {data && data.length > pageSize && (
@@ -126,6 +139,26 @@ export default function DiaryPage({ navigation }: Props) {
 }
 
 const styles = StyleSheet.create({
-  page: { gap: spacing.md },
-  date: { ...typography.cardTitle, color: colors.textPrimary }
+  page: { gap: spacing.xl },
+  section: { gap: spacing.sm },
+  sectionHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    flexWrap: "wrap",
+    gap: spacing.xs,
+    paddingHorizontal: spacing.xxs
+  },
+  day: { ...typography.sectionTitle, color: colors.textPrimary },
+  group: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    paddingHorizontal: spacing.lg
+  },
+  divider: { borderTopColor: colors.border, borderTopWidth: StyleSheet.hairlineWidth },
+  row: { flexDirection: "row", alignItems: "center", gap: spacing.md, paddingVertical: spacing.lg },
+  pressed: { opacity: 0.65 },
+  summary: { flex: 1, gap: spacing.xxs },
+  title: { ...typography.cardTitle, color: colors.textPrimary },
+  time: { ...typography.helper, color: colors.textMuted }
 });

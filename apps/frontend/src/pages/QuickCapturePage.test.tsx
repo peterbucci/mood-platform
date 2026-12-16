@@ -1,7 +1,7 @@
 import { act, fireEvent, render, userEvent, waitFor } from "@testing-library/react-native";
 import { randomUUID } from "expo-crypto";
 import * as SecureStore from "expo-secure-store";
-import { AppState } from "react-native";
+import { AppState, Dimensions } from "react-native";
 
 import { apiPost } from "../api/client";
 import { createApiError } from "../api/errors";
@@ -141,9 +141,61 @@ it("finishes an offline prompt only after the protected queue accepts it", async
 });
 
 it("opens Quick Capture directly from the header", async () => {
-  const screen = await render(<Header />);
+  const screen = await render(<Header title="Diary" />);
   await fireEvent.press(screen.getByText("Check in"));
   expect(mockNavigate).toHaveBeenCalledWith("QuickCapture");
+});
+
+it("opens help without starting a reminder and shows the selected rating's meaning", async () => {
+  jest
+    .spyOn(Dimensions, "get")
+    .mockReturnValue({ width: 320, height: 640, scale: 2, fontScale: 1 });
+  const screen = await renderPage(promptId);
+  const { title, hint, anchors } = currentQuestionnaire().questions[1];
+  const help = () => screen.getByRole("button", { name: `Explain ${title}` });
+  expect(screen.queryByText(hint)).toBeNull();
+  expect(help()).toHaveProp("accessibilityState", expect.objectContaining({ expanded: false }));
+  await fireEvent.press(help());
+  expect(help()).toHaveProp("accessibilityState", expect.objectContaining({ expanded: true }));
+  expect(screen.getByText(hint)).toBeTruthy();
+  expect(reminders.started).not.toHaveBeenCalled();
+  const choice = () => screen.getByLabelText(`${title}, 6 of 7, ${anchors[5]}`);
+  expect(screen.queryByText(anchors[5])).toBeNull();
+  await fireEvent.press(choice());
+  await fireEvent.press(help());
+  expect(screen.queryByText(hint)).toBeNull();
+  expect(screen.getByText(anchors[5])).toBeTruthy();
+  expect(choice()).toBeChecked();
+  await fireEvent.press(choice());
+  expect(choice()).not.toBeChecked();
+  expect(screen.queryByText(anchors[5])).toBeNull();
+  expect(reminders.started).toHaveBeenCalledTimes(1);
+  expect(post).not.toHaveBeenCalled();
+});
+
+it("lists every meaning alongside its number on a small screen with large text", async () => {
+  jest
+    .spyOn(Dimensions, "get")
+    .mockReturnValue({ width: 320, height: 640, scale: 2, fontScale: 2 });
+  const screen = await renderPage();
+  for (const { anchors } of currentQuestionnaire().questions) {
+    for (const anchor of anchors) expect(screen.getByText(anchor)).toBeTruthy();
+  }
+  await fireEvent.press(screen.getByRole("button", { name: "Cancel" }));
+  expect(screen.navigation.replace).toHaveBeenCalledWith("Diary");
+  expect(post).not.toHaveBeenCalled();
+});
+
+it("keeps an optional note when details are closed and reopened", async () => {
+  const screen = await renderPage();
+  const details = () => screen.getByLabelText("Optional details");
+  await fireEvent.press(details());
+  await fireEvent.changeText(screen.getByLabelText("Notes"), "Synthetic note");
+  await fireEvent.press(details());
+  expect(screen.queryByLabelText("Notes")).toBeNull();
+  expect(screen.getByRole("button", { name: "Save check-in" })).toBeEnabled();
+  await fireEvent.press(details());
+  expect(screen.getByLabelText("Notes")).toHaveDisplayValue("Synthetic note");
 });
 
 it("exposes all 28 focusable radio options, with no defaults or wearable setup", async () => {

@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from "react";
 import { useFocusEffect } from "@react-navigation/native";
 import { randomUUID } from "expo-crypto";
-import { StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { correctEntry, saveEntry, skipPrompt } from "../../api/diary";
 import { isApiError } from "../../api/errors";
@@ -12,7 +12,6 @@ import { colors, spacing, typography } from "../../theme";
 import type { Answers, DiaryEntry, Submission } from "../../types/diary";
 import { initialAnswers, type QuestionnaireDefinition } from "../../utils/questionnaire";
 import AppButton from "../ui/AppButton";
-import SectionHeader from "../ui/SectionHeader";
 import Questionnaire from "./Questionnaire";
 
 type Props = {
@@ -166,18 +165,30 @@ export default function CheckInForm({
 
   return (
     <View style={styles.form}>
-      <SectionHeader
-        title={entry ? "Correct entry" : "Quick Capture"}
-        subtitle={
-          entry
+      <View>
+        <View style={styles.header}>
+          <Text accessibilityRole="header" style={[styles.title, entry && typography.sectionTitle]}>
+            {entry ? "Correct entry" : "Check in"}
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            disabled={!!busy}
+            onPress={onCancel}
+            style={styles.cancel}
+          >
+            <Text style={styles.cancelLabel}>Cancel</Text>
+          </Pressable>
+        </View>
+        <Text style={styles.subtitle}>
+          {entry
             ? "Correct how you felt at the original check-in."
             : research
               ? "Answer all four questions or skip this prompt."
               : minimum > 0
                 ? `Choose at least ${minimum} ${minimum === 1 ? "rating" : "ratings"}.`
-                : "Choose any ratings. Tap a selected number again to clear it."
-        }
-      />
+                : "Answer as many as you like. Tap again to clear."}
+        </Text>
+      </View>
       <Questionnaire
         definition={definition}
         answers={answers}
@@ -212,13 +223,17 @@ export default function CheckInForm({
           onPress={() => submit("skip")}
         />
       )}
-      <AppButton label="Cancel" disabled={!!busy} variant="outline" onPress={onCancel} />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   form: { gap: spacing.md },
-  count: { ...typography.bodyStrong, color: colors.textSecondary },
+  header: { flexDirection: "row", alignItems: "center", gap: spacing.md },
+  title: { ...typography.title, flex: 1, color: colors.textPrimary },
+  cancel: { minHeight: 44, justifyContent: "center", paddingHorizontal: spacing.xxs },
+  cancelLabel: { ...typography.button, color: colors.primary },
+  subtitle: { ...typography.body, color: colors.textSecondary },
+  count: { ...typography.helper, color: colors.textSecondary, textAlign: "center" },
   error: { ...typography.bodyStrong, color: colors.dangerText }
 });

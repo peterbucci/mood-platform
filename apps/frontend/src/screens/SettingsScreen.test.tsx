@@ -43,30 +43,65 @@ describe("SettingsScreen", () => {
     await waitFor(() => expect(getByLabelText("Owner key").props.editable).toBe(true));
     expect(mockedStatus).not.toHaveBeenCalled();
     expect(currentPilot).not.toHaveBeenCalled();
-    expect(queryByText("Check-in reminders")).toBeNull();
+    expect(queryByText("Reminders")).toBeNull();
     const field = getByLabelText("Owner key");
     expect(field.props.secureTextEntry).toBe(true);
     await fireEvent.changeText(field, "a".repeat(35));
     await fireEvent.press(getByText("Verify and save"));
     await waitFor(() => expect(getByText("Disconnected")).toBeTruthy());
-    expect(getByText("Check-in reminders")).toBeTruthy();
-    expect(getByText("Questionnaire pilot")).toBeTruthy();
+    expect(getByText("Reminders")).toBeTruthy();
+    expect(getByText("Research study")).toBeTruthy();
     expect(currentPilot).toHaveBeenCalledTimes(1);
     expect(verifyAndSaveOwnerKey).toHaveBeenCalledWith("a".repeat(35));
+    await fireEvent.press(getByText("Diary access"));
     expect(getByLabelText("Owner key").props.value).toBe("");
     await fireEvent.press(getByText("Forget key"));
-    await waitFor(() => expect(queryByText("Wearable sync")).toBeNull());
-    expect(queryByText("Questionnaire pilot")).toBeNull();
-    expect(queryByText("Check-in reminders")).toBeNull();
+    await waitFor(() => expect(queryByText("Watch connection")).toBeNull());
+    expect(queryByText("Research study")).toBeNull();
+    expect(queryByText("Reminders")).toBeNull();
     expect(forgetOwnerKey).toHaveBeenCalledTimes(1);
     expect(mockedStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it("summarizes saved settings and clears a replacement key on collapse", async () => {
+    const screen = await render(<SettingsScreen />);
+    expect(await screen.findByText("Disconnected")).toBeTruthy();
+    expect(screen.getByText("Off")).toBeTruthy();
+    expect(screen.getByText("Not enrolled")).toBeTruthy();
+    expect(screen.queryByText(/Diary server/)).toBeNull();
+    expect(screen.queryByLabelText("Owner key")).toBeNull();
+    expect(screen.queryByText("Refresh status")).toBeNull();
+    expect(screen.queryByText(/Enable all three/)).toBeNull();
+    const access = screen.getByRole("button", { name: "Diary access, Key saved on this device" });
+    expect(access).toHaveProp("accessibilityState", expect.objectContaining({ expanded: false }));
+    await fireEvent.press(access);
+    expect(access).toHaveProp("accessibilityState", expect.objectContaining({ expanded: true }));
+    await fireEvent.changeText(screen.getByLabelText("Owner key"), "x".repeat(32));
+    await fireEvent.press(access);
+    expect(screen.queryByLabelText("Owner key")).toBeNull();
+    await fireEvent.press(access);
+    expect(screen.getByLabelText("Owner key")).toHaveDisplayValue("");
+    expect(verifyAndSaveOwnerKey).not.toHaveBeenCalled();
+    expect(mockedStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens diary access first when another page needs a replacement key", async () => {
+    const route = { name: "Settings" as const, key: "settings", params: { access: true } };
+    const screen = await render(<SettingsPage navigation={{} as never} route={route} />);
+
+    expect(await screen.findByLabelText("Owner key")).toBeEnabled();
+    expect(screen.getAllByRole("button")[0]).toHaveProp(
+      "accessibilityLabel",
+      expect.stringMatching(/Diary access/)
+    );
+    expect(screen.getByText("Watch connection")).toBeTruthy();
   });
 
   it("clears private navigation history only after forgetting the key succeeds", async () => {
     const navigation = { reset: jest.fn() };
     const route = { name: "Settings" as const, key: "settings", params: { fromCapture: true } };
     const screen = await render(<SettingsPage navigation={navigation as never} route={route} />);
-    expect(await screen.findByText("Wearable sync")).toBeTruthy();
+    expect(await screen.findByText("Watch connection")).toBeTruthy();
     jest.mocked(forgetOwnerKey).mockRejectedValueOnce(new Error("Storage unavailable"));
     await fireEvent.press(screen.getByText("Forget key"));
     expect(await screen.findByText(/Could not update owner access/)).toBeTruthy();
@@ -78,19 +113,19 @@ describe("SettingsScreen", () => {
       index: 0,
       routes: [{ name: "Settings", key: "settings" }]
     });
-    expect(screen.queryByText("Wearable sync")).toBeNull();
+    expect(screen.queryByText("Watch connection")).toBeNull();
     expect(screen.getByLabelText("Owner key")).toBeEnabled();
 
     await fireEvent.changeText(screen.getByLabelText("Owner key"), "r".repeat(35));
     await fireEvent.press(screen.getByText("Verify and save"));
-    expect(await screen.findByText("Wearable sync")).toBeTruthy();
+    expect(await screen.findByText("Watch connection")).toBeTruthy();
     expect(navigation.reset).toHaveBeenCalledTimes(1);
   });
 
   it.each([
     ["disconnected", "Disconnected", /without connecting a wearable/],
-    ["migration_required", "Migration required", /Google Health.*grant access again/],
-    ["invalid_settings", "Invalid settings", /server startup logs.*Google Health.*check in.*diary/],
+    ["migration_required", "Reconnect later", /Google Health.*grant access again/],
+    ["invalid_settings", "Setup needed", /Google Health.*diary server.*check in.*diary/],
     ["demo", "Demo", /sample data/],
     ["connected", "Connected", /save a check-in/]
   ] as const)(
@@ -100,17 +135,30 @@ describe("SettingsScreen", () => {
       const { findByText, getByText, queryByText } = await render(<SettingsScreen />);
 
       expect(await findByText(title)).toBeTruthy();
+      expect(queryByText(message)).toBeNull();
+      await fireEvent.press(getByText("Watch connection"));
       expect(getByText(message)).toBeTruthy();
-      expect(queryByText(/Connect Fitbit|OAuth Configuration|Fitbit Client Secret/)).toBeNull();
+      expect(
+        queryByText(/Connect Fitbit|OAuth Configuration|Fitbit Client Secret|startup logs/)
+      ).toBeNull();
       expect(mockedStatus).toHaveBeenCalledTimes(1);
     }
   );
+
+  it("opens only the watch details when coming from Health", async () => {
+    const screen = await render(<SettingsScreen startWithWatch />);
+    expect(await screen.findByText(/without connecting a wearable/)).toBeTruthy();
+    expect(screen.getByText("Refresh status")).toBeTruthy();
+    expect(screen.queryByLabelText("Owner key")).toBeNull();
+    expect(screen.queryByText(/Enable all three/)).toBeNull();
+  });
 
   it("distinguishes an unavailable status from a disconnected wearable and allows retry", async () => {
     mockedStatus.mockRejectedValueOnce(new Error("Status request failed."));
     const { findByText, getByText, queryByText } = await render(<SettingsScreen />);
     expect(await findByText(/Could not check wearable sync/)).toBeTruthy();
     expect(queryByText("Disconnected")).toBeNull();
+    await fireEvent.press(getByText("Watch connection"));
     await fireEvent.press(getByText("Try again"));
     expect(await findByText("Disconnected")).toBeTruthy();
     expect(mockedStatus).toHaveBeenCalledTimes(2);
@@ -122,8 +170,9 @@ describe("SettingsScreen", () => {
       .mockRejectedValueOnce(createApiError({ status: 401, message: "Owner key rejected." }));
     const { findByText, getByText, queryByText } = await render(<SettingsScreen />);
     expect(await findByText("Connected")).toBeTruthy();
+    await fireEvent.press(getByText("Watch connection"));
     await fireEvent.press(getByText("Refresh status"));
-    expect(await findByText(/Verify your owner key above/)).toBeTruthy();
+    expect(await findByText(/Verify your owner key in Diary access/)).toBeTruthy();
     expect(queryByText("Connected")).toBeNull();
   });
 
@@ -139,6 +188,7 @@ describe("SettingsScreen", () => {
     expect(await findByText("Checking wearable connection...")).toBeTruthy();
     const [signal] = mockedStatus.mock.calls[0];
     expect(signal.aborted).toBe(false);
+    await fireEvent.press(getByText("Diary access"));
     await fireEvent.changeText(getByLabelText("Owner key"), "b".repeat(35));
     await fireEvent.press(getByText("Verify and save"));
     expect(await findByText("Disconnected")).toBeTruthy();

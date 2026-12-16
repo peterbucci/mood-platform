@@ -16,13 +16,13 @@ as having full read, update and delete access. There are no user signups or per-
    emulator's host alias. Keep the database, Redis, worker and raw API ports on a private network.
    Disable request body and authorization logging. Strip query strings from access logs because
    provider callbacks can carry short-lived codes.
-3. Open **Settings → Owner access**, enter the key from a private channel and select
+3. Open **Settings → Diary access**, enter the key from a private channel and select
    **Verify and save**. The client checks `GET /owner/session` with the proposed credential.
    A successful check returns 204 with no data. It creates no cookie or secondary token.
 4. The native client keeps the credential in Expo SecureStore, scoped to the configured API
    base URL. The web client holds it in memory for the current session only. Re-enroll after
-   changing the server address. **Forget key** removes local access, turns off local
-   reminders and pauses uploads. It leaves existing server history in place.
+   changing the server address. **Forget key** removes local access, clears unsaved drafts,
+   turns off local reminders and pauses uploads. It leaves existing server history in place.
    [Saved pending entries](../frontend/README.md#offline-check-ins) stay protected on the
    device and can resume after verifying a key for the same server. Keep each server URL
    dedicated to one owner.

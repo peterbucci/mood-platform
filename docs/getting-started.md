@@ -120,14 +120,18 @@ database, Google Health checks and worker limits. No mode starts live sync in th
 
 ## Try a synthetic check-in
 
-1. With the API ready, open **Settings → Owner access** and verify the private
-   `OWNER_API_KEY` from the server's root `.env` file. Use synthetic records only.
-2. Open **Check in**, select example ratings and save. Confirm the entry appears in **Diary**.
-   Dashboard, Requests and Features still show earlier records.
-3. Inspect **Settings → Wearable sync**. A fresh local install normally shows **Disconnected**.
+1. With the API ready, open the app on **Diary**. Tap **Settings** at the bottom, open
+   **Diary access** and confirm the server address. Enter the private `OWNER_API_KEY` from
+   the server's root `.env` file and tap **Verify and save**. Use synthetic records only.
+2. Tap **Check in** at the top. Open the question mark beside a rating, pick a number and
+   tap **Save check-in**. Once the entry syncs, open it in **Diary**. Check the answer and
+   expand **Entry details**. In **Trends**, choose the same rating to see your example.
+3. Open **Health**. Under **Fitbit history**, check **Past readings** and **Past requests**.
+   Both are read-only and may be empty on a fresh database.
+4. Inspect **Settings → Watch connection**. A fresh local install normally shows **Disconnected**.
    A dedicated [demo database](backend/owner-access.md#isolate-demonstrations) shows **Demo**.
-   **Migration required** means the server detected old Fitbit settings or tokens.
-   **Invalid settings** means Google Health was selected but its server configuration needs
+   **Reconnect later** means the server detected old Fitbit settings or tokens.
+   **Setup needed** means Google Health was selected but its server configuration needs
    attention. Check the API startup log for the field names. You can still save check-ins.
 
 Fitbit sync has ended. Keep existing history and the original encryption key. Google Health
@@ -138,7 +142,7 @@ the [synthetic replay tests](backend/README.md#test-with-synthetic-data).
 
 Use the enrolled test phone and synthetic records above. Leave the API running.
 
-1. Open **Settings** and choose **Set up reminders**. Enable one window a few minutes
+1. Open **Settings → Reminders** and choose **Set up reminders**. Enable one window a few minutes
    ahead, outside quiet hours. Set its end one minute after its start. Select
    **Turn on reminders**. Deny permission first and confirm manual check-ins still work.
 2. Allow notifications in the phone settings. Set a fresh future window and save again.
@@ -162,9 +166,9 @@ connected so Expo Go can reload the app after a restart.
    docker compose -p mood-platform-diary -f docker-compose.yml -f compose.diary.yml stop api
    ```
 
-2. Turn on airplane mode. Save a check-in with only **Energy 4** selected. Confirm **Pending**
-   in **Diary**. A minute later, save another example. Choose **Delete** and **Delete copy**
-   on the card with the later time.
+2. Turn on airplane mode. Save a check-in with only **Energy 4** selected. Confirm
+   **Waiting to sync** in **Diary**. A minute later, save another example. Expand the card
+   with the later time and choose **Delete** then **Delete copy**.
 3. Close Expo Go completely and reopen the same project while the API is stopped. Confirm only
    the first example is pending. Turn off airplane mode and restart the test API.
 
@@ -172,10 +176,10 @@ connected so Expo Go can reload the app after a restart.
    docker compose -p mood-platform-diary -f docker-compose.yml -f compose.diary.yml start api
    ```
 
-4. Keep the app open. Confirm the pending card becomes one **Sent** entry with the original
-   time, **Energy 4** and three unanswered ratings. Reopen **Diary** and check that neither
-   a duplicate nor the deleted example appears. See [offline check-ins](frontend/README.md#offline-check-ins)
-   for retry and access errors.
+4. Keep the app open. Confirm the waiting card disappears and one entry appears under its
+   date. Open it and check the original time, **Energy 4** and three unanswered ratings.
+   Reopen **Diary** and check that neither a duplicate nor the deleted example appears.
+   See [offline check-ins](frontend/README.md#offline-check-ins) for retry and access errors.
 
 ## Questionnaire pilot
 
@@ -185,9 +189,9 @@ Keep development rehearsals synthetic. Before using personal data, check private
 backup and restore, deletion, [offline capture](#test-offline-capture-on-android) and
 [notification delivery on the intended phone](#test-local-reminders).
 
-1. Verify **Owner access** in Settings. Under **Check-in reminders**, enable all three
+1. Verify **Diary access** in Settings. Under **Reminders**, enable all three
    windows, check quiet hours and allow notifications. Let the phone sync with the API.
-2. Open **Questionnaire pilot** and select **Review pilot**. Check the three windows
+2. Open **Settings → Research study** and select **Review pilot**. Check the three windows
    and time zone. Only select **I agree, start tomorrow** if you want to participate.
    Day one starts at the next midnight in that time zone. Check the dates with **Refresh pilot**.
 3. Open the app daily so it can extend the schedule and upload pending responses. Record
@@ -202,7 +206,7 @@ backup and restore, deletion, [offline capture](#test-offline-capture-on-android
 
 If you still see **Fitbit Integration**, the phone has loaded an older app. Close that
 Expo session, start the current checkout with `python scripts/start_local.py --phone`,
-and check for **Check-in reminders** and **Questionnaire pilot** after verifying access.
+and check for **Reminders** and **Research study** in Settings after verifying access.
 
 ## More Documentation
 

@@ -97,9 +97,16 @@ inputs. Changing only the current ratings, emotions or notes must also leave the
 
 ### 3. Read history and evaluate offline
 
-Build the [dashboard](https://github.com/peterbucci/mood-platform/issues/133) from diary events
+The [mobile app](frontend/README.md#app-shell) opens on Diary. Trends reads up to seven of
+the most recent synced entries and keeps only those using the current questionnaire. It shows
+one rating at a time and computes no aggregates. Health keeps earlier readings and requests
+read-only. Historical categories stay unscored. The app reads local watch status without
+starting a provider sync.
+
+The planned [diary summaries](https://github.com/peterbucci/mood-platform/issues/133) and
+[date-range trends](https://github.com/peterbucci/mood-platform/issues/134) will use diary events
 over the requested local dates. Use a bounded number of queries. Fetch full sensor JSON only for
-detail. Show four independent trends with missingness and counts. Keep categorical history separate.
+detail. Show four independent trends with missingness and counts.
 
 The [draft research plan](../research/README.md) tracks [#136](https://github.com/peterbucci/mood-platform/issues/136).
 Keep the instrument in `questionnaires/`, the feasibility and prospective plans in `protocols/`,

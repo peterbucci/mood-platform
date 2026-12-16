@@ -49,9 +49,29 @@ beforeEach(() => {
   get.mockResolvedValue(null);
 });
 
+async function openPilot(status: ReminderStatus = "ready") {
+  const screen = await render(card(status));
+  await fireEvent.press(screen.getByText("Research study"));
+  return screen;
+}
+
+it("shows only the pilot status until opened and closes consent when collapsed", async () => {
+  const screen = await render(card());
+  expect(await screen.findByText("Not enrolled")).toBeTruthy();
+  expect(screen.queryByText("Review pilot")).toBeNull();
+  await fireEvent.press(screen.getByText("Research study"));
+  await fireEvent.press(screen.getByText("Review pilot"));
+  expect(screen.getByText("I agree, start tomorrow")).toBeTruthy();
+  await fireEvent.press(screen.getByText("Research study"));
+  await fireEvent.press(screen.getByText("Research study"));
+  expect(screen.queryByText("I agree, start tomorrow")).toBeNull();
+  expect(screen.getByText("Review pilot")).toBeTruthy();
+  expect(post).not.toHaveBeenCalled();
+});
+
 it("requires separate consent before sending the saved schedule and no diary answers", async () => {
   post.mockResolvedValue(scheduled);
-  const screen = await render(card());
+  const screen = await openPilot();
   await fireEvent.press(await screen.findByText("Review pilot"));
   expect(get).toHaveBeenCalledWith("/diary/pilot/current", { signal: expect.any(AbortSignal) });
   expect(screen.getByText(/10–15 seconds/)).toBeTruthy();
@@ -81,7 +101,7 @@ it("requires separate consent before sending the saved schedule and no diary ans
 });
 
 it("requires an enrolled device and all three enabled windows with reminders ready", async () => {
-  const screen = await render(card("syncPending"));
+  const screen = await openPilot("syncPending");
   expect(await screen.findByText(/Enable all three/)).toBeTruthy();
   expect(screen.queryByText("Review pilot")).toBeNull();
   await screen.rerender(card("ready", ""));
@@ -99,7 +119,7 @@ it("requires an enrolled device and all three enabled windows with reminders rea
 it("accepts withdrawal with reminders disabled and leaves reminder settings alone", async () => {
   get.mockResolvedValue({ ...scheduled, status: "active", elapsed_days: 3 });
   post.mockResolvedValue({ ...scheduled, status: "stopped" });
-  const screen = await render(card("off"));
+  const screen = await openPilot("off");
   expect(await screen.findByText("Day 4 of 14")).toBeTruthy();
   expect(screen.queryByText(/reflection/)).toBeNull();
   expect(screen.getByText(/end date stays fixed/)).toBeTruthy();
@@ -120,7 +140,7 @@ it("shows private weekly reflection prompts and only offers a new pilot after co
   get
     .mockResolvedValueOnce({ ...scheduled, status: "active", elapsed_days: 6 })
     .mockResolvedValueOnce({ ...scheduled, status: "finished", elapsed_days: 14 });
-  const screen = await render(card());
+  const screen = await openPilot();
   expect(await screen.findByText("Week 1 reflection")).toBeTruthy();
   expect(screen.getByText(/anxious but exhausted.*relaxed but energized/)).toBeTruthy();
   expect(screen.getByText(/private offline note/)).toBeTruthy();
@@ -135,7 +155,7 @@ it("shows private weekly reflection prompts and only offers a new pilot after co
 it("requires a refresh after an uncertain start and protects private failure details", async () => {
   get.mockRejectedValueOnce(createApiError({ status: 401, message: "private" }));
   post.mockRejectedValueOnce(createApiError({ status: 409, message: "private" }));
-  const screen = await render(card());
+  const screen = await openPilot();
   expect(await screen.findByText(/owner key/)).toBeTruthy();
   await fireEvent.press(screen.getByText("Refresh pilot"));
   await fireEvent.press(await screen.findByText("Review pilot"));
@@ -157,7 +177,7 @@ it("aborts a pending change on unmount and prevents double submission", async ()
         finish = () => resolve({ ...scheduled, status: "stopped" });
       })
   );
-  const screen = await render(card());
+  const screen = await openPilot();
   await fireEvent.press(await screen.findByText("Stop pilot"));
   await fireEvent.press(screen.getByText("Confirm withdrawal"));
   const button = screen.getByRole("button", { name: "Confirm withdrawal..." });

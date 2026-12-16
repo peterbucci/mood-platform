@@ -186,8 +186,8 @@ it("summarizes each record with its own version in a mixed diary", async () => {
       navigation={{} as never}
     />
   );
-  expect(await screen.findByText("Energy 4")).toBeTruthy();
-  expect(screen.getByText("Fixture energy 4")).toBeTruthy();
+  expect(await screen.findByText("Energy 4/7")).toBeTruthy();
+  expect(screen.getByText("Fixture energy 4/7")).toBeTruthy();
   expect(screen.getByText("Update the app to view these ratings.")).toBeTruthy();
 });
 
@@ -204,8 +204,11 @@ it.each([
       navigation={{} as never}
     />
   );
-  expect(await screen.findByText("Questionnaire " + version)).toBeTruthy();
-  expect(screen.getByText(new RegExp("4 / 7 .*" + anchor))).toBeTruthy();
+  await fireEvent.press(await screen.findByText("Entry details"));
+  await fireEvent.press(screen.getByText("Technical details"));
+  expect(screen.getByText("Questionnaire " + version)).toBeTruthy();
+  expect(screen.getByLabelText(new RegExp("4 of 7, " + anchor))).toBeTruthy();
+  expect(screen.getByText("4 / 7")).toBeTruthy();
   await fireEvent.press(screen.getByText("Correct entry"));
   expect(screen.getByText(wording)).toBeTruthy();
   await fireEvent.press(screen.getByLabelText("Stress, 7 of 7, Extremely stressed"));

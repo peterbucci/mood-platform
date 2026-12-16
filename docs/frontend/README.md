@@ -4,29 +4,32 @@ This directory covers the Expo React Native frontend for Mood Platform.
 
 ## App Shell
 
-Implemented foundation:
+The app opens on **Diary**. Use the four tabs along the bottom to switch screens. Each
+main screen has **Check in** at the top. Detail screens have a back button.
 
-- Expo app setup
-- React Navigation stack routing
-- Shared app layout with header, navigation, and page container
-- Core pages for:
-  - `/diary` (home) and `/diary/:id`
-  - `/capture/:promptId?`
-  - `/dashboard`
-  - `/requests`
-  - `/features`
-  - `/features/:id`
-  - `/settings`
-  - fallback `NotFound` route
-- Shared UI state components:
-  - `LoadingState`
-  - `EmptyState`
-  - `ErrorState`
+- **Diary** (`/diary`) groups check-ins by day. Open an entry (`/diary/:id`) for the answers,
+  then expand **Entry details** for context and **Technical details** for timing and version.
+- **Trends** (`/trends`) looks at the seven most recent synced entries and shows only those
+  using the current questionnaire. Choose one rating at a time. Each dot is one answer.
+  A gap means you skipped the question. Select **View check-ins** for dates and answers or
+  **About this rating** to see the question and scale.
+- **Health** (`/health`) shows watch status and links to **Past readings** (`/features`) and
+  **Past requests** (`/requests`). Open a saved reading at `/features/:id`.
+- **Settings** (`/settings`) starts with **Diary access** for a new device. After enrollment,
+  open **Reminders**, **Watch connection** or **Research study** for more options.
+
+The [router](../../apps/frontend/src/router/AppRouter.tsx) keeps earlier links working.
+`/dashboard` opens Trends and `/features/:id/mood-label` opens the saved reading in read-only
+mode. Unknown paths open the `NotFound` screen.
 
 ## Quick Capture
 
-**Check in** opens a focused screen from the header. The first rating or detail starts the
-observation. Saving fixes the answer time and event ID. No notification permission or
+**Check in** opens a focused screen (`/capture/:promptId?`) without the bottom tabs. Use the
+question mark beside any question for an explanation. Tap a number to see its meaning and tap
+it again to clear it. Expand **Emotions, context and notes** to add optional details.
+
+The first answer, including an optional detail, sets the observation time. You can read
+help before then. Saving fixes the answer time and event ID. No notification permission or
 wearable account is required. Personal check-ins may be partial. A prompted response requires
 all four ratings and keeps its prompt ID and questionnaire version across retries.
 
@@ -39,7 +42,7 @@ Check small displays and large text. These are manual checks beyond the Jest sui
 ## Check-in reminders
 
 After [owner enrollment](#server-address-and-owner-access) on Android or iOS, open
-**Settings** and choose **Set up reminders** under **Check-in reminders**. Reminders start
+**Settings → Reminders** and choose **Set up reminders**. Reminders start
 off. Choose one to three non-overlapping windows in local 24-hour time, then select
 **Turn on reminders** and allow notifications. The defaults are 08:00–11:00, 12:00–15:00
 and 17:00–20:00, with quiet hours from 22:00 to 07:00. Each window must end the same day
@@ -73,35 +76,38 @@ upload. Up to 40 submissions can wait per server. If the queue is full, keep the
 reconnect and let other entries sync, then tap **Retry save**. Unsaved drafts do not survive a restart.
 The web client, corrections to sent entries and prompt skips require a connection.
 
-- **Pending** means the response is saved on this device. Reopen the app and keep it in
-  the foreground to resume [automatic retries](../../apps/frontend/src/offline/queue.ts).
+- **Waiting to sync** means the response is saved on this device. Expand the card in
+  **Diary** for actions. Keep the app in the foreground while online to resume
+  [automatic retries](../../apps/frontend/src/offline/queue.ts).
   The app checks API availability during outages without sending answers or the owner key.
-- **Sent** means the server has the entry. Its completeness and any wearable processing
-  are separate. The app removes the local submission after a matching receipt.
+- After the server confirms a save, the entry appears under its date in **Diary**. The
+  app removes the local submission after a matching receipt. The entry can still be partial.
 - **Retry needed** means automatic attempts have stopped. Check connectivity and tap
-  **Retry sync**. For access errors, verify the key in **Settings**. For a rejected response,
-  update the app before retrying. If a prompt conflicts, check sent entries first.
+  **Retry sync**. For access errors, verify the key in **Settings → Diary access**.
+  For a rejected response, update the app before retrying. If a prompt conflicts, check
+  sent entries first.
 - **Delete** then **Delete copy** removes the pending submission and stops future retries.
   If the server received it before a connection dropped, delete the sent entry separately.
 
 ## Wearable sync and history
 
-After owner enrollment, **Settings → Wearable sync** loads the authenticated
+**Health** and **Settings → Watch connection** use the authenticated
 [wearable status](../backend/README.md#wearable-status). **Refresh status** checks local setup.
-The app handles disconnected, migration required, invalid settings, demo and connected states.
-For **Invalid settings**, check the server startup log for the [Google Health fields](../backend/README.md#startup-configuration)
-to fix. Keep provider secrets on the server. If the lookup fails, use **Try again** or verify
-the owner key. Check-ins work without a wearable.
+For **Setup needed**, check the server startup log for the
+[Google Health fields](../backend/README.md#startup-configuration) to fix. Keep provider secrets
+on the server. If the lookup fails, use **Try again** or verify the owner key.
 
-Fitbit setup and sync have ended. An existing connection will require fresh consent when
-[Google Health access](https://github.com/peterbucci/mood-platform/issues/131) is available.
-Dashboard, Requests and Features still display older records. The
-[history hook](../../apps/frontend/src/hooks/useRequestHistory.ts) loads previous requests
-without polling the retired queue. Use Diary for new observations.
+**Reconnect later** means the server detected an earlier Fitbit setup. Fitbit sync has ended.
+[Google Health access](https://github.com/peterbucci/mood-platform/issues/131) will require
+fresh consent. Live sync and coverage reports are unavailable. Check-ins work without a watch.
+
+The [history list](../../apps/frontend/src/components/features/HistoryList.tsx) pages through
+past readings and requests on demand. The app neither creates nor polls requests. Both lists
+are read-only. A request with a saved reading opens that reading. Historical mood labels
+remain unscored and stay out of Trends.
 
 Planned work covers [diary summaries](https://github.com/peterbucci/mood-platform/issues/133),
-[four rating trends](https://github.com/peterbucci/mood-platform/issues/134),
-[Health Data navigation](https://github.com/peterbucci/mood-platform/issues/147) and
+[date-range trends](https://github.com/peterbucci/mood-platform/issues/134) and
 [entry-specific sensor details](https://github.com/peterbucci/mood-platform/issues/148).
 
 ## Frontend API Client And Environment Config
@@ -140,12 +146,13 @@ use a trusted HTTPS endpoint.
 
 1. Configure [owner access on the server](../backend/owner-access.md). Never set an Expo
    environment variable for the key or include it in a deep link.
-2. In **Settings → Owner access**, confirm the server address. Enter the key in the masked
+2. In **Settings → Diary access**, confirm the server address. Enter the key in the masked
    field and choose **Verify and save**. The app checks `GET /owner/session` with a bearer
    header and requires a 204 response before replacing a saved key. A rejected key leaves
    the previous credential intact. Requests to private routes use the same header.
 3. After server rotation, repeat enrollment with the new key on each authorized device.
-   **Forget key** removes the local credential, pauses uploads and turns reminders off.
+   **Forget key** removes the local credential, clears unsaved drafts, pauses uploads and
+   turns reminders off.
    Rotate the key on the server to revoke access for a lost device.
 
 Expo SecureStore holds the key on iOS and Android. Web sessions keep it only in memory and
@@ -178,7 +185,7 @@ running emulator or boots the first available Android virtual device. It applies
 same installation check to that emulator only.
 
 The `mood-platform-diary` Docker project has its own test database. ADB forwards the API
-on port 8000 and Metro on port 8082. Confirm that **Settings → Owner access** shows
+on port 8000 and Metro on port 8082. Confirm that **Settings → Diary access** shows
 `http://127.0.0.1:8000` before enrolling. Use synthetic entries only. Press Ctrl+C to
 stop Metro and release the USB forwards. To stop the test backend and keep the database,
 run `python .\scripts\start_local.py --stop`.
