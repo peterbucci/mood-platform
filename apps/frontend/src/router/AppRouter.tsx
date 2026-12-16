@@ -8,6 +8,7 @@ import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import AppLayout from "../components/layout/AppLayout";
+import DiaryAccess from "../components/layout/DiaryAccess";
 import DiaryEntryPage from "../pages/DiaryEntryPage";
 import DiaryPage from "../pages/DiaryPage";
 import FeatureDetailPage from "../pages/FeatureDetailPage";
@@ -19,8 +20,9 @@ import RequestsPage from "../pages/RequestsPage";
 import SettingsPage from "../pages/SettingsPage";
 import TrendsPage from "../pages/TrendsPage";
 import ReminderProvider from "../reminders/ReminderProvider";
-import { defaultStart, type StartDestination } from "./destinations";
-import { readStart } from "./startPreference";
+import type { ReminderParams } from "../reminders/model";
+import { defaultStart } from "./destinations";
+import { prefixes, resolveLaunch, type Launch } from "./launch";
 
 export type RootStackParamList = {
   Dashboard: undefined;
@@ -38,7 +40,7 @@ export type RootStackParamList = {
 const Stack = createNativeStackNavigator<RootStackParamList>();
 
 export const linking: LinkingOptions<RootStackParamList> = {
-  prefixes: ["mood-platform://", "http://localhost:19006"],
+  prefixes,
   config: {
     initialRouteName: defaultStart,
     screens: {
@@ -77,53 +79,63 @@ const SettingsScreen = withAppLayout(SettingsPage);
 const NotFoundScreen = withAppLayout(NotFoundPage);
 
 export default function AppRouter() {
+  return (
+    <SafeAreaProvider>
+      <DiaryAccess>
+        <EnrolledRouter />
+      </DiaryAccess>
+    </SafeAreaProvider>
+  );
+}
+
+function EnrolledRouter() {
   const navigation = useNavigationContainerRef<RootStackParamList>();
-  const [start, setStart] = useState<StartDestination>();
+  const [launch, setLaunch] = useState<Launch>();
   const [ready, setReady] = useState(false);
   useEffect(() => {
     let mounted = true;
-    void readStart()
-      .catch<StartDestination>(() => defaultStart)
-      .then((name) => {
-        if (mounted) setStart(name);
-      });
+    void resolveLaunch().then((result) => {
+      if (mounted) setLaunch(result);
+    });
     return () => {
       mounted = false;
     };
   }, []);
 
   const open = useCallback(
-    (params: { promptId: string; questionnaireVersion: string }) => {
+    (params: ReminderParams) => {
       navigation.navigate("QuickCapture", params);
     },
     [navigation]
   );
-  // Supply only the stack default. An explicit incoming link still owns its route and history.
-  if (!start) return null;
+  if (!launch) return null;
   return (
-    <SafeAreaProvider>
-      <ReminderProvider ready={ready} open={open}>
-        <NavigationContainer ref={navigation} onReady={() => setReady(true)} linking={linking}>
-          <Stack.Navigator initialRouteName={start} screenOptions={{ headerShown: false }}>
-            <Stack.Group screenOptions={{ animation: "none" }}>
-              <Stack.Screen name="Diary" component={DiaryScreen} />
-              <Stack.Screen name="Dashboard" component={DashboardScreen} />
-              <Stack.Screen name="Health" component={HealthScreen} />
-              <Stack.Screen name="Settings" component={SettingsScreen} />
-            </Stack.Group>
-            <Stack.Screen name="DiaryEntry" component={DiaryEntryScreen} />
-            <Stack.Screen
-              name="QuickCapture"
-              component={QuickCapturePage}
-              getId={({ params }) => params?.promptId}
-            />
-            <Stack.Screen name="Requests" component={RequestsScreen} />
-            <Stack.Screen name="Features" component={FeaturesScreen} />
-            <Stack.Screen name="FeatureDetail" component={FeatureDetailScreen} />
-            <Stack.Screen name="NotFound" component={NotFoundScreen} />
-          </Stack.Navigator>
-        </NavigationContainer>
-      </ReminderProvider>
-    </SafeAreaProvider>
+    <ReminderProvider ready={ready} open={open} consumedId={launch.consumedId}>
+      <NavigationContainer
+        ref={navigation}
+        onReady={() => setReady(true)}
+        linking={{ ...linking, getInitialURL: () => launch.url }}
+        initialState={launch.initialState}
+      >
+        <Stack.Navigator initialRouteName={launch.start} screenOptions={{ headerShown: false }}>
+          <Stack.Group screenOptions={{ animation: "none" }}>
+            <Stack.Screen name="Diary" component={DiaryScreen} />
+            <Stack.Screen name="Dashboard" component={DashboardScreen} />
+            <Stack.Screen name="Health" component={HealthScreen} />
+            <Stack.Screen name="Settings" component={SettingsScreen} />
+          </Stack.Group>
+          <Stack.Screen name="DiaryEntry" component={DiaryEntryScreen} />
+          <Stack.Screen
+            name="QuickCapture"
+            component={QuickCapturePage}
+            getId={({ params }) => params?.promptId}
+          />
+          <Stack.Screen name="Requests" component={RequestsScreen} />
+          <Stack.Screen name="Features" component={FeaturesScreen} />
+          <Stack.Screen name="FeatureDetail" component={FeatureDetailScreen} />
+          <Stack.Screen name="NotFound" component={NotFoundScreen} />
+        </Stack.Navigator>
+      </NavigationContainer>
+    </ReminderProvider>
   );
 }

@@ -1,12 +1,17 @@
 import { act, render } from "@testing-library/react-native";
 import { isRunningInExpoGo } from "expo";
-import { Platform } from "react-native";
+import { AppState, Platform } from "react-native";
 
 import { ReminderController } from "./controller";
-import { notificationDriver } from "./notifications";
+import { readLaunchReminder } from "./launch";
+import type { Reminder, ReminderParams } from "./model";
+import { notificationDriver, observeReminders } from "./notifications";
 import ReminderProvider from "./ReminderProvider";
+import { defaultPreferences } from "./schedule";
+import { readReminders } from "./storage";
 
 jest.mock("./controller", () => ({ ReminderController: jest.fn() }));
+jest.mock("./storage", () => ({ readReminders: jest.fn() }));
 jest.mock("expo", () => ({ isRunningInExpoGo: jest.fn() }));
 jest.mock(
   "expo-notifications",
@@ -35,6 +40,8 @@ const native = jest.requireMock("expo-notifications");
 const identifier = "mood-check-in-example";
 const date = Date.parse("2026-12-15T15:30:00Z");
 const notification = { date, request: { identifier } };
+const response = { notification, actionIdentifier: "open" };
+const params = { promptId: "example", questionnaireVersion: "original" };
 
 beforeEach(() => {
   jest.resetAllMocks();
@@ -137,15 +144,109 @@ it("schedules a neutral one-shot reminder and isolates other notifications", asy
   expect(native.cancelScheduledNotificationAsync).toHaveBeenCalledWith(identifier);
 });
 
-it("opens one draft for a launch plus repeated taps and never infers delivery from a tap", async () => {
+describe("launch reminder", () => {
+  const event: Reminder = {
+    prompt_id: "example",
+    questionnaire_version: "original",
+    time_zone: "UTC",
+    window: 1,
+    day: "2026-12-15",
+    scheduled_at: new Date(date).toISOString(),
+    armed: true,
+    dirty: false
+  };
+  const snapshot = {
+    deviceId: "device",
+    preferences: { ...defaultPreferences("seed"), enabled: true },
+    events: [event]
+  };
+
+  beforeEach(() => {
+    jest.spyOn(Date, "now").mockReturnValue(date);
+    native.getLastNotificationResponse.mockReturnValue(response);
+    jest.mocked(readReminders).mockResolvedValue(snapshot);
+  });
+
+  it("uses the original questionnaire without consuming the tap or starting reminders", async () => {
+    expect(await readLaunchReminder()).toEqual({ id: "example", params });
+    expect(native.clearLastNotificationResponse).not.toHaveBeenCalled();
+    expect(native.getPermissionsAsync).not.toHaveBeenCalled();
+    expect(ReminderController).not.toHaveBeenCalled();
+    expect(event.started_at).toBeUndefined();
+    expect(event.delivered_at).toBeUndefined();
+  });
+
+  it.each([
+    null,
+    { ...response, actionIdentifier: "other" },
+    { ...response, notification: { request: { identifier: "other" } } },
+    { ...response, notification: { request: { identifier: "mood-check-in-" } } }
+  ])("skips protected storage for an unrelated or missing tap %p", async (tap) => {
+    native.getLastNotificationResponse.mockReturnValue(tap);
+    expect(await readLaunchReminder()).toEqual({});
+    expect(readReminders).not.toHaveBeenCalled();
+  });
+
+  it("skips protected storage if native notifications are unavailable", async () => {
+    native.getLastNotificationResponse.mockImplementation(() => {
+      throw new Error("unavailable");
+    });
+    expect(await readLaunchReminder()).toEqual({});
+    expect(readReminders).not.toHaveBeenCalled();
+  });
+
+  it("skips native notifications and protected storage on web", async () => {
+    jest.replaceProperty(Platform, "OS", "web");
+    expect(await readLaunchReminder()).toEqual({});
+    expect(native.getLastNotificationResponse).not.toHaveBeenCalled();
+    expect(readReminders).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { prompt_id: "different" },
+    { armed: false },
+    { cancelled_at: event.scheduled_at },
+    { finished: true },
+    { scheduled_at: "2026-12-16T15:30:00Z" },
+    { scheduled_at: "2026-11-01T15:30:00Z" }
+  ])("suppresses a replay of an ineligible tap for %p", async (changes) => {
+    jest
+      .mocked(readReminders)
+      .mockResolvedValue({ ...snapshot, events: [{ ...event, ...changes }] });
+    expect(await readLaunchReminder()).toEqual({ id: "example" });
+  });
+
+  it.each([null, { ...snapshot, preferences: defaultPreferences("seed") }])(
+    "suppresses replays for absent or disabled schedules %#",
+    async (schedule) => {
+      jest.mocked(readReminders).mockResolvedValue(schedule);
+      expect(await readLaunchReminder()).toEqual({ id: "example" });
+    }
+  );
+
+  it("suppresses replays if the schedule is unreadable", async () => {
+    jest.mocked(readReminders).mockRejectedValue(new Error("unavailable"));
+    expect(await readLaunchReminder()).toEqual({ id: "example" });
+  });
+
+  it("recognizes observed delivery even if the clock moved back", async () => {
+    jest.mocked(Date.now).mockReturnValue(date - 1000);
+    jest.mocked(readReminders).mockResolvedValue({
+      ...snapshot,
+      events: [{ ...event, delivered_at: event.scheduled_at }]
+    });
+    expect(await readLaunchReminder()).toEqual({ id: "example", params });
+  });
+});
+
+function mockController(result: ReminderParams) {
+  jest.spyOn(AppState, "addEventListener").mockReturnValue({ remove: jest.fn() });
   const remove = jest.fn();
   native.addNotificationReceivedListener.mockReturnValue({ remove });
   native.addNotificationResponseReceivedListener.mockReturnValue({ remove });
-  const response = { notification, actionIdentifier: "open" };
   native.getLastNotificationResponse.mockReturnValue(response);
-  const params = { promptId: "example", questionnaireVersion: "v1" };
   const controller = {
-    open: jest.fn().mockResolvedValue(params),
+    open: jest.fn().mockResolvedValue(result),
     record: jest.fn(),
     resume: jest.fn(),
     pause: jest.fn()
@@ -153,6 +254,55 @@ it("opens one draft for a launch plus repeated taps and never infers delivery fr
   jest
     .mocked(ReminderController)
     .mockImplementation(() => controller as unknown as ReminderController);
+  return { controller, remove };
+}
+
+it("leaves a pending tap for the next listener when the first unmounts immediately", async () => {
+  mockController(params);
+  const discarded = jest.fn();
+  const active = jest.fn();
+  const unsubscribe = observeReminders(discarded, jest.fn());
+  const stale = native.addNotificationResponseReceivedListener.mock.calls[0][0];
+  unsubscribe();
+  const stop = observeReminders(active, jest.fn());
+  stale(response);
+  await Promise.resolve();
+  expect(discarded).not.toHaveBeenCalled();
+  expect(active).toHaveBeenCalledWith("example");
+  expect(native.clearLastNotificationResponse).toHaveBeenCalledTimes(1);
+  stop();
+});
+
+it("acknowledges a consumed tap only when ready and preserves a newer tap until handled", async () => {
+  const next = { ...params, promptId: "next" };
+  const { controller } = mockController(next);
+  const navigate = jest.fn();
+  const provider = (ready: boolean) => (
+    <ReminderProvider ready={ready} consumedId="example" open={navigate}>
+      {null}
+    </ReminderProvider>
+  );
+  const screen = await render(provider(false));
+  expect(native.clearLastNotificationResponse).not.toHaveBeenCalled();
+  await screen.rerender(provider(true));
+  expect(native.clearLastNotificationResponse).toHaveBeenCalledTimes(1);
+  expect(controller.open).not.toHaveBeenCalled();
+
+  const tapped = native.addNotificationResponseReceivedListener.mock.calls[0][0];
+  const newer = { ...response, notification: { request: { identifier: "mood-check-in-next" } } };
+  native.getLastNotificationResponse.mockReturnValue(newer);
+  await act(async () => tapped(response));
+  expect(native.clearLastNotificationResponse).toHaveBeenCalledTimes(1);
+  await act(async () => tapped(newer));
+  expect(native.clearLastNotificationResponse).toHaveBeenCalledTimes(2);
+  expect(controller.open).toHaveBeenCalledTimes(1);
+  expect(controller.open).toHaveBeenCalledWith("next");
+  expect(navigate).toHaveBeenCalledWith(next);
+  await screen.unmount();
+});
+
+it("opens one draft for a launch plus repeated taps and never infers delivery from a tap", async () => {
+  const { controller, remove } = mockController(params);
   const navigate = jest.fn();
   const screen = await render(
     <ReminderProvider ready open={navigate}>

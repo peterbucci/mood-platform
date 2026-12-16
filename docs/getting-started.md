@@ -120,9 +120,10 @@ database, Google Health checks and worker limits. No mode starts live sync in th
 
 ## Try a synthetic check-in
 
-1. With the API ready, open the app on **Diary**. Tap **Settings** at the bottom, open
-   **Diary access** and confirm the server address. Enter the private `OWNER_API_KEY` from
-   the server's root `.env` file and tap **Verify and save**. Use synthetic records only.
+1. With the API ready, open the app. On **Connect your diary**, confirm the server address.
+   Enter the private `OWNER_API_KEY` from the server's root `.env` file and tap **Verify and save**.
+   The app continues to **Diary** on first use unless you opened a link. An enrolled phone
+   skips this step. Reloading a browser tab requires the key again. Use synthetic records only.
 2. Tap **Check in** at the top. Open the question mark beside a rating, pick a number and
    tap **Save check-in**. Once the entry syncs, open it in **Diary**. Check the answer and
    expand **Entry details**. In **Trends**, choose the same rating to see your example.
@@ -137,6 +138,17 @@ database, Google Health checks and worker limits. No mode starts live sync in th
 Fitbit sync has ended. Keep existing history and the original encryption key. Google Health
 will require fresh consent when it becomes available. No wearable credentials are needed for
 the [synthetic replay tests](backend/README.md#test-with-synthetic-data).
+
+## Test the start screen
+
+On the enrolled test phone, select **Settings → Start screen → Check in**. Close the app
+completely and reopen it. Tap **Cancel** or use Android's Back gesture before answering
+and confirm you reach **Diary**. Open **Check in** again, pick a sample rating and switch
+to another app. Return to confirm your draft is still there. Tap **Cancel** and restore
+**Diary** as the start screen.
+
+On the web, reload `/trends` on the test site. Confirm **Connect your diary** appears first.
+Enter the test key and tap **Verify and save** to confirm you return to **Trends**.
 
 ## Test local reminders
 

@@ -16,21 +16,25 @@ as having full read, update and delete access. There are no user signups or per-
    emulator's host alias. Keep the database, Redis, worker and raw API ports on a private network.
    Disable request body and authorization logging. Strip query strings from access logs because
    provider callbacks can carry short-lived codes.
-3. Open **Settings → Diary access**, enter the key from a private channel and select
-   **Verify and save**. The client checks `GET /owner/session` with the proposed credential.
-   A successful check returns 204 with no data. It creates no cookie or secondary token.
+3. On **Connect your diary**, confirm the server address under **Diary access**. Enter the
+   key from a private channel and select **Verify and save**. The client checks
+   `GET /owner/session` with the proposed credential. A successful check returns 204 with
+   no data and the app continues automatically. It creates no cookie or secondary token.
 4. The native client keeps the credential in Expo SecureStore, scoped to the configured API
-   base URL. The web client holds it in memory for the current session only. Re-enroll after
-   changing the server address. **Forget key** removes local access, clears unsaved drafts,
+   base URL. The web client holds it in memory until you reload or close the tab. The app
+   asks for the key again if it cannot read one for the configured server. An enrolled phone
+   can open the app offline. The API still authenticates each private request.
+   In **Settings → Diary access**, **Forget key** removes local access, clears unsaved drafts,
    turns off local reminders and pauses uploads. It leaves existing server history in place.
    [Saved pending entries](../frontend/README.md#offline-check-ins) stay protected on the
    device and can resume after verifying a key for the same server. Keep each server URL
    dedicated to one owner.
 
 To rotate or revoke a lost device, replace the server key with a fresh value, restart every
-API process (for Compose, `docker compose up -d --force-recreate api`) and re-enroll trusted
-devices. Keep the owner UUID and settings encryption key unchanged. Confirm the previous
-credential receives 401 and the replacement receives 204 at `GET /owner/session`.
+API process (for Compose, `docker compose up -d --force-recreate api`) and verify the new key in
+**Settings → Diary access** on trusted devices. Keep the owner UUID and settings encryption
+key unchanged. Confirm the previous credential receives 401 and the replacement receives
+204 at `GET /owner/session`.
 
 ## HTTP contract
 

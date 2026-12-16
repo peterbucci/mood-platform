@@ -8,7 +8,25 @@ const prefix = "mood-check-in-";
 const channelId = "check-ins";
 const idFor = (promptId: string) => prefix + promptId;
 const promptOf = (identifier: string) =>
-  identifier.startsWith(prefix) ? identifier.slice(prefix.length) : null;
+  typeof identifier === "string" && identifier.startsWith(prefix)
+    ? identifier.slice(prefix.length)
+    : null;
+
+function tappedId(response: Notifications.NotificationResponse | null) {
+  if (response?.actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER) return null;
+  const id = promptOf(response.notification?.request?.identifier);
+  return id?.trim() ? id : null;
+}
+
+export function lastReminderId(): string | null {
+  if (Platform.OS === "web") return null;
+  try {
+    return tappedId(Notifications.getLastNotificationResponse());
+  } catch {
+    // The app still supports personal check-ins without native notifications.
+    return null;
+  }
+}
 
 async function androidChannel() {
   try {
@@ -87,16 +105,27 @@ export function observeReminders(
     if (id && Number.isFinite(at.getTime()) && notification.date > 0)
       delivery(id, at.toISOString());
   });
-  const tapped = (response: Notifications.NotificationResponse) => {
-    const id = promptOf(response.notification.request.identifier);
-    if (!id || response.actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER) return;
+  let active = true;
+  const tapped = (id: string | null) => {
+    if (!active || !id) return;
     open(id);
-    Notifications.clearLastNotificationResponse();
+    // A delayed callback must not clear a newer tap waiting in Expo.
+    if (lastReminderId() !== id) return;
+    try {
+      Notifications.clearLastNotificationResponse();
+    } catch {
+      // The provider still suppresses duplicate callbacks in this session.
+    }
   };
-  const response = Notifications.addNotificationResponseReceivedListener(tapped);
-  const launch = Notifications.getLastNotificationResponse();
-  if (launch) tapped(launch);
+  const response = Notifications.addNotificationResponseReceivedListener((event) =>
+    tapped(tappedId(event))
+  );
+  // Subscribe first. Only the surviving effect should consume a queued tap on a Strict Mode remount.
+  void Promise.resolve().then(() => {
+    if (active) tapped(lastReminderId());
+  });
   return () => {
+    active = false;
     received.remove();
     response.remove();
     Notifications.setNotificationHandler(null);

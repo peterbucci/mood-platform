@@ -3,13 +3,14 @@ import { AppState, Platform } from "react-native";
 
 import { ReminderContext } from "../hooks/useReminders";
 import { ReminderController } from "./controller";
-import type { ReminderView } from "./model";
+import type { ReminderParams, ReminderView } from "./model";
 import { notificationDriver, observeReminders } from "./notifications";
 
 type Props = {
   children: ReactNode;
   ready: boolean;
-  open: (params: { promptId: string; questionnaireVersion: string }) => void;
+  open: (params: ReminderParams) => void;
+  consumedId?: string;
 };
 
 function localDay() {
@@ -22,7 +23,7 @@ function localDay() {
   ].join("/");
 }
 
-export default function ReminderProvider({ children, ready, open }: Props) {
+export default function ReminderProvider({ children, ready, open, consumedId }: Props) {
   const [view, setView] = useState<ReminderView>({ preferences: null, status: "loading" });
   const [controller] = useState(() =>
     Platform.OS === "web" ? null : new ReminderController(notificationDriver, setView)
@@ -33,7 +34,7 @@ export default function ReminderProvider({ children, ready, open }: Props) {
     let mounted = true;
     let active = true;
     let day = localDay();
-    const opening = new Set<string>();
+    const opening = new Set<string>(consumedId ? [consumedId] : []);
     const activate = () => {
       day = localDay();
       active = true;
@@ -72,7 +73,7 @@ export default function ReminderProvider({ children, ready, open }: Props) {
       app.remove();
       unsubscribe();
     };
-  }, [controller, ready, open]);
+  }, [controller, ready, open, consumedId]);
 
   if (!controller) return <>{children}</>;
   return (

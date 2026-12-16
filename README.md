@@ -9,9 +9,9 @@ without a watch, a provider account or a running background worker.
 1. Follow [setup](docs/getting-started.md) with an isolated database and synthetic data.
    Upgrade the schema and [configure owner access](docs/backend/owner-access.md). Older
    clients need the new bearer credential before they can access private routes.
-2. The app opens to **Diary** by default. Select **Settings** at the bottom, open **Diary access**,
-   verify the server address and enroll the device. To change where the app opens, choose
-   **Start screen** in Settings.
+2. On **Connect your diary**, check the server address, enter your private owner key and
+   tap **Verify and save**. The app continues automatically to **Diary** by default.
+   Choose a different [start screen](docs/frontend/README.md#choose-a-start-screen) in Settings.
 3. Choose **Check in** at the top. Rate pleasantness, activation, energy and stress from 1 to 7.
    Tap the question mark for help. A personal entry can be partial. A reminder requires all
    four answers or an explicit skip.

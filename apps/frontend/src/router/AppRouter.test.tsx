@@ -1,7 +1,11 @@
 import { getStateFromPath } from "@react-navigation/native";
 import { act, fireEvent, render } from "@testing-library/react-native";
 import * as SecureStore from "expo-secure-store";
-import { Dimensions, Linking } from "react-native";
+import { BackHandler, Dimensions, Linking } from "react-native";
+import { apiGet, apiPost, verifyAndSaveOwnerKey } from "../api/client";
+import { readOwnerKey } from "../api/ownerKey";
+import { readLaunchReminder } from "../reminders/launch";
+import { lastReminderId } from "../reminders/notifications";
 import AppRouter, { linking } from "./AppRouter";
 import { saveStart } from "./startPreference";
 
@@ -14,17 +18,29 @@ jest.mock(
   "react-native-safe-area-context",
   () => require("react-native-safe-area-context/jest/mock").default
 );
+jest.mock("../api/ownerKey", () => ({ readOwnerKey: jest.fn() }));
+jest.mock("../api/client", () => ({
+  verifyAndSaveOwnerKey: jest.fn(),
+  apiGet: jest.fn(),
+  apiPost: jest.fn()
+}));
+jest.mock("../reminders/launch", () => ({ readLaunchReminder: jest.fn() }));
+jest.mock("../reminders/notifications", () => ({ lastReminderId: jest.fn() }));
+const mockProvider = jest.fn();
 jest.mock(
   "../reminders/ReminderProvider",
   () =>
-    ({ children }: { children: unknown }) =>
-      children
+    ({ children, consumedId }: { children: unknown; consumedId?: string }) => {
+      mockProvider(consumedId);
+      return children;
+    }
 );
 // Leave the real stack, layout, tabs and back action in place. Pages have their own API tests.
 jest.mock("../pages/DiaryPage", () => () => null);
 jest.mock("../pages/TrendsPage", () => () => null);
 jest.mock("../pages/SettingsPage", () => () => null);
-jest.mock("../pages/HealthPage", () => () => null);
+const mockHealth = jest.fn(() => null);
+jest.mock("../pages/HealthPage", () => () => mockHealth());
 jest.mock("../pages/DiaryEntryPage", () => () => null);
 jest.mock("../pages/FeaturesPage", () => () => null);
 jest.mock("../pages/FeatureDetailPage", () => () => null);
@@ -33,10 +49,13 @@ jest.mock("../pages/QuickCapturePage", () => () => {
   const React = require("react");
   const { Pressable, Text } = require("react-native");
   const navigation = require("@react-navigation/native").useNavigation();
+  const { params } = require("@react-navigation/native").useRoute();
   const { View } = require("react-native");
   return React.createElement(
     View,
     null,
+    params?.promptId &&
+      React.createElement(Text, null, params.promptId + " / " + params.questionnaireVersion),
     React.createElement(
       Pressable,
       { onPress: () => navigation.goBack() },
@@ -52,6 +71,11 @@ jest.mock("../pages/QuickCapturePage", () => () => {
 
 const read = jest.mocked(SecureStore.getItemAsync);
 beforeEach(() => {
+  jest.clearAllMocks();
+  jest.spyOn(Linking, "getInitialURL").mockResolvedValue(null);
+  jest.mocked(readOwnerKey).mockResolvedValue("a".repeat(32));
+  jest.mocked(readLaunchReminder).mockResolvedValue({});
+  jest.mocked(lastReminderId).mockReturnValue(null);
   read.mockReset().mockResolvedValue(null);
 });
 afterEach(() => {
@@ -117,7 +141,8 @@ it("applies each saved choice on a fresh mount, without changing the current scr
     await screen.unmount();
     screen = await render(<AppRouter />);
     if (name === "QuickCapture") {
-      expect(await screen.findByText("Cancel check-in")).toBeTruthy();
+      await fireEvent.press(await screen.findByText("Cancel check-in"));
+      expect(screen.getByRole("tab", { name: "Diary", selected: true })).toBeTruthy();
     } else {
       expect(await screen.findByRole("tab", { name: label, selected: true })).toBeTruthy();
       expect(screen.getByRole("button", { name: "Check in" })).toBeTruthy();
@@ -126,14 +151,98 @@ it("applies each saved choice on a fresh mount, without changing the current scr
   }
 }, 90000);
 
-it("keeps a linked diary entry and its back button ahead of the saved tab", async () => {
+it("waits for successful enrollment and then resumes the linked entry", async () => {
+  jest.mocked(readOwnerKey).mockResolvedValue(null);
+  jest
+    .mocked(verifyAndSaveOwnerKey)
+    .mockRejectedValueOnce(new Error("Invalid"))
+    .mockResolvedValue(undefined);
   read.mockResolvedValue("Health");
-  jest.spyOn(Linking, "getInitialURL").mockResolvedValue("mood-platform://diary/one");
+  jest.mocked(Linking.getInitialURL).mockResolvedValue("mood-platform://diary/one");
   const screen = await render(<AppRouter />);
+  expect(await screen.findByText("Connect your diary")).toBeTruthy();
+  expect(screen.queryByRole("tab")).toBeNull();
+  expect(screen.queryByRole("header", { name: "Entry" })).toBeNull();
+  expect(readLaunchReminder).not.toHaveBeenCalled();
+  await fireEvent.changeText(screen.getByLabelText("Owner key"), "b".repeat(32));
+  await fireEvent.press(screen.getByText("Verify and save"));
+  expect(await screen.findByText("Could not update owner access.")).toBeTruthy();
+  expect(mockProvider).not.toHaveBeenCalled();
+  await fireEvent.changeText(screen.getByLabelText("Owner key"), "a".repeat(32));
+  await fireEvent.press(screen.getByText("Verify and save"));
   expect(await screen.findByRole("header", { name: "Entry" })).toBeTruthy();
+  expect(read).not.toHaveBeenCalled();
+  expect(mockHealth).not.toHaveBeenCalled();
   await fireEvent.press(screen.getByRole("button", { name: "Back" }));
   expect(screen.getByRole("tab", { name: "Diary", selected: true })).toBeTruthy();
 });
+
+it("keeps private screens closed when the owner key cannot be read", async () => {
+  jest.mocked(readOwnerKey).mockRejectedValueOnce(new Error("Locked"));
+  const screen = await render(<AppRouter />);
+  expect(await screen.findByText("Unable to read the key on this device.")).toBeTruthy();
+  expect(screen.getByLabelText("Owner key")).toBeTruthy();
+  expect(mockProvider).not.toHaveBeenCalled();
+  expect(read).not.toHaveBeenCalled();
+});
+
+it("gives an explicit check-in link priority over an old tap and a saved tab", async () => {
+  read.mockResolvedValue("Health");
+  jest.mocked(lastReminderId).mockReturnValue("old");
+  jest
+    .mocked(Linking.getInitialURL)
+    .mockResolvedValue("mood-platform://capture/linked?questionnaireVersion=v1");
+  const screen = await render(<AppRouter />);
+  expect(await screen.findByText("linked / v1")).toBeTruthy();
+  expect(mockProvider).toHaveBeenCalledWith("old");
+  expect(readLaunchReminder).not.toHaveBeenCalled();
+  expect(read).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByText("Cancel check-in"));
+  expect(screen.getByRole("tab", { name: "Diary", selected: true })).toBeTruthy();
+});
+
+it("opens a scheduled check-in directly, then drops prompt details after Back", async () => {
+  read.mockResolvedValue("Health");
+  jest.mocked(readLaunchReminder).mockResolvedValue({
+    id: "response",
+    params: { promptId: "scheduled", questionnaireVersion: "v2" }
+  });
+  const back = jest.spyOn(BackHandler, "addEventListener");
+  const screen = await render(<AppRouter />);
+  expect(await screen.findByText("scheduled / v2")).toBeTruthy();
+  expect(mockProvider).toHaveBeenCalledWith("response");
+  expect(read).not.toHaveBeenCalled();
+  expect(mockHealth).not.toHaveBeenCalled();
+  expect(apiGet).not.toHaveBeenCalled();
+  expect(apiPost).not.toHaveBeenCalled();
+  const hardwareBack = back.mock.calls.find(([event]) => event === "hardwareBackPress")?.[1];
+  await act(async () => {
+    expect(hardwareBack?.({ type: "hardwareBackPress", timeStamp: 1 })).toBe(true);
+  });
+  expect(screen.getByRole("tab", { name: "Diary", selected: true })).toBeTruthy();
+  await fireEvent.press(screen.getByRole("button", { name: "Check in" }));
+  expect(screen.getByText("Cancel check-in")).toBeTruthy();
+  expect(screen.queryByText("scheduled / v2")).toBeNull();
+});
+
+it("ignores a stale reminder and opens the selected tab", async () => {
+  jest.mocked(readLaunchReminder).mockResolvedValue({ id: "expired" });
+  read.mockResolvedValue("Settings");
+  const screen = await render(<AppRouter />);
+  expect(await screen.findByRole("tab", { name: "Settings", selected: true })).toBeTruthy();
+  expect(mockProvider).toHaveBeenCalledWith("expired");
+});
+
+it.each([null, "Requests", "Features", "{bad", "DiaryEntry"])(
+  "opens Diary for a missing or unsupported start value %p",
+  async (value) => {
+    read.mockResolvedValue(value);
+    const screen = await render(<AppRouter />);
+    expect(await screen.findByRole("tab", { name: "Diary", selected: true })).toBeTruthy();
+    expect(apiGet).not.toHaveBeenCalled();
+    expect(apiPost).not.toHaveBeenCalled();
+  }
+);
 
 it("opens Diary when storage is unavailable", async () => {
   read.mockRejectedValueOnce(new Error("Locked"));
