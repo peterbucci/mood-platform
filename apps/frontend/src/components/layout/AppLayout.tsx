@@ -5,9 +5,10 @@ import { ScrollView, StyleSheet, useWindowDimensions, View } from "react-native"
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import type { RootStackParamList } from "../../router/AppRouter";
+import { tabs, type TabName } from "../../router/destinations";
 import { colors, spacing } from "../../theme";
 import Header from "./Header";
-import Navigation, { tabs, type TabName } from "./Navigation";
+import Navigation from "./Navigation";
 
 const subpages: Partial<Record<keyof RootStackParamList, { title: string; parent: TabName }>> = {
   DiaryEntry: { title: "Entry", parent: "Diary" },

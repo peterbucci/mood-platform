@@ -1,7 +1,14 @@
 import { getStateFromPath } from "@react-navigation/native";
-import { fireEvent, render } from "@testing-library/react-native";
-import { Dimensions } from "react-native";
+import { act, fireEvent, render } from "@testing-library/react-native";
+import * as SecureStore from "expo-secure-store";
+import { Dimensions, Linking } from "react-native";
 import AppRouter, { linking } from "./AppRouter";
+import { saveStart } from "./startPreference";
+
+jest.mock("expo-secure-store", () => ({
+  getItemAsync: jest.fn(),
+  setItemAsync: jest.fn()
+}));
 
 jest.mock(
   "react-native-safe-area-context",
@@ -43,6 +50,14 @@ jest.mock("../pages/QuickCapturePage", () => () => {
   );
 });
 
+const read = jest.mocked(SecureStore.getItemAsync);
+beforeEach(() => {
+  read.mockReset().mockResolvedValue(null);
+});
+afterEach(() => {
+  jest.restoreAllMocks();
+});
+
 it.each([
   ["diary/one", "DiaryEntry", "one"],
   ["features", "Features", undefined],
@@ -66,6 +81,64 @@ it("preserves the prompt and questionnaire when opened from a reminder", () => {
     { name: "Diary" },
     { name: "QuickCapture", params: { promptId: "abc", questionnaireVersion: "v1" } }
   ]);
+});
+
+it("waits for the local preference before showing any tab", async () => {
+  let finish!: (value: string) => void;
+  read.mockReturnValueOnce(
+    new Promise<string>((resolve) => {
+      finish = resolve;
+    })
+  );
+  const screen = await render(<AppRouter />);
+  expect(screen.queryByRole("tab", { name: "Diary" })).toBeNull();
+  await act(async () => finish("Dashboard"));
+  expect(await screen.findByRole("tab", { name: "Trends", selected: true })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Check in" })).toBeTruthy();
+}, 90000);
+
+it("applies each saved choice on a fresh mount, without changing the current screen", async () => {
+  const device = new Map<string, string>();
+  read.mockImplementation(async (key) => device.get(key) ?? null);
+  jest.mocked(SecureStore.setItemAsync).mockImplementation(async (key, value) => {
+    device.set(key, value);
+  });
+  let screen = await render(<AppRouter />);
+  let current = "Diary";
+  for (const [name, label] of [
+    ["Settings", "Settings"],
+    ["Health", "Health"],
+    ["Dashboard", "Trends"],
+    ["Diary", "Diary"],
+    ["QuickCapture", "Check in"]
+  ] as const) {
+    await saveStart(name);
+    expect(screen.getByRole("tab", { name: current, selected: true })).toBeTruthy();
+    await screen.unmount();
+    screen = await render(<AppRouter />);
+    if (name === "QuickCapture") {
+      expect(await screen.findByText("Cancel check-in")).toBeTruthy();
+    } else {
+      expect(await screen.findByRole("tab", { name: label, selected: true })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Check in" })).toBeTruthy();
+    }
+    current = label;
+  }
+}, 90000);
+
+it("keeps a linked diary entry and its back button ahead of the saved tab", async () => {
+  read.mockResolvedValue("Health");
+  jest.spyOn(Linking, "getInitialURL").mockResolvedValue("mood-platform://diary/one");
+  const screen = await render(<AppRouter />);
+  expect(await screen.findByRole("header", { name: "Entry" })).toBeTruthy();
+  await fireEvent.press(screen.getByRole("button", { name: "Back" }));
+  expect(screen.getByRole("tab", { name: "Diary", selected: true })).toBeTruthy();
+});
+
+it("opens Diary when storage is unavailable", async () => {
+  read.mockRejectedValueOnce(new Error("Locked"));
+  const screen = await render(<AppRouter />);
+  expect(await screen.findByRole("tab", { name: "Diary", selected: true })).toBeTruthy();
 });
 
 it("starts on Diary and returns to the selected tab after a check-in on a narrow phone", async () => {

@@ -97,7 +97,9 @@ inputs. Changing only the current ratings, emotions or notes must also leave the
 
 ### 3. Read history and evaluate offline
 
-The [mobile app](frontend/README.md#app-shell) opens on Diary. Trends reads up to seven of
+The [mobile app](frontend/README.md#app-shell) opens on Diary by default. The local
+[start screen](frontend/README.md#choose-a-start-screen) preference and navigator share
+the same supported routes and fallback. Trends reads up to seven of
 the most recent synced entries and keeps only those using the current questionnaire. It shows
 one rating at a time and computes no aggregates. Health keeps earlier readings and requests
 read-only. Historical categories stay unscored. The app reads local watch status without
