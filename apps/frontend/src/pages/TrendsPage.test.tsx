@@ -1,4 +1,4 @@
-import { act, fireEvent, render } from "@testing-library/react-native";
+import { act, fireEvent, render, within } from "@testing-library/react-native";
 
 import { apiGet } from "../api/client";
 import { createApiError } from "../api/errors";
@@ -131,6 +131,31 @@ it("opens diary access when the device needs verification", async () => {
   expect(screen.queryByText("Try again")).toBeNull();
 });
 
+it("labels dates once per local day while retaining separate check-ins across a month boundary", async () => {
+  const year = new Date().getFullYear();
+  const morning = new Date(year, 10, 30, 8);
+  const evening = new Date(year, 10, 30, 23, 55);
+  const midnight = new Date(year, 11, 1, 0, 5);
+  const dateLabel = (date: Date) =>
+    date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  jest.mocked(apiGet).mockResolvedValueOnce([
+    { ...entry, id: "midnight", observed_at: midnight.toISOString(), pleasantness: 4 },
+    { ...entry, id: "evening", observed_at: evening.toISOString(), pleasantness: 6 },
+    { ...entry, id: "morning", observed_at: morning.toISOString(), pleasantness: 6 }
+  ]);
+  const screen = await render(trends());
+  const chart = await screen.findByRole("image");
+  expect(chart).toHaveAccessibleName(/6 of 7.*6 of 7.*4 of 7$/);
+  const labels = within(chart);
+  expect(labels.getByText(dateLabel(morning))).toBeTruthy();
+  expect(labels.getByText(dateLabel(midnight))).toBeTruthy();
+  // Scores are printed only on the vertical axis, even when they repeat.
+  expect(labels.getAllByText("6")).toHaveLength(1);
+  expect(labels.getAllByText("4")).toHaveLength(1);
+  await fireEvent.press(screen.getByText("View check-ins"));
+  expect(screen.getAllByText(/6 of 7$/)).toHaveLength(2);
+});
+
 it("keeps skipped answers between the correct ratings and links to each original entry", async () => {
   const skipped = {
     ...entry,
@@ -149,6 +174,17 @@ it("keeps skipped answers between the correct ratings and links to each original
   const plot = await screen.findByRole("image");
   expect(plot).toHaveAccessibleName(/1 of 7.*Skipped.*7 of 7$/);
   expect(plot).not.toHaveAccessibleName(/6 of 7|Peaceful/);
+  expect(within(plot).getByText("—")).toBeTruthy();
+  const missed = new Date(skipped.observed_at);
+  expect(
+    within(plot).getByText(
+      missed.toLocaleDateString(undefined, {
+        day: "numeric",
+        month: "short",
+        year: missed.getFullYear() === new Date().getFullYear() ? undefined : "numeric"
+      })
+    )
+  ).toBeTruthy();
   expect(screen.queryByText(/Skipped/)).toBeNull();
   await fireEvent.press(screen.getByText("View check-ins"));
   expect(screen.getAllByText(/of 7$|Skipped$/)).toHaveLength(3);

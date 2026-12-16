@@ -11,7 +11,9 @@ main screen has **Check in** at the top. Detail screens have a back button.
   then expand **Entry details** for context and **Technical details** for timing and version.
 - **Trends** (`/trends`) looks at the seven most recent synced entries and shows only those
   using the current questionnaire. Choose one rating at a time. Each dot is one answer.
-  A gap means you skipped the question. Select **View check-ins** for dates and answers or
+  Read ratings up the left side and dates along the bottom. Check-ins on the same day share
+  a date label and stay in time order. A dash means you skipped the question.
+  Select **View check-ins** for exact times and answers or
   **About this rating** to see the question and scale.
 - **Health** (`/health`) shows watch status and links to **Past readings** (`/features`) and
   **Past requests** (`/requests`). Open a saved reading at `/features/:id`.

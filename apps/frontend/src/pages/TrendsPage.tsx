@@ -13,7 +13,7 @@ import { usePendingCheckIns } from "../hooks/usePendingCheckIns";
 import type { RootStackParamList } from "../router/AppRouter";
 import { colors, radius, spacing, typography } from "../theme";
 import type { DiaryEntry, Dimension } from "../types/diary";
-import { checkInTime } from "../utils/diaryFormatting";
+import { checkInTime, diaryDays } from "../utils/diaryFormatting";
 import { currentQuestionnaire } from "../utils/questionnaire";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Dashboard">;
@@ -38,35 +38,44 @@ function RatingPlot({ entries, metric }: { entries: DiaryEntry[]; metric: Dimens
       accessibilityLabel={entries.map((entry) => describe(entry, metric)).join(". ")}
     >
       <View style={styles.chart}>
-        {[7, 5, 3, 1].map((level) => (
+        {[7, 6, 5, 4, 3, 2, 1].map((level) => (
           <View key={level} style={[styles.line, { bottom: `${((level - 1) / 6) * 100}%` }]}>
             <Text maxFontSizeMultiplier={1.5} style={styles.tick}>
               {level}
             </Text>
-            <View style={styles.guide} />
+            {level % 2 === 1 && <View style={styles.guide} />}
           </View>
         ))}
         {entries.map((entry) => {
           const value = entry[metric];
           return (
             <View key={entry.id} style={styles.column}>
-              {value !== null && (
+              {value === null ? (
+                <Text style={styles.skipped} maxFontSizeMultiplier={1.3}>
+                  —
+                </Text>
+              ) : (
                 <View style={[styles.dot, { bottom: `${((value - 1) / 6) * 100}%` }]} />
               )}
             </View>
           );
         })}
       </View>
-      <View style={styles.values}>
-        {entries.map((entry) => (
-          <Text key={entry.id} style={styles.value} maxFontSizeMultiplier={1.5}>
-            {entry[metric] ?? "—"}
-          </Text>
+      <View style={styles.dates}>
+        {/* Center each date under all of its check-ins, including skipped answers. */}
+        {diaryDays(entries).map(({ key, date, items }) => (
+          <View key={key} style={{ flex: items.length }}>
+            {items.length > 1 && <View style={styles.daySpan} />}
+            <Text
+              style={styles.date}
+              adjustsFontSizeToFit
+              numberOfLines={3}
+              maxFontSizeMultiplier={1.3}
+            >
+              {date}
+            </Text>
+          </View>
         ))}
-      </View>
-      <View style={[styles.axis, entries.length === 1 && styles.single]}>
-        {entries.length > 1 && <Text style={styles.caption}>Oldest</Text>}
-        <Text style={styles.caption}>Newest</Text>
       </View>
     </View>
   );
@@ -219,8 +228,8 @@ export default function TrendsPage({ navigation }: Props) {
             ))}
             <InfoText tone="helper">
               We look at your {limit} most recent synced diary entries and show only check-ins that
-              used the current questions. Each space represents one check-in, regardless of how much
-              time passed.
+              used the current questions. Check-ins run from left to right, earliest first. Tap
+              “View check-ins” for exact times.
             </InfoText>
           </View>
         )}
@@ -249,7 +258,8 @@ const styles = StyleSheet.create({
   open: { transform: [{ rotate: "180deg" }] },
   chart: {
     height: 162,
-    marginVertical: spacing.xl,
+    marginTop: spacing.xl,
+    marginBottom: spacing.xxl,
     flexDirection: "row",
     paddingLeft: spacing.xxl
   },
@@ -262,7 +272,7 @@ const styles = StyleSheet.create({
     marginBottom: -16,
     alignItems: "center"
   },
-  tick: { ...typography.helper, width: spacing.xxl, color: colors.textMuted },
+  tick: { ...typography.helper, lineHeight: 16, width: spacing.xxl, color: colors.textMuted },
   guide: { backgroundColor: colors.border, height: 1, flex: 1 },
   column: { flex: 1, alignItems: "center" },
   dot: {
@@ -273,14 +283,21 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
     backgroundColor: colors.primary
   },
-  values: { marginLeft: spacing.xxl, flexDirection: "row" },
-  value: { ...typography.bodyStrong, color: colors.primary, textAlign: "center", flex: 1 },
-  axis: {
-    marginLeft: spacing.xxl,
-    marginTop: spacing.xs,
-    flexDirection: "row",
-    justifyContent: "space-between"
+  skipped: {
+    position: "absolute",
+    bottom: -18,
+    ...typography.helper,
+    lineHeight: 14,
+    color: colors.textMuted
   },
-  single: { justifyContent: "center" },
-  caption: { ...typography.helper, color: colors.textMuted }
+  dates: { marginLeft: spacing.xxl, flexDirection: "row" },
+  daySpan: {
+    position: "absolute",
+    top: -spacing.xs,
+    left: spacing.xs,
+    right: spacing.xs,
+    height: 2,
+    backgroundColor: colors.borderStrong
+  },
+  date: { ...typography.helper, textAlign: "center", color: colors.textSecondary }
 });
