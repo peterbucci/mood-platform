@@ -74,6 +74,11 @@ Pass explicit readings to `StaticFitbitPayloadClient(readings=...)`, then call
 `WearableReader.read` with a [WearableQuery](../../apps/backend/app/schemas/wearable.py).
 An empty fixture stays empty. The legacy `FITBIT_STATIC_PAYLOAD` format has no dated read path.
 
+Replay accepts validated readings or raw mappings. If a measurement fails validation but its
+identity, unit, revision and timestamps are valid, replay keeps a null value with
+`missing_reason="malformed"`. A measured zero remains zero. Invalid metadata, a sleep session
+without an end time and conflicting explicit omissions still fail validation.
+
 - Request one subject and an explicit signal set. Steps use counts, heart rate uses bpm and
   sleep uses minutes asleep. Timestamps require offsets and normalize to UTC. The original
   IANA zone is preserved.
@@ -250,10 +255,16 @@ or wearable credentials.
 python -m pytest apps/backend/tests/test_owner_access.py apps/backend/tests/test_diary_api.py -q
 python -m pytest apps/backend/tests/test_wearables.py apps/backend/tests/test_worker_retirement.py -q
 python -m pytest apps/backend/tests/test_sensor_windows.py apps/backend/tests/test_legacy_intraday_cutoff.py -q
+python -m pytest apps/backend/tests/test_sensor_replay_windows.py -q
 python -m pytest apps/backend/tests/test_main_sleep.py apps/backend/tests/test_fitbit_feature_builder.py -q
 python -m pytest apps/backend/tests/test_predictor_snapshot.py apps/backend/tests/test_predictor_history.py -q
 python -m pytest apps/backend/tests/test_stored_window_worker.py apps/backend/tests/test_wearable_repository.py -q
 ```
+
+The sensor replay tests compare the worker's saved snapshots with in-memory results across
+the New York spring clock change. They check gaps, measured zeros, stale readings and partial
+sleep history. A late correction only affects check-ins made after it arrived. Inspect each
+signal's `missing_reason`, coverage and timestamps to see why a predictor was excluded.
 
 The diary tests save and replay synthetic observations and inject an extractor that receives
 only the owner and observation cutoff. They verify that a late result cannot restore a deleted
