@@ -16,15 +16,24 @@ import ReadingGroups from "./ReadingGroups";
 
 type Target = { entry: DiaryEntry; latest?: never } | { latest: true; entry?: never };
 
+// The app refreshes stored diary results. Only the backend worker contacts Google.
+const refreshReadings = {
+  intervalMs: 30_000,
+  while: (data: Awaited<ReturnType<typeof getEntrySnapshot>>) =>
+    !!data?.readings.some(
+      ({ watch }) => watch?.state === "waiting" || watch?.state === "temporary_error"
+    )
+};
+
 function SavedReadings({ entry, latest }: Target) {
   const read = useCallback(
     (signal: AbortSignal) => getEntrySnapshot(latest ? "latest" : entry, signal),
     [entry, latest]
   );
-  const { data, failed, needsAccess, retry } = useDiaryResource(read);
+  const { data, failed, needsAccess, retry } = useDiaryResource(read, refreshReadings);
   if (needsAccess)
     return <InfoText>Verify your owner key in Settings to see watch readings.</InfoText>;
-  if (failed)
+  if (failed && !data)
     return (
       <View style={styles.message}>
         <InfoText>We couldn’t load these readings. Check your connection and try again.</InfoText>
@@ -36,8 +45,14 @@ function SavedReadings({ entry, latest }: Target) {
 
   return (
     <View style={styles.message}>
+      {failed && (
+        <>
+          <InfoText>Showing the last readings. We couldn't refresh them.</InfoText>
+          <AppButton label="Retry readings" onPress={retry} variant="outline" />
+        </>
+      )}
       {latest && <InfoText>{formatTimestamp(data.cutoff)}</InfoText>}
-      {data.status === "pending" ? (
+      {data.status === "pending" && !data.readings.length ? (
         <InfoText tone="muted">
           {data.configured
             ? "Watch readings are still pending for this check-in."
@@ -47,7 +62,7 @@ function SavedReadings({ entry, latest }: Target) {
         <InfoText tone="muted">Watch readings aren’t available for this check-in.</InfoText>
       ) : (
         <>
-          {data.status === "missing" && (
+          {data.status === "missing" && !data.readings.some(({ watch }) => watch) && (
             <InfoText tone="muted">No watch readings were available at check-in.</InfoText>
           )}
           <ReadingGroups
@@ -56,11 +71,15 @@ function SavedReadings({ entry, latest }: Target) {
             details={
               <>
                 <InfoText tone="helper">
-                  The times below are local. Steps and average heart rate use only the minutes with
-                  readings. Sleep comes from the last main sleep before check-in.
+                  Times are local. Steps and average heart rate use only the minutes with readings.
+                  Sleep comes from the last main sleep before check-in.
                 </InfoText>
-                <FeatureValueRow label="Start time" value={formatTimestamp(data.windowStart)} />
-                <FeatureValueRow label="End time" value={formatTimestamp(data.windowEnd)} />
+                {data.windowStart && data.windowEnd && (
+                  <>
+                    <FeatureValueRow label="Start time" value={formatTimestamp(data.windowStart)} />
+                    <FeatureValueRow label="End time" value={formatTimestamp(data.windowEnd)} />
+                  </>
+                )}
               </>
             }
           />

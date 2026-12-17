@@ -5,6 +5,7 @@ import time
 from collections.abc import Callable
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
+from email.utils import parsedate_to_datetime
 from typing import Literal
 
 import httpx
@@ -34,9 +35,26 @@ FailureReason = Literal["unsupported", "denied", "error", "cancelled"]
 class ReadFailure(Exception):
     """Never expose provider response bodies, page tokens or exception details."""
 
-    def __init__(self, reason: FailureReason = "error") -> None:
+    def __init__(
+        self, reason: FailureReason = "error", *, retry_after: timedelta | None = None
+    ) -> None:
         super().__init__("Google Health window unavailable.")
         self.reason = reason
+        self.retry_after = retry_after
+
+
+def _retry_delay(value: str, now: datetime) -> timedelta | None:
+    """Retry-After can be seconds or a UTC HTTP date. Never propagate header text."""
+    value = value.strip()
+    try:
+        if value.isascii() and value.isdigit():
+            return timedelta(seconds=int(value))
+        until = parsedate_to_datetime(value)
+        if until.tzinfo is None:  # The older asctime HTTP date has no time zone.
+            until = until.replace(tzinfo=UTC)
+        return max(timedelta(), until - now)
+    except (TypeError, ValueError, OverflowError):
+        return None
 
 
 def _iso(instant: datetime) -> str:
@@ -162,12 +180,14 @@ class GoogleHealthReader:
         cancelled: Callable[[], bool] = lambda: False,
         sleep: Callable[[float], None] = time.sleep,
         time_zone: str = "UTC",
+        clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         self._auth = auth
         self._transport = transport
         self._cancelled = cancelled
         self._sleep = sleep
         self._time_zone = time_zone
+        self._clock = clock
 
     def _page(self, transport: httpx.BaseTransport, signal: Signal, params: dict[str, str]) -> dict:
         path = signal.replace("_", "-")
@@ -211,11 +231,12 @@ class GoogleHealthReader:
                     if page and "dataPoints" not in page and "nextPageToken" not in page:
                         raise ReadFailure()
                     return page
-                # Leave longer waits to the worker's next scheduled attempt.
+                # Return longer waits to the worker so the import lock can be released.
                 if retry := result.headers.get("Retry-After"):
-                    if not retry.isdigit() or int(retry) > 2:
-                        raise ReadFailure()
-                    delay = max(delay, int(retry))
+                    remaining = _retry_delay(retry, self._clock())
+                    if remaining is None or remaining > timedelta(seconds=2) or attempt == 2:
+                        raise ReadFailure(retry_after=remaining)
+                    delay = max(delay, remaining.total_seconds())
             if attempt < 2 and not self._cancelled():
                 self._sleep(delay)
         raise ReadFailure()

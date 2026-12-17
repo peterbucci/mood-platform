@@ -9,7 +9,13 @@ from app import questionnaires
 from app.db.models import DiaryPrompt, MoodEntry
 from app.repositories.diary_repository import DiaryRepository
 from app.schemas.diary import Answers, CheckIn, Correction, DiaryEntry
-from app.schemas.diary_snapshot import DiarySnapshot, DisplaySignals, SnapshotExport, SnapshotPair
+from app.schemas.diary_snapshot import (
+    DiarySnapshot,
+    DisplaySignals,
+    SnapshotExport,
+    SnapshotPair,
+    WatchReadings,
+)
 from app.schemas.pilot import PilotExport, PilotStatus, StartPilot
 from app.schemas.predictors import VERSION, PredictorSnapshot
 from app.schemas.prompts import PromptReceipt, PromptReport, PromptSync
@@ -17,6 +23,7 @@ from app.schemas.rating_export import ExportedQuestionnaire, RatingExport, Ratin
 from app.services import pilot
 from app.services.prompt_report import prompt_report
 from app.services.snapshot_views import read_snapshot_pair
+from app.services.watch_display import watch_readings
 
 
 class MissingEntry(Exception):
@@ -127,6 +134,19 @@ class DiaryService:
     def latest_snapshot(self) -> DiarySnapshot | None:
         entry_id = self.repo.latest_diary_entry_id()
         return self.snapshot(entry_id) if entry_id is not None else None
+
+    def latest_readings(self) -> WatchReadings | None:
+        entry_id = self.repo.latest_diary_entry_id()
+        return self.readings(entry_id) if entry_id is not None else None
+
+    def readings(self, entry_id: UUID) -> WatchReadings:
+        rows = self.repo.snapshot_pairs([entry_id])
+        if not rows:
+            raise MissingEntry("Diary entry not found.")
+        row = rows[0]
+        if row["completion_version"] is None:
+            return WatchReadings.model_validate(self.snapshot(entry_id), from_attributes=True)
+        return watch_readings(row, self.repo, self.clock())
 
     def snapshot(self, entry_id: UUID) -> DiarySnapshot:
         rows = self.repo.snapshot_rows(entry_id)

@@ -275,9 +275,53 @@ def test_consent_withdrawn_after_first_page_discards_window(auth):
     assert failure.value.reason == "denied" and respond.call_count == 1
 
 
-def test_long_retry_after_defers_to_worker(auth):
-    respond = Mock(return_value=httpx.Response(429, headers={"Retry-After": "600"}))
-    reader = GoogleHealthReader(auth, transport=httpx.MockTransport(respond), sleep=pytest.fail)
+@pytest.mark.parametrize(
+    ("status", "header", "delay"),
+    [
+        (429, "600", timedelta(minutes=10)),
+        (503, "Wed, 16 Dec 2026 01:30:00 GMT", timedelta(minutes=30)),
+        (429, "private-header-value", None),
+        (503, "9" * 100, None),
+    ],
+)
+def test_long_retry_after_defers_to_worker(auth, status, header, delay, caplog):
+    respond = Mock(return_value=httpx.Response(status, headers={"Retry-After": header}))
+    reader = GoogleHealthReader(
+        auth, transport=httpx.MockTransport(respond), sleep=pytest.fail, clock=lambda: END
+    )
     with pytest.raises(ReadFailure) as failure:
         reader.read(query())
     assert failure.value.reason == "error" and respond.call_count == 1
+    assert failure.value.retry_after == delay
+    assert "private" not in str(failure.value) + caplog.text
+    assert failure.value.__context__ is None
+
+
+def test_retry_date_uses_response_clock_and_preserves_final_delay(auth):
+    pause = Mock()
+    respond = Mock(
+        side_effect=[
+            httpx.Response(503, headers={"Retry-After": "Wed, 16 Dec 2026 00:59:00 GMT"}),
+            httpx.Response(503, headers={"Retry-After": "Wed, 16 Dec 2026 01:00:02 GMT"}),
+            httpx.Response(429, headers={"Retry-After": "1"}),
+        ]
+    )
+    reader = GoogleHealthReader(
+        auth, transport=httpx.MockTransport(respond), sleep=pause, clock=lambda: END
+    )
+    with pytest.raises(ReadFailure) as failure:
+        reader.read(query())
+    assert pause.call_args_list == [call(0.25), call(2)]
+    assert respond.call_count == 3 and failure.value.retry_after == timedelta(seconds=1)
+
+
+def test_cancellation_during_retry_does_not_fetch_another_page(auth):
+    pause = Mock()
+    respond = Mock(return_value=httpx.Response(429, headers={"Retry-After": "2"}))
+    reader = GoogleHealthReader(
+        auth, transport=httpx.MockTransport(respond), sleep=pause, cancelled=lambda: pause.called
+    )
+    with pytest.raises(ReadFailure) as failure:
+        reader.read(query())
+    assert failure.value.reason == "cancelled" and failure.value.retry_after is None
+    assert respond.call_count == 1

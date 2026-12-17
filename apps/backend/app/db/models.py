@@ -625,6 +625,7 @@ class WearableSyncState(Base):
     last_attempt_at: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True))
     last_success_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     latest_reading_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    retry_after: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
 
 
 class WearableRevision(Base):
@@ -710,6 +711,21 @@ class MoodCompletion(Base):
             " AND granted <@ ARRAY['steps', 'heart_rate', 'sleep']::text[])",
             name="ck_mood_completions_granted",
         ),
+        sa.CheckConstraint(
+            "request_signals IS NULL OR (request_signals <@ granted"
+            " AND coalesce(array_ndims(request_signals), 1) = 1"
+            " AND cardinality(request_signals) = ('steps' = ANY(request_signals))::int"
+            " + ('heart_rate' = ANY(request_signals))::int"
+            " + ('sleep' = ANY(request_signals))::int) IS TRUE",
+            name="ck_mood_completions_request_signals",
+        ),
+        sa.CheckConstraint(
+            "(preview IS NULL OR jsonb_typeof(preview) = 'object')"
+            " AND ((preview IS NULL AND NOT preview_due)"
+            " OR (request_signals IS NOT NULL AND finalized_at IS NULL))"
+            " AND (finalized_at IS NULL OR coalesce(cardinality(request_signals), 0) = 0)",
+            name="ck_mood_completions_preview",
+        ),
         sa.Index(
             "ix_mood_completions_pending",
             "availability_cutoff",
@@ -726,6 +742,10 @@ class MoodCompletion(Base):
     granted: Mapped[list[str]] = mapped_column(
         ARRAY(sa.Text), server_default=sa.text("'{}'::text[]")
     )
+    # NULL means no opt-in. An empty array means no remaining on-demand requests.
+    request_signals: Mapped[list[str] | None] = mapped_column(ARRAY(sa.Text))
+    preview: Mapped[dict[str, object] | None] = mapped_column(JSONB(none_as_null=True))
+    preview_due: Mapped[bool] = mapped_column(sa.Boolean, server_default=sa.false())
     finalized_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
     data: Mapped[dict[str, object] | None] = mapped_column(JSONB(none_as_null=True))
 

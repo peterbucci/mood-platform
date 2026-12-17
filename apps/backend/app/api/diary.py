@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from app.dependencies import get_diary_service
 from app.schemas.diary import CheckIn, Correction, DiaryEntry
-from app.schemas.diary_snapshot import DiarySnapshot, SnapshotExport, SnapshotPair
+from app.schemas.diary_snapshot import DiarySnapshot, SnapshotExport, SnapshotPair, WatchReadings
 from app.schemas.pilot import PilotExport, PilotStatus, StartPilot
 from app.schemas.prompts import PromptReceipt, PromptReport, PromptSync
 from app.schemas.rating_export import RatingExport, RatingSelection
@@ -63,6 +63,12 @@ def latest_snapshot(diary: Diary) -> DiarySnapshot | None:
     return diary.latest_snapshot()
 
 
+@router.get("/readings/latest")
+def latest_readings(diary: Diary) -> WatchReadings | None:
+    """Return saved watch readings for the most recent non-legacy check-in."""
+    return diary.latest_readings()
+
+
 @router.post("/snapshots/export")
 def export_snapshots(selection: RatingSelection, diary: Diary) -> SnapshotExport:
     """Export selected sensor views separately from ratings, notes and provider identifiers."""
@@ -78,6 +84,12 @@ def detail(entry_id: UUID, diary: Diary) -> DiaryEntry:
 def snapshot(entry_id: UUID, diary: Diary) -> DiarySnapshot:
     """Read the stored wearable measurements for this check-in without triggering a sync."""
     return diary.snapshot(entry_id)
+
+
+@router.get("/{entry_id}/readings")
+def readings(entry_id: UUID, diary: Diary) -> WatchReadings:
+    """Return local readings and per-signal progress without requesting a sync."""
+    return diary.readings(entry_id)
 
 
 @router.get("/{entry_id}/snapshots")

@@ -335,10 +335,25 @@ const reasons = [
 ] as const;
 type MissingReason = (typeof reasons)[number];
 
+const watchStates = [
+  "ready",
+  "waiting",
+  "disabled",
+  "denied",
+  "unsupported",
+  "temporary_error",
+  "reconnect_required",
+  "expired",
+  "disconnected"
+] as const;
+
+export type WatchState = (typeof watchStates)[number];
+
 export type SignalReading = {
   definition: SignalDefinition;
   value: number | boolean | null;
   missingReason: MissingReason | null;
+  watch?: { state: WatchState; receivedLater: boolean };
   coverage: { fraction: number | null; observedMinutes: number | null } | null;
   source: { name: string | null; latestAt: string | null; availableAt: string | null } | null;
 };
@@ -455,13 +470,28 @@ export function snapshotReadings(snapshot: unknown): SignalReading[] {
     version !== "diary-window-v3"
   )
     return [];
-  const signals = field(snapshot, "signals");
-  if (!signals || typeof signals !== "object" || Array.isArray(signals)) return [];
-  const readings = signalDefinitions.flatMap((definition) =>
-    definition.signal && Object.prototype.hasOwnProperty.call(signals, definition.signal)
-      ? [readSignal(definition, field(signals, definition.signal))]
-      : []
-  );
+  const pending = field(snapshot, "status") === "pending";
+  const signals = pending ? null : field(snapshot, "signals");
+  const statuses = field(snapshot, "watch_status");
+  const readings = signalDefinitions.flatMap((definition): SignalReading[] => {
+    if (!definition.signal) return [];
+    const raw = field(signals, definition.signal);
+    const status = field(statuses, definition.signal);
+    const state = watchStates.find((known) => known === field(status, "state"));
+    const receivedLater = field(status, "received_later");
+    if (!state || typeof receivedLater !== "boolean") {
+      return raw === undefined ? [] : [readSignal(definition, raw)];
+    }
+    // A pending check-in can have a permission or delivery state before any values exist.
+    const reading: SignalReading =
+      raw === undefined
+        ? { definition, value: null, missingReason: null, coverage: null, source: null }
+        : readSignal(definition, raw);
+    return [
+      { ...reading, watch: { state, receivedLater: receivedLater && reading.value !== null } }
+    ];
+  });
+  if (!signals || typeof signals !== "object" || Array.isArray(signals)) return readings;
   return readings.concat(otherReadings(signals, true));
 }
 

@@ -150,7 +150,7 @@ doesn't extend that period.
 This opt-in smoke test stores real measurements in the owner's private diary database.
 Complete the phone consent checks first. Keep previous entries, the owner ID and the encryption
 key. Use the same Google account for this diary. Do not run this against a shared database,
-a public demo or CI. Live verification is still pending.
+a public demo or CI.
 
 1. Confirm the intended watch has synced with Google Health recently. In **Settings**
    open **Watch connection**, tap **Refresh status** and verify the chosen categories.
@@ -174,10 +174,17 @@ a public demo or CI. Live verification is still pending.
 6. To pause imports, set `GOOGLE_HEALTH_SYNC=false` and restart both services. A pause
    preserves stored readings and authorization. Use **Disconnect** to withdraw access.
 
-The worker polls for due work every minute. Each signal is due 15 minutes after its last
-attempt. The first request covers 24 hours of steps and heart rate and ten days of sleep.
+The worker polls every minute and can wake earlier. Each signal normally syncs 15 minutes after its
+last attempt. A [new check-in](README.md#late-wearable-readings) can bring the next import
+forward once per affected signal. The worker combines requests for the same owner and signal
+and waits at least a minute after a success. After an error, the next sync waits at least
+15 minutes or until Google's `Retry-After` deadline, whichever is later. The regular schedule
+continues if Google has no new data. An import cannot force the watch to upload.
+
+The first request covers 24 hours of steps and heart rate and ten days of sleep.
 Later requests advance by up to a day, overlapping six hours for steps and heart rate
-and two days for sleep. Corrections older than the overlap can be missed. The
+and two days for sleep. The worker can extend the overlap to cover an open check-in
+that arrived from an offline phone. Corrections older than the overlap can be missed. The
 [Google Health v4 reconcile endpoint](https://developers.google.com/health/reference/rest/v4/users.dataTypes.dataPoints/reconcile)
 is restricted to the Google wearables family. Manually edited and unfinished sleep logs
 are excluded. The source identifies the device family only.
@@ -186,6 +193,21 @@ Each page gets up to three attempts for transient errors, with bounded backoff. 
 cancelled window cannot advance a successful checkpoint. Gaps remain missing. An explicit
 on-wrist step interval with an omitted count represents [zero steps](https://developers.google.com/health/data-types/steps).
 The sync status is separate from data eligibility for an individual check-in.
+
+### Test a delayed watch reading
+
+Use the private phone setup above with `WEARABLE_MODE=google_health`, `GOOGLE_HEALTH_SYNC=true`
+and `FEATURE_EXTRACTOR_VERSION=diary-window-v3` on both the API and worker. Restart both.
+
+1. Before the watch uploads recent steps or heart rate, save a new check-in. Confirm
+   it appears in **Diary** and can be edited. Expand **Watch readings**. Look for
+   **Waiting for watch data** on the delayed signal. Other readings can already be visible.
+2. Let the watch sync through its companion app. Allow time for the worker to import
+   the data, including the next scheduled pass if the early import ran before upload.
+3. Reopen the same entry without submitting again. Check for **Received after check-in**
+   on a reading from before the original start. Compare **Latest check-in** in **Health**
+   if it is still the newest entry. Record only pass/fail. If no eligible late reading
+   arrived, the delayed path remains unverified.
 
 ## Roll back
 

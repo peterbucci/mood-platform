@@ -1,7 +1,7 @@
 import type { FeatureRecord } from "../types/features";
 import { formatFeatureSource } from "./featureHistoryFormatting";
-import { formatReading, spokenReading } from "./readingValue";
-import { signalGroups, type SignalReading } from "./wearableSignals";
+import { formatReading, spokenReading, watchLabel } from "./readingValue";
+import { signalGroups, type SignalReading, type WatchState } from "./wearableSignals";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -23,6 +23,17 @@ const explanations: Record<NonNullable<SignalReading["missingReason"]>, string> 
   insufficient_coverage: "Too few minutes were recorded to represent the whole period."
 };
 
+const watchDetails: Partial<Record<WatchState, string>> = {
+  waiting: "Your check-in is saved. Readings from before check-in can arrive up to 24 hours later.",
+  disabled: "Automatic sync was off for this check-in.",
+  denied: "The diary can’t request this reading without permission.",
+  unsupported: "Google Health can’t provide this reading.",
+  temporary_error: "Your check-in is saved. We’ll check again automatically.",
+  reconnect_required: "Open Watch connection in Settings to reconnect.",
+  disconnected: "This check-in won’t request more readings.",
+  expired: "The 24-hour wait for this check-in has ended."
+};
+
 export function windowLengthMinutes(start: string | null, end: string | null) {
   if (!start || !end) return undefined;
   const minutes = (Date.parse(end) - Date.parse(start)) / 60000;
@@ -32,7 +43,7 @@ export function windowLengthMinutes(start: string | null, end: string | null) {
 // Only steps and heart rate use the minute window. Sleep coverage marks a completed session.
 export function readingCoverage(reading: SignalReading, windowMinutes?: number) {
   const { coverage, value, definition } = reading;
-  if (value === null) return "No reading";
+  if (value === null) return watchLabel(reading) ?? "No reading";
   if (definition.key === "sleep-duration" && reading.source) return "Main sleep recorded";
   if (!coverage) return null;
   const { observedMinutes, fraction } = coverage;
@@ -49,9 +60,12 @@ export function readingCoverage(reading: SignalReading, windowMinutes?: number) 
   return `${percent}%`;
 }
 
-export function readingContext(reading: SignalReading, windowMinutes?: number) {
+function measurementContext(reading: SignalReading, windowMinutes?: number) {
   const { value, source, definition, missingReason } = reading;
-  const reason = missingReason ? explanations[missingReason] : null;
+  const reason =
+    reading.watch && missingReason === "stale"
+      ? "The last reading was more than 5 minutes old when you started this check-in."
+      : missingReason && explanations[missingReason];
   if (value === null) return missingReason === "absent" ? null : reason;
   if (definition.key === "sleep-duration" && source) {
     const wakeTime = formatTimestamp(source.latestAt);
@@ -74,6 +88,22 @@ export function readingContext(reading: SignalReading, windowMinutes?: number) {
   return [`${recorded} ${coverage}.`, reason ?? gap].filter(Boolean).join(" ");
 }
 
+export function readingContext(reading: SignalReading, windowMinutes?: number) {
+  if (!reading.watch) return measurementContext(reading, windowMinutes);
+  const label = watchLabel(reading);
+  const measured = reading.value !== null;
+  return (
+    [
+      measured && label ? `${label}.` : null,
+      reading.watch.receivedLater && "Received after check-in.",
+      watchDetails[reading.watch.state],
+      measured || !label ? measurementContext(reading, windowMinutes) : null
+    ]
+      .filter(Boolean)
+      .join(" ") || null
+  );
+}
+
 function summaryNote(primary: SignalReading, windowMinutes?: number) {
   const { coverage, missingReason } = primary;
   if (missingReason === "stale") return "Out of date";
@@ -88,6 +118,8 @@ function summaryNote(primary: SignalReading, windowMinutes?: number) {
 function summary(rows: SignalReading[], windowMinutes?: number) {
   const measured = rows.filter((row) => row.value !== null);
   if (!measured.length) {
+    const label = rows.length === 1 && watchLabel(rows[0]);
+    if (label) return { summary: label };
     const reason = rows.length === 1 ? rows[0].missingReason : null;
     if (reason === "denied") return { summary: "No permission" };
     if (reason === "unsupported") return { summary: "Not supported" };
@@ -102,7 +134,13 @@ function summary(rows: SignalReading[], windowMinutes?: number) {
     return { summary: measured.length === 1 ? "1 reading" : `${measured.length} readings` };
 
   const resting = primary.definition.key === "resting-hr" ? " resting" : "";
-  const note = summaryNote(primary, windowMinutes);
+  const note =
+    [
+      watchLabel(primary) ?? summaryNote(primary, windowMinutes),
+      primary.watch?.receivedLater && "Received after check-in"
+    ]
+      .filter(Boolean)
+      .join(" · ") || undefined;
   return {
     summary: formatReading(primary) + resting,
     note,

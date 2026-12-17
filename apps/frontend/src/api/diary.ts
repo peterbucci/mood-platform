@@ -19,6 +19,7 @@ type SnapshotResponse = {
   cutoff: string;
   extractor_version: string | null;
   signals: unknown;
+  watch_status?: unknown;
   status: "pending" | "missing" | "partial" | "available" | "unavailable";
   window_start: string | null;
   window_end: string | null;
@@ -28,7 +29,7 @@ export async function getEntrySnapshot(
   entry: Pick<DiaryEntry, "id" | "observed_at"> | "latest",
   signal: AbortSignal
 ) {
-  const endpoint = entry === "latest" ? "/diary/snapshots/latest" : `${path(entry.id)}/snapshot`;
+  const endpoint = entry === "latest" ? "/diary/readings/latest" : `${path(entry.id)}/readings`;
   const snapshot = await apiGet<SnapshotResponse | null>(endpoint, { signal });
   if (entry === "latest" && snapshot === null) return null;
   if (
@@ -42,16 +43,14 @@ export async function getEntrySnapshot(
   ) {
     throw new Error("Unexpected check-in snapshot");
   }
+  const readings = snapshot.status === "unavailable" ? [] : snapshotReadings(snapshot);
   return {
     status: snapshot.status,
     configured: snapshot.extractor_version != null,
     cutoff: snapshot.cutoff,
     windowStart: snapshot.window_start,
     windowEnd: snapshot.window_end,
-    readings:
-      snapshot.status === "pending" || snapshot.status === "unavailable"
-        ? []
-        : snapshotReadings(snapshot)
+    readings
   };
 }
 
