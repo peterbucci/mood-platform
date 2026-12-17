@@ -115,6 +115,12 @@ completed view has separate storage, validation and a later availability cutoff.
 sample belongs to neither view. Existing entries and retrospective responses receive no
 new follow-up. Only the original view supplies prospective predictors.
 
+For [#171](https://github.com/peterbucci/mood-platform/issues/171), saving an eligible check-in
+can request an early Google Health import. The worker checks stored readings first and shares
+requests across check-ins with gaps in the same signal. The app can show the 09:55 reading as
+**Received after check-in** before the 24-hour deadline. This preview stays out of both saved
+snapshots and the research export.
+
 ### 3. Read history and evaluate offline
 
 At launch the [mobile app](frontend/README.md#app-shell) checks for a readable owner key
@@ -130,9 +136,9 @@ Returning from the background keeps the current screen and draft.
 
 Trends reads up to seven of the most recent synced entries and keeps only those using the
 current questionnaire. It shows one rating at a time and computes no aggregates. Diary and Health
-load [saved watch readings](../apps/backend/diary.md#saved-watch-readings) on demand. Diary uses
+load [watch readings](../apps/backend/diary.md#watch-readings-in-the-app) on demand. Diary uses
 the selected entry ID. Health requests the latest check-in without fetching the answers.
-The server checks the stored snapshot against the original cutoff before returning display fields.
+The server checks each result against its receipt cutoff and the original measurement window.
 Opening a reading or checking watch status never starts a provider sync. Health keeps earlier
 Fitbit readings and requests read-only. Historical categories stay unscored.
 

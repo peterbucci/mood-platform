@@ -56,8 +56,8 @@ For Google Health, set these fields only in the private server environment.
 - `APP_SECRET_ENCRYPTION_KEY` must contain only a URL-safe Fernet key, including the final `=`.
   For new encrypted storage generate one privately
   with `cryptography.fernet.Fernet.generate_key()`. Preserve the original key on upgrades.
-- `GOOGLE_HEALTH_SYNC` defaults to `false`. Set it to `true` on the API and worker only
-  for [scheduled imports](google-health.md#try-a-live-sync) from a consented account.
+- `GOOGLE_HEALTH_SYNC` defaults to `false`. Set it to `true` on the API and worker for
+  [scheduled and check-in imports](google-health.md#try-a-live-sync) from a consented account.
 - `GOOGLE_HEALTH_TIME_ZONE` defaults to `UTC`. Set the owner's IANA zone before the first
   import so sleep sessions use the intended local dates.
 
@@ -215,7 +215,7 @@ These owner-scoped endpoints manage historical requests.
 ## Diary worker
 
 Check-ins save even when the worker is stopped. By default snapshot jobs wait. To exercise
-stored readings in an isolated environment, upgrade through Alembic `20261217_000026`, set
+stored readings in an isolated environment, upgrade through Alembic `20261217_000027`, set
 `FEATURE_EXTRACTOR_VERSION=diary-window-v3` for both the API and worker, then restart both.
 Only entries queued for that version are processed. The default setting leaves jobs pending.
 Neither Fitbit credentials nor `FITBIT_STATIC_PAYLOAD` enable sync.
@@ -235,27 +235,39 @@ data. The [repository](../../apps/backend/app/repositories/wearable_repository.p
 owner's source revisions independently of diary saves. The writer supplies the time this system
 first learned of a revision. Retrying an insert cannot move that time, even backwards.
 The snapshot extractor reads this table without contacting a provider or importing fixtures.
-The optional Google Health task writes revisions independently on its own schedule.
+The optional Google Health task writes revisions independently of extraction.
 With no eligible readings it records a missing result. A later sync cannot fill in that snapshot.
 
 ### Late wearable readings
 
 Each new non-retrospective v3 entry also queues a `diary-completed-v1` record in
-`mood_completions`. The worker waits until 24 elapsed hours after observation start, even
-across daylight saving changes. It selects the last revision first received by that deadline.
+`mood_completions`. The deadline is 24 elapsed hours after observation start, even across
+daylight saving changes. At or after the deadline the worker finalizes the record using
+the last revision first received by that deadline.
 The measurement window and freshness clock stay at the original start. An offline upload or
 worker restart after the deadline can finish immediately using the same historical cutoffs.
 The original `mood_snapshots` row remains the sole source for prospective predictions.
 
-The worker uses stored measurements only. It waits for in-flight imports, locks the pending
+The extractor uses stored measurements only. It waits for in-flight imports, locks the pending
 job, verifies current permissions against the grant pinned on submission and commits once.
 A new grant cannot expand an older job. Missing or withdrawn permission leaves the affected
 signal missing. A local replay cannot use Google readings. Deleting the diary entry cascades
 to both views. See the [diary API](../../apps/backend/diary.md) for the paired read and export.
 
-Upgrade the database before starting the new API and worker. Revision `20261217_000026`
-creates no historical jobs. A database downgrade requires an empty `mood_completions` table.
-If jobs exist, roll back the application with the additive table intact to preserve them.
+With Google Health sync enabled at save and on the worker, an entry saved before its
+deadline can also request an [early import](google-health.md#try-a-live-sync). The worker
+checks stored revisions available at each pass under the same grant and updates a
+[display preview](../../apps/backend/diary.md#watch-readings-in-the-app). The first pass
+keeps requests only for missing, stale or incomplete signals that another sync could fill.
+Deletion, loss of permission or the deadline stops outstanding requests. The preview never
+replaces either saved view or supplies export data.
+
+Upgrade the database before starting the new API and worker. Neither migration backfills
+old entries. To preserve existing state, roll back the application with the schema intact.
+
+- `20261217_000027` refuses to drop a request list (even empty), a stored or pending
+  preview or a provider retry deadline.
+- `20261217_000026` requires an empty `mood_completions` table for downgrade.
 
 ### Measurement windows
 

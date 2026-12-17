@@ -35,13 +35,21 @@ class WearableSyncRepository:
             raise ValueError("A sync attempt cannot be backdated.")
         return state
 
-    def fail(self, signal: Signal, reason: str, *, attempted_at: datetime) -> None:
+    def fail(
+        self,
+        signal: Signal,
+        reason: str,
+        *,
+        attempted_at: datetime,
+        retry_after: datetime | None = None,
+    ) -> None:
         """Failures never discard previous coverage or advance the successful window."""
         if reason not in {"unsupported", "denied", "error"}:
             raise ValueError("Invalid sync failure.")
         state = self._state(signal, attempted_at)
         state.status = reason
         state.last_attempt_at = attempted_at
+        state.retry_after = retry_after
         self.session.add(state)
         self.session.flush()
 
@@ -101,6 +109,7 @@ class WearableSyncRepository:
         state.latest_reading_at = self._latest_measurement(signal, through)
         state.through = through
         state.last_success_at = state.last_attempt_at = received_at
+        state.retry_after = None
         self.session.add(state)
         self.session.flush()
 

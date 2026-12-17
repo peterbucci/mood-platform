@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app import questionnaires
 from app.db.models import (
     DiaryPrompt,
+    GoogleHealthConnection,
     MeasurementPilot,
     MoodCompletion,
     MoodDeletion,
@@ -20,18 +21,28 @@ from app.db.models import (
     PromptSkip,
     QuestionnaireVersion,
     User,
+    WearableSyncState,
 )
 from app.repositories.completion_repository import CompletionRepository
 from app.schemas.predictors import COMPLETION_VERSION, VERSION
+from app.schemas.wearable import Signal
 
 
 class DiaryRepository:
     """All lookups, including work completion, are scoped to the authenticated owner."""
 
-    def __init__(self, session: Session, owner: UUID, *, require_grant: bool = False) -> None:
+    def __init__(
+        self,
+        session: Session,
+        owner: UUID,
+        *,
+        require_grant: bool = False,
+        sync_enabled: bool = False,
+    ) -> None:
         self.session = session
         self.owner = owner
         self.require_grant = require_grant
+        self.sync_enabled = sync_enabled
 
     @contextmanager
     def write(self) -> Iterator[None]:
@@ -310,7 +321,7 @@ class DiaryRepository:
         if extractor_version == VERSION and row.source != "retrospective":
             self.session.flush()
             CompletionRepository(self.session, self.owner).enqueue(
-                row, require_grant=self.require_grant
+                row, require_grant=self.require_grant, sync_enabled=self.sync_enabled
             )
 
     def original_answers(self, row: MoodEntry) -> dict[str, object]:
@@ -445,6 +456,21 @@ class DiaryRepository:
             .limit(2)
         ).all()
 
+    def watch_connection(self) -> tuple[str, UUID | None, list[str], datetime | None] | None:
+        g = GoogleHealthConnection
+        row = self.session.execute(
+            sa.select(g.status, g.grant_id, g.granted, g.refresh_expires_at).where(
+                g.user_id == self.owner
+            )
+        ).one_or_none()
+        return tuple(row) if row else None
+
+    def watch_sync_states(self) -> dict[Signal, str]:
+        s = WearableSyncState
+        return dict(
+            self.session.execute(sa.select(s.signal, s.status).where(s.user_id == self.owner)).all()
+        )
+
     def snapshot_pairs(self, ids: Sequence[UUID]) -> Sequence[sa.RowMapping]:
         """One consistent read. Include entries without either view, never select answers."""
         e, s, c = MoodEntry, MoodSnapshot, MoodCompletion
@@ -464,6 +490,10 @@ class DiaryRepository:
                     c.availability_cutoff,
                     c.finalized_at,
                     c.data.label("completed_data"),
+                    c.preview,
+                    c.granted,
+                    c.grant_id,
+                    c.request_signals,
                 )
                 .select_from(e)
                 .outerjoin(s, sa.and_(s.entry_id == e.id, s.extractor_version == VERSION))

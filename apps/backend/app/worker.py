@@ -25,7 +25,7 @@ from app.services.encryption_service import build_encryption_service
 from app.services.features.snapshot import SUPPORTED_VERSIONS, build_snapshot
 from app.services.google_health_provider import GoogleHealthProvider
 from app.services.mood_entry_service import get_owner_user_id
-from app.services.snapshot_completion import finalize_due_once
+from app.services.snapshot_completion import finalize_due_once, refresh_previews_once
 from app.services.wearable_sync import WearableSync
 from app.services.worker_runtime import WorkerRuntime
 from app.settings import ProviderConfigurationError, get_settings
@@ -257,9 +257,15 @@ def run_worker(
                 diary_extractor=diary_extractor,
             )
             if diary_extractor is not None and get_settings().FEATURE_EXTRACTOR_VERSION == VERSION:
-                processed += finalize_due_once(
-                    session_factory, get_owner_user_id(), limit=request_batch_size
-                )
+                owner = get_owner_user_id()
+                processed += finalize_due_once(session_factory, owner, limit=request_batch_size)
+                if sync is not None:
+                    refreshed = refresh_previews_once(
+                        session_factory, owner, limit=request_batch_size
+                    )
+                    if refreshed:
+                        sync.wake()
+                        processed += refreshed
             return processed
         except ProviderConfigurationError:
             # Pause until reconfigured and restarted. Keep the diary and
@@ -301,6 +307,8 @@ def run_worker(
         runtime.run_forever()
     finally:
         stop.set()
+        if sync:
+            sync.wake()
         if sync_thread and sync_thread.is_alive():
             sync_thread.join()
         health_server.stop()

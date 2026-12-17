@@ -132,13 +132,23 @@ For **Setup needed**, check the server startup log for the
 secrets on the server. If the lookup fails, use **Try again** or verify the owner key.
 
 Open a synced check-in in **Diary** and expand **Watch readings**, or expand **Latest check-in**
-in **Health**. Both load [saved readings](../../apps/backend/diary.md#saved-watch-readings)
-for that check-in on demand. Opening the section never starts a sync. With the default
+in **Health**. Both load [watch readings](../../apps/backend/diary.md#watch-readings-in-the-app)
+from the server. Opening the section never starts a Google Health sync. With the default
 [worker settings](../backend/README.md#diary-worker), the app explains that watch readings
 weren’t set up for that check-in.
 
+**Waiting for watch data** means the server has saved the check-in. Each signal can
+arrive separately. While the section is visible, the app checks the server every 30 seconds
+for waiting or delayed readings. You can leave and return without saving again. A check-in
+can request an early import from Google Health, but the watch still needs to upload.
+
+**Received after check-in** marks data recorded before the check-in that arrived later.
+The wait ends 24 hours after the check-in started, even if the phone was offline.
+Unresolved gaps show **No reading after 24 hours** or **Partial reading**. Missing
+measurements stay missing. A measured zero still counts.
+
 The [history list](../../apps/frontend/src/components/features/HistoryList.tsx) pages through
-past readings and requests on demand. The app neither creates nor polls requests. Both lists
+past readings and requests on demand. The app neither creates nor polls Fitbit requests. Both lists
 are read-only. A request with a saved reading opens that reading. Historical mood labels
 remain unscored and stay out of Trends.
 

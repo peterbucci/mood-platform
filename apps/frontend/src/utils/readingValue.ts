@@ -1,4 +1,21 @@
-import type { SignalReading } from "./wearableSignals";
+import type { SignalReading, WatchState } from "./wearableSignals";
+
+const watchLabels: Record<Exclude<WatchState, "ready">, string> = {
+  waiting: "Waiting for watch data",
+  disabled: "Watch sync is off",
+  denied: "No permission",
+  unsupported: "Not supported",
+  temporary_error: "Watch sync delayed",
+  reconnect_required: "Reconnect Google Health",
+  disconnected: "Watch disconnected",
+  expired: "No reading after 24 hours"
+};
+
+export function watchLabel({ watch, value }: SignalReading) {
+  if (!watch) return undefined;
+  if (watch.state === "expired" && value !== null) return "Partial reading";
+  return watch.state === "ready" ? undefined : watchLabels[watch.state];
+}
 
 const weekdays = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const whole = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 });
@@ -35,8 +52,10 @@ function numberText(value: number, spoken: boolean, precision: 0.01 | 0.1 = 0.01
   return (spoken ? "less than " : "<") + format.format(precision);
 }
 
-function render({ definition, value }: SignalReading, spoken: boolean): string {
-  if (value === null || definition.format === "unsupported") return "No reading";
+function render(reading: SignalReading, spoken: boolean): string {
+  const { definition, value } = reading;
+  if (value === null || definition.format === "unsupported")
+    return watchLabel(reading) ?? "No reading";
   if (typeof value === "boolean") return value ? "Yes" : "No";
   if (!Number.isFinite(value)) return "No reading";
   if (definition.unit === "steps") {

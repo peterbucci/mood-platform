@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_valid
 
 from app.schemas.predictors import Omission, SensorPredictors
 from app.schemas.prompts import Instant
-from app.schemas.wearable import GOOGLE_WEARABLES_SOURCE
+from app.schemas.wearable import GOOGLE_WEARABLES_SOURCE, Signal
 
 
 class DisplayReading(BaseModel):
@@ -67,6 +67,28 @@ class _Readings(BaseModel):
 class DiarySnapshot(_Readings):
     entry_id: UUID
     cutoff: Instant
+
+
+WatchState = Literal[
+    "ready",
+    "waiting",
+    "disabled",
+    "denied",
+    "unsupported",
+    "temporary_error",
+    "reconnect_required",
+    "disconnected",
+    "expired",
+]
+
+
+class WatchProgress(BaseModel):
+    state: WatchState
+    received_later: bool
+
+
+class WatchReadings(DiarySnapshot):
+    watch_status: dict[Signal, WatchProgress] | None = None
 
 
 class SnapshotView(_Readings):

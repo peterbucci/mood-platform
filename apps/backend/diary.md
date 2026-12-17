@@ -109,6 +109,8 @@ synthetic body for `POST /diary` deliberately leaves energy and stress unanswere
 | POST `/diary`                          | 201 with the current observation. An identical retry returns its existing ID and timestamps, including after corrections. A conflicting or deleted client ID returns 409. |
 | GET `/diary?limit=20&offset=0`         | An array of observations ordered by observation time and ID, newest first. Limit 1-100.                                                                                   |
 | GET `/diary/{id}`                      | The current observation. Missing or foreign IDs return 404.                                                                                                               |
+| GET `/diary/{id}/readings`             | [Watch readings in the app](#watch-readings-in-the-app) for one observation.                                                                                              |
+| GET `/diary/readings/latest`           | The same display for the latest non-legacy check-in, or null.                                                                                                             |
 | GET `/diary/{id}/snapshot`             | [Saved watch readings](#saved-watch-readings) for one observation. Missing or foreign entry IDs return 404.                                                               |
 | GET `/diary/{id}/snapshots`            | [Real-time and completed readings](#compare-watch-readings) for one observation.                                                                                          |
 | POST `/diary/snapshots/export`         | [Private paired sensor export](#compare-watch-readings) for selected observations.                                                                                        |
@@ -145,6 +147,27 @@ For pending and unavailable results, `signals` is null. Verified results include
 version, window bounds and [display fields](app/schemas/diary_snapshot.py) for steps, heart
 rate and sleep, including source, coverage and missing reasons. The response excludes diary
 answers, raw provider data and model inputs. Study eligibility is assessed separately.
+
+### Watch readings in the app
+
+`GET /diary/{entry_id}/readings` and `GET /diary/readings/latest` read only the owner's
+local data. Neither starts a sync. Missing, deleted or foreign IDs return 404. The latest
+route selects by observation time even when the newest entry has no readings.
+
+The response adds `watch_status` to the [snapshot fields](#saved-watch-readings). It is
+null when no follow-up applies. Otherwise `steps`, `heart_rate` and `sleep` each have a
+`state` and a boolean `received_later`. A partial value can appear while a signal waits.
+
+- `ready` means the reading meets the freshness and coverage thresholds.
+- `waiting` and `temporary_error` allow automatic updates for up to 24 hours from
+  observation start. Unresolved readings become `expired` even if the worker is offline.
+- `disabled`, `denied`, `unsupported`, `reconnect_required` and `disconnected` explain
+  why the app cannot expect another reading.
+
+For eligible check-ins the display can include a [worker preview](../../docs/backend/README.md#late-wearable-readings)
+and then the finalized follow-up under the same grant. The original measurement window
+stays fixed. A value first available after observation start has `received_later: true`.
+The snapshot routes and research export never read the preview.
 
 ### Compare watch readings
 
