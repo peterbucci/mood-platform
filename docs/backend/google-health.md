@@ -29,6 +29,65 @@ account that holds its readings. You don't need to pair the watch with the diary
    with this client and redirect URI. Preserve existing encryption keys. Restart the API
    and worker. Only the API base URL belongs in Expo. [Enroll the phone](owner-access.md#enroll-a-device).
 
+## Check the local server before signing in
+
+From the repository root with Docker Desktop running, use the isolated diary stack.
+
+```sh
+python scripts/start_local.py --check-google-health
+```
+
+This rebuilds the backend, applies migrations, starts the API and worker, and checks both
+services. It verifies that only the owner can see watch status, there are no current grants,
+and an invalid callback fails without its query appearing in the API access log. It writes
+and reads a synthetic check-in for a temporary owner in a transaction that rolls back.
+It never starts consent or a public tunnel. Stop if the check fails. Do not paste logs,
+the contents of `.env` or expanded Compose configuration into a ticket.
+
+### Optional phone callback through an existing ngrok hostname
+
+Use this only if you trust ngrok to handle the browser response. On the free plan, use the
+exact **Dev Domain** from [ngrok Domains](https://dashboard.ngrok.com/domains) for the account
+used by your ngrok CLI. It ends in `.ngrok-free.dev` or `.ngrok-free.app`. A custom name
+ending in `.ngrok.app` requires a suitable plan and reservation. A hostname saved in an
+old configuration can still be rejected with [ERR_NGROK_313](https://ngrok.com/docs/errors/err_ngrok_313).
+
+In the Google web client, register `https://<your-ngrok-host>/google-health/oauth/callback`.
+Set the identical `GOOGLE_HEALTH_REDIRECT_URI` in the private root `.env`. When switching
+hosts, remove the old redirect and rerun the server check above to reload the containers.
+Never point a tunnel at port 8000 or use a saved whole-API tunnel.
+
+1. Confirm **Full Capture** is off in [ngrok Traffic Inspector](https://ngrok.com/docs/obs/traffic-inspection/http-requests).
+   Check that no log exports, policies or other monitoring record query values, headers or
+   bodies. Local inspection settings alone cannot verify the cloud dashboard.
+2. After the server check passes, run the following and keep it open.
+
+   ```sh
+   python scripts/google_health_callback.py --confirm-metadata-only
+   ```
+
+   The command checks the local callback, binds a temporary loopback port and starts ngrok
+   with local inspection and agent logging off. The relay passes only GET requests to the
+   exact callback path and sends fixed replies. The phone still uses its private connection
+   for the diary.
+
+3. On the phone, open `https://<your-ngrok-host>/health/live`. If ngrok shows a **Visit Site**
+   page, verify the hostname first. Expect **Not found** (HTTP 404). In the same browser,
+   open the registered HTTPS callback with the harmless test query
+   `?state=invalid-probe&error=access_denied`. Expect **No new permissions saved** (HTTP 400)
+   with no echoed parameters. Stop on a certificate warning, an unexpected response or any
+   captured query values. Verify the phone offers a connection under **Settings → Watch
+   connection** before starting consent. Record only the build and pass/fail results.
+4. Press Ctrl+C in the relay window when finished. Start it again only when connecting or
+   changing permissions.
+
+If the tunnel exits, share only the `ERR_NGROK_…` code. The launcher discards raw output
+because ngrok errors can contain account details. For [ERR_NGROK_121](https://ngrok.com/docs/errors/err_ngrok_121),
+update the agent with the package manager you used to install it. For Chocolatey, run
+`choco upgrade ngrok` from an administrator PowerShell window. Then check `ngrok version`
+and retry the callback command from a regular terminal. For other codes, see the
+[ngrok error reference](https://ngrok.com/docs/errors/reference). Keep inspection off.
+
 ## What Google asks for
 
 Google grants [categories](https://developers.google.com/health/scopes) that can include
@@ -88,6 +147,12 @@ doesn't extend that period.
    missing readings as unavailable.
 
 ## Roll back
+
+Before the first grant, stop the relay with Ctrl+C, set `WEARABLE_MODE=diary` in the
+private root `.env` and run `python scripts/start_local.py --backend-only`. Keep the
+owner key, encryption key and diary volume.
+
+If you already started consent or granted access, follow these steps first.
 
 Disconnect **before** changing mode, credentials or encryption key. Switching to `diary`
 alone leaves the grant in place. To downgrade past `20261216_000024`, use the authenticated
