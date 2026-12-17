@@ -3,9 +3,11 @@
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
-from threading import Barrier
+from queue import Queue
+from threading import Barrier, Event
+from time import monotonic
 from unittest.mock import Mock, call
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import httpx
 import pytest
@@ -16,6 +18,7 @@ from app.services.encryption_service import EncryptionService
 from app.services.google_health_provider import GoogleHealthProvider, ProviderError, TokenGrant
 from app.services.google_health_service import GoogleHealthDisabled, GoogleHealthService
 from cryptography.fernet import Fernet
+from sqlalchemy import text
 
 PAST = datetime(2000, 1, 1, tzinfo=UTC)
 GRANT = TokenGrant("first", "renew", 3600, frozenset({"steps", "sleep"}), 7 * 86400)
@@ -183,18 +186,23 @@ def test_actual_demo_database_blocks_every_provider_operation(connected, provide
     assert not provider.mock_calls
 
 
-def test_separate_workers_refresh_only_once_and_observe_revocation(
-    migrated_diary_database, provider, encryption
-):
+@pytest.fixture
+def expired_owner(migrated_diary_database, provider, encryption) -> UUID:
     owner = uuid4()
-    factory = _session_factory()
-    with factory() as session:
+    with _session_factory()() as session:
         repo = GoogleHealthRepository(session, owner)
         service = GoogleHealthService(repo, provider, encryption, mode="google_health")
         assert service.finish(service.start(), "code", None) == "partial"
         with repo.locked() as row:
             row.expires_at = PAST
+    return owner
 
+
+def test_separate_workers_refresh_only_once_and_observe_revocation(
+    expired_owner, provider, encryption
+):
+    owner = expired_owner
+    factory = _session_factory()
     # Force both sessions to cache the expired row before either takes the lock.
     ready = Barrier(2, timeout=10)
 
@@ -223,3 +231,58 @@ def test_separate_workers_refresh_only_once_and_observe_revocation(
         service = GoogleHealthService(repo, provider, encryption, mode="google_health")
         assert service.run_read("steps", pytest.fail) is None
     assert provider.refresh.call_count == 2
+
+
+def test_unlink_during_refresh_revokes_rotated_grant_and_stops_reads(
+    expired_owner: UUID, provider: Mock, encryption: EncryptionService
+) -> None:
+    factory = _session_factory()
+    unlink_pid: Queue[int] = Queue()
+    refreshing = Event()
+
+    def disconnect() -> str:
+        with factory() as session:
+            repo = GoogleHealthRepository(session, expired_owner)
+            service = GoogleHealthService(repo, provider, encryption, mode="google_health")
+            # Keep the pre-rotation row in this session's identity map.
+            cached = repo.get()
+            assert cached.expires_at == PAST
+            unlink_pid.put(session.scalar(text("SELECT pg_backend_pid()")))
+            assert refreshing.wait(timeout=10)
+            return service.unlink()
+
+    with factory() as session, ThreadPoolExecutor(max_workers=1) as pool:
+        repo = GoogleHealthRepository(session, expired_owner)
+        service = GoogleHealthService(repo, provider, encryption, mode="google_health")
+        cached = repo.get()
+        pending = pool.submit(disconnect)
+        pid = unlink_pid.get(timeout=10)
+
+        def rotate(token: str) -> TokenGrant:
+            refreshing.set()
+            # Release the new grant only once PostgreSQL confirms unlink is queued
+            # behind this transaction. A thread starting alone cannot prove overlap.
+            blocked = text("SELECT pg_backend_pid() = ANY(pg_blocking_pids(:pid))")
+            deadline = monotonic() + 10
+            while not session.scalar(blocked, {"pid": pid}):
+                if monotonic() >= deadline:
+                    pytest.fail("Unlink never waited for the in-flight refresh")
+            return TokenGrant("new", "rotated", 3600, None)
+
+        provider.refresh.side_effect = rotate
+        provider.revoke.return_value = True
+        read = Mock(return_value=httpx.Response(200))
+        assert service.run_read("steps", read).status_code == 200
+        assert pending.result(timeout=10) == "confirmed"
+        assert cached.status == "connected"
+        assert service.run_read("steps", read) is None
+        assert cached.status == "disconnected"
+        assert cached.access_encrypted is cached.refresh_encrypted is None
+
+    with factory() as session:
+        repo = GoogleHealthRepository(session, expired_owner)
+        restarted = GoogleHealthService(repo, provider, encryption, mode="google_health")
+        assert restarted.run_read("sleep", read) is None
+    read.assert_called_once_with("new")
+    provider.refresh.assert_called_once_with("renew")
+    provider.revoke.assert_called_once_with("rotated")

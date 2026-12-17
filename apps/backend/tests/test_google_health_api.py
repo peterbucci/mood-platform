@@ -1,11 +1,13 @@
 """Browser OAuth against an isolated diary database. No Google account or network required."""
 
+import base64
+import hashlib
 import logging
 import os
 import secrets
-from collections.abc import Iterator
-from datetime import UTC, datetime
-from unittest.mock import Mock
+from collections.abc import Callable, Iterator
+from datetime import UTC, datetime, timedelta
+from unittest.mock import Mock, call
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
@@ -15,7 +17,10 @@ from app.db.models import GoogleHealthConnection
 from app.db.session import _session_factory, get_db_session
 from app.dependencies import get_google_health_provider
 from app.main import app
+from app.repositories.google_health_repository import GoogleHealthRepository
+from app.services.encryption_service import EncryptionService
 from app.services.google_health_provider import GoogleHealthProvider, ProviderError, TokenGrant
+from app.services.google_health_service import GoogleHealthService
 from app.services.mood_entry_service import get_owner_user_id
 from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
@@ -29,6 +34,9 @@ SECRET = "synthetic-client-secret"
 CODE = "synthetic-code"
 ACCESS = "synthetic-access"
 REFRESH = "synthetic-refresh"
+NEW_ACCESS = "rotated-access"
+NEW_REFRESH = "rotated-refresh"
+PRIVATE_DETAIL = "synthetic-provider-diagnostic"
 SIGNALS = frozenset({"steps", "heart_rate", "sleep"})
 
 
@@ -69,14 +77,18 @@ def clients(
         yield owner, browser
 
 
-def _start(owner: TestClient) -> str:
+def _authorization(owner: TestClient) -> dict[str, list[str]]:
     response = owner.post(START)
     assert response.status_code == 200
     assert response.json().keys() == {"authorization_url"}
     assert SECRET not in response.text and os.environ["OWNER_API_KEY"] not in response.text
     url = urlsplit(response.json()["authorization_url"])
     assert (url.scheme, url.netloc) == ("https", "accounts.google.com")
-    return parse_qs(url.query)["state"][0]
+    return parse_qs(url.query)
+
+
+def _start(owner: TestClient) -> str:
+    return _authorization(owner)["state"][0]
 
 
 def _callback(browser: TestClient, state: str) -> httpx.Response:
@@ -94,6 +106,23 @@ def _connection() -> GoogleHealthConnection:
         row = session.get(GoogleHealthConnection, get_owner_user_id())
         assert row is not None
         return row
+
+
+def _save_entry(owner: TestClient) -> dict:
+    saved = owner.post(
+        "/diary",
+        json={
+            "client_event_id": str(uuid4()),
+            "observed_at": "2026-07-07T14:00:00Z",
+            "answered_at": "2026-07-07T14:00:09Z",
+            "time_zone": "UTC",
+            "source": "personal",
+            "questionnaire_version": "v1",
+            "energy": 5,
+        },
+    )
+    assert saved.status_code == 201
+    return saved.json()
 
 
 @pytest.mark.parametrize(
@@ -126,19 +155,7 @@ def test_consent_and_disconnect(clients, provider, caplog, granted, status, revo
     _check_status(owner, status, granted)
     provider.refresh.assert_not_called()
 
-    saved = owner.post(
-        "/diary",
-        json={
-            "client_event_id": str(uuid4()),
-            "observed_at": "2026-07-07T14:00:00Z",
-            "answered_at": "2026-07-07T14:00:09Z",
-            "time_zone": "UTC",
-            "source": "personal",
-            "questionnaire_version": "v1",
-            "energy": 5,
-        },
-    )
-    assert saved.status_code == 201
+    saved = _save_entry(owner)
     pending_state = _start(owner)
     unlink = owner.post(UNLINK)
     assert unlink.status_code == 200
@@ -148,7 +165,7 @@ def test_consent_and_disconnect(clients, provider, caplog, granted, status, revo
     assert owner.post(UNLINK).json() == {"revocation": "not_needed"}
     provider.revoke.assert_called_once_with(REFRESH)
     _check_status(owner, "disconnected")
-    assert owner.get("/diary").json() == [saved.json()]
+    assert owner.get("/diary").json() == [saved]
     with _session_factory()() as session:
         row = session.get(GoogleHealthConnection, get_owner_user_id())
         assert row is None or row.access_encrypted is row.refresh_encrypted is None
@@ -242,3 +259,155 @@ def test_disabled_or_misconfigured_mode_blocks_oauth(monkeypatch, google_config,
         assert owner.post(START).status_code == 409
         assert owner.post(UNLINK).status_code == 409
         assert _callback(owner, secrets.token_urlsafe(32)).status_code == 409
+
+
+@pytest.fixture
+def google_http(migrated_diary_database, google_config, monkeypatch, caplog) -> Iterator[Mock]:
+    """Use the production provider and API dependencies. Intercept only the HTTP boundary."""
+    handler = Mock()
+    transport = httpx.MockTransport(handler)
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", transport.handle_request)
+    caplog.set_level(logging.INFO)
+
+    def server_log(record: logging.LogRecord) -> bool:
+        # TestClient logs its outgoing browser URL. Keep server and provider HTTP records.
+        return not (
+            record.name == "httpx"
+            and record.getMessage().startswith(f"HTTP Request: GET http://testserver{CALLBACK}?")
+        )
+
+    with caplog.filtering(server_log):
+        yield handler
+
+
+def _check_redaction(output: str, *extra: str) -> None:
+    sensitive = (SECRET, CODE, ACCESS, REFRESH, NEW_ACCESS, NEW_REFRESH, PRIVATE_DETAIL)
+    for value in (*sensitive, *extra):
+        assert value not in output
+
+
+def _partial_grant() -> httpx.Response:
+    return httpx.Response(
+        200,
+        json={
+            "token_type": "Bearer",
+            "access_token": ACCESS,
+            "refresh_token": REFRESH,
+            "expires_in": 3600,
+            "scope": "https://www.googleapis.com/auth/googlehealth.activity_and_fitness.readonly",
+        },
+    )
+
+
+def _form(google_http: Mock, index: int, endpoint: str) -> dict[str, list[str]]:
+    request = google_http.call_args_list[index].args[0]
+    assert request.method == "POST"
+    assert str(request.url) == f"https://oauth2.googleapis.com/{endpoint}"
+    return parse_qs(request.content.decode(), strict_parsing=True)
+
+
+def _read(
+    now: datetime, signal: str, operation: Callable[[str], httpx.Response]
+) -> httpx.Response | None:
+    """A fresh worker session must rely entirely on persisted consent."""
+    with _session_factory()() as session:
+        worker = GoogleHealthService(
+            GoogleHealthRepository(session, get_owner_user_id()),
+            get_google_health_provider(),
+            EncryptionService(encryption_key=os.environ["APP_SECRET_ENCRYPTION_KEY"]),
+            mode="google_health",
+            clock=lambda: now,
+        )
+        return worker.run_read(signal, operation)
+
+
+@pytest.mark.parametrize("timeout_after_rotation", [False, True])
+def test_consent_survives_restart_and_rotated_credentials_survive_retry(
+    google_http: Mock, caplog: pytest.LogCaptureFixture, timeout_after_rotation: bool
+) -> None:
+    google_http.side_effect = [
+        _partial_grant(),
+        httpx.Response(
+            200,
+            json={
+                "token_type": "Bearer",
+                "access_token": NEW_ACCESS,
+                "refresh_token": NEW_REFRESH,
+                "expires_in": 1800,
+            },
+        ),
+        httpx.Response(200),
+    ]
+    with owner_client(app) as owner:
+        query = _authorization(owner)
+    # End the original API lifespan before the browser returns.
+    state = query["state"][0]
+    with owner_client(app) as owner, TestClient(app) as browser:
+        assert _callback(browser, state).status_code == 200
+        assert _callback(browser, state).status_code == 400
+        verifier = _form(google_http, 0, "token")["code_verifier"][0]
+        digest = hashlib.sha256(verifier.encode()).digest()
+        assert query["code_challenge"] == [base64.urlsafe_b64encode(digest).decode().rstrip("=")]
+        _check_status(owner, "partial", frozenset({"steps"}))
+        saved = _save_entry(owner)
+
+        # Well outside the proactive renewal window, force a 401 on the original access token.
+        now = _connection().expires_at - timedelta(minutes=5)
+        assert _read(now, "sleep", pytest.fail) is None
+        retry = httpx.ReadTimeout(PRIVATE_DETAIL) if timeout_after_rotation else httpx.Response(200)
+        read = Mock(side_effect=[httpx.Response(401), retry])
+        if timeout_after_rotation:
+            with pytest.raises(ProviderError) as failure:
+                _read(now, "steps", read)
+            assert PRIVATE_DETAIL not in str(failure.value)
+        else:
+            assert _read(now, "steps", read).status_code == 200
+        assert read.call_args_list == [call(ACCESS), call(NEW_ACCESS)]
+        assert _form(google_http, 1, "token")["refresh_token"] == [REFRESH]
+        assert _connection().expires_at == now + timedelta(minutes=30)
+
+        # A timeout after rotation must not roll back the new token pair.
+        resumed = Mock(return_value=httpx.Response(200))
+        assert _read(now, "steps", resumed).status_code == 200
+        resumed.assert_called_once_with(NEW_ACCESS)
+        assert owner.post(UNLINK).json() == {"revocation": "confirmed"}
+        assert _form(google_http, 2, "revoke") == {"token": [NEW_REFRESH]}
+        assert _read(now, "steps", pytest.fail) is None
+        _check_status(owner, "disconnected")
+        assert owner.get("/diary").json() == [saved]
+    assert google_http.call_count == 3
+    _check_redaction(caplog.text, state, verifier)
+
+
+def test_revocation_survives_restart_and_failed_reconnect_without_blocking_diary(
+    google_http: Mock, caplog: pytest.LogCaptureFixture
+) -> None:
+    google_http.side_effect = [
+        _partial_grant(),
+        httpx.Response(400, json={"error": "invalid_grant", "error_description": PRIVATE_DETAIL}),
+        httpx.Response(
+            503, json={"error": "temporarily_unavailable", "error_description": PRIVATE_DETAIL}
+        ),
+    ]
+    with owner_client(app) as owner, TestClient(app) as browser:
+        assert _callback(browser, _start(owner)).status_code == 200
+        now = _connection().expires_at
+        assert _read(now, "steps", pytest.fail) is None
+        assert _form(google_http, 1, "token")["refresh_token"] == [REFRESH]
+
+    with owner_client(app) as owner, TestClient(app) as browser:
+        _check_status(owner, "reconnect_required")
+        assert _read(now, "steps", pytest.fail) is None
+        state = _start(owner)
+        failed = _callback(browser, state)
+        assert failed.status_code == 503
+        assert _callback(browser, state).status_code == 400
+        assert _form(google_http, 2, "token")["grant_type"] == ["authorization_code"]
+        _check_status(owner, "reconnect_required")
+        row = _connection()
+        assert row.access_encrypted is row.refresh_encrypted is row.verifier_encrypted is None
+        assert _read(now, "steps", pytest.fail) is None
+        saved = _save_entry(owner)
+        assert owner.get("/diary").json() == [saved]
+    assert google_http.call_count == 3
+    _check_redaction(failed.text + str(failed.headers) + caplog.text, state)
