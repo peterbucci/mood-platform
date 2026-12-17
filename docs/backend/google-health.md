@@ -74,6 +74,13 @@ an authenticated ngrok CLI. Never point a tunnel at port 8000 or use a saved who
 4. Press Ctrl+C in the relay window when finished. Start it again only when connecting or
    changing permissions.
 
+If the tunnel exits, share only the `ERR_NGROK_…` code. The launcher discards raw output
+because ngrok errors can contain account details. For [ERR_NGROK_121](https://ngrok.com/docs/errors/err_ngrok_121),
+update the agent with the package manager you used to install it. For Chocolatey, run
+`choco upgrade ngrok` from an administrator PowerShell window. Then check `ngrok version`
+and retry the callback command from a regular terminal. For other codes, see the
+[ngrok error reference](https://ngrok.com/docs/errors/reference). Keep inspection off.
+
 ## What Google asks for
 
 Google grants [categories](https://developers.google.com/health/scopes) that can include

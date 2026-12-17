@@ -88,6 +88,7 @@ class TunnelTests(unittest.TestCase):
         self.file = self.enterContext(patch.object(callback, "ENV_FILE"))
         self.server = self.enterContext(patch.object(callback, "ThreadingHTTPServer"))
         self.launch = self.enterContext(patch.object(subprocess, "Popen"))
+        self.launch.return_value.stdout = io.BytesIO()
         self.probe = self.enterContext(patch.object(callback, "callback_status", return_value=400))
         self.enterContext(patch.object(sys, "argv", ["relay", "--confirm-metadata-only"]))
 
@@ -122,6 +123,48 @@ class TunnelTests(unittest.TestCase):
             self.probe.assert_called_with(PATH)
         self.launch.assert_not_called()
 
+    def test_exit_only_reports_the_public_error_code_and_a_fixed_hint(self) -> None:
+        self.file.open = mock_open(read_data=FIELD + ORIGIN + PATH)
+        tunnel = self.launch.return_value
+        tunnel.poll.return_value = 1
+        for code, hint in (
+            ("ERR_NGROK_121", "Update ngrok"),
+            ("ERR_NGROK_108", "session limit"),
+            ("ERR_NGROK_334", "already online"),
+            ("ERR_NGROK_107", "authtoken"),
+            ("ERR_NGROK_320", "different account"),
+            ("ERR_NGROK_99999", "errors/reference"),
+        ):
+            with self.subTest(code=code):
+                data = f"ERROR: private {ORIGIN}{TARGET}\nERROR: {code}\nprivate other details"
+                tunnel.stdout = io.BytesIO(data.encode())
+                output = io.StringIO()
+                with (
+                    redirect_stdout(output),
+                    redirect_stderr(output),
+                    self.assertRaises(RuntimeError) as failure,
+                ):
+                    callback.main()
+                self.assertIn(code, str(failure.exception))
+                self.assertIn(hint, str(failure.exception))
+                for private in ("private", "synthetic", "state=", "code="):
+                    self.assertNotIn(private, output.getvalue() + str(failure.exception))
+                self.assertTrue(tunnel.stdout.closed)
+
+    def test_no_code_never_echoes_process_output(self) -> None:
+        self.file.open = mock_open(read_data=FIELD + ORIGIN + PATH)
+        tunnel = self.launch.return_value
+        tunnel.poll.return_value = 2
+        tunnel.stdout = io.BytesIO(b"private ERR_NGROK_123abc ERR_NGROK_12345678\n" * 3000)
+        with (
+            redirect_stdout(io.StringIO()),
+            self.assertRaisesRegex(RuntimeError, "status 2") as err,
+        ):
+            callback.main()
+        self.assertNotIn("private", str(err.exception))
+        self.assertNotIn("ERR_NGROK", str(err.exception))
+        self.assertTrue(tunnel.stdout.closed)
+
     def test_local_relay_is_the_only_tunnel_target_and_interrupt_stops_its_child(self) -> None:
         self.file.open = mock_open(read_data=f"OWNER_API_KEY=private\n{FIELD}{ORIGIN}{PATH}\n")
         relay = MagicMock(server_port=45678)
@@ -142,8 +185,8 @@ class TunnelTests(unittest.TestCase):
                 "--log=false",
             ],
             stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
         tunnel.terminate.assert_called_once()

@@ -8,6 +8,8 @@ from contextlib import closing
 from http.client import HTTPConnection, HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from threading import Thread
+from typing import BinaryIO
 
 ENV_FILE = Path(__file__).resolve().parents[1] / ".env"
 CALLBACK = "/google-health/oauth/callback"
@@ -17,6 +19,36 @@ MESSAGES = {
     409: "Google Health is disabled. Check your diary server settings.",
     503: "Google Health is unavailable. Try connecting again later.",
 }
+
+
+def ngrok_failure(code: str | None, exit_status: int) -> str:
+    if code is None:
+        return (
+            f"ngrok exited with status {exit_status} without an error code. "
+            "Check 'ngrok version' and 'ngrok config check' locally."
+        )
+    if code == "ERR_NGROK_121":
+        hint = "Update ngrok with the package manager that installed it, then retry."
+    elif code in {"ERR_NGROK_105", "ERR_NGROK_106", "ERR_NGROK_107", "ERR_NGROK_4018"}:
+        hint = "Check the agent authtoken in the ngrok dashboard. Never share the token."
+    elif code == "ERR_NGROK_108":
+        hint = "The account has reached its agent session limit. Check active ngrok agents."
+    elif code == "ERR_NGROK_334":
+        hint = "This endpoint is already online. Check the existing tunnel before retrying."
+    elif code == "ERR_NGROK_320":
+        hint = "This hostname belongs to a different account. Check the ngrok domain reservation."
+    else:
+        hint = "Look up this code at https://ngrok.com/docs/errors/reference."
+    return f"ngrok stopped ({code}). {hint}"
+
+
+def drain_diagnostics(stream: BinaryIO, codes: list[str]) -> None:
+    # Drain continuously so a full pipe cannot stall the relay. Errors can contain credentials,
+    # URLs and account details. Keep only the first public error identifier.
+    with stream:
+        while chunk := stream.readline(8192):
+            if not codes and (match := re.search(rb"\bERR_NGROK_[0-9]{1,7}\b", chunk)):
+                codes.append(match[0].decode("ascii"))
 
 
 def ngrok_origin() -> str:
@@ -131,15 +163,20 @@ def main() -> None:
                 "--log=false",
             ],
             stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
         try:
+            codes: list[str] = []
+            assert tunnel.stdout is not None
+            reader = Thread(target=drain_diagnostics, args=(tunnel.stdout, codes), daemon=True)
+            reader.start()
             print("Starting the callback tunnel. Press Ctrl+C here to stop it.", flush=True)
-            while tunnel.poll() is None:
+            while (status := tunnel.poll()) is None:
                 relay.handle_request()
-            raise RuntimeError("ngrok stopped. Check the ngrok account and reserved hostname.")
+            reader.join(timeout=2)
+            raise RuntimeError(ngrok_failure(codes[0] if codes else None, status))
         finally:
             if tunnel.poll() is None:
                 tunnel.terminate()
