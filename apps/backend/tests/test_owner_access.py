@@ -32,6 +32,7 @@ def test_google_callback_query_is_removed_from_uvicorn_access_log() -> None:
         "type": "http",
         "method": "GET",
         "path": GOOGLE_CALLBACK_PATH,
+        "raw_path": GOOGLE_CALLBACK_PATH.encode("ascii"),
         "query_string": query,
     }
     logged = []
