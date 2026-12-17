@@ -357,9 +357,8 @@ function fraction(value: unknown) {
   return typeof value === "number" && value >= 0 && value <= 1 ? value : null;
 }
 
-function readSignal(key: string, raw: unknown): SignalReading {
-  const definition = definitionForSignal(key);
-  if (definition === unknownSignal) {
+function readSignal(definition: SignalDefinition, raw: unknown): SignalReading {
+  if (definition.valueType === "unknown") {
     return { definition, value: null, missingReason: "unsupported", coverage: null, source: null };
   }
   const value = field(raw, "value");
@@ -373,7 +372,7 @@ function readSignal(key: string, raw: unknown): SignalReading {
     typeof value === "number" &&
     Number.isFinite(value) &&
     value >= 0 &&
-    (key !== "sleep" || value > 0) &&
+    (definition.signal !== "sleep" || value > 0) &&
     (missingReason === null ||
       missingReason === "stale" ||
       missingReason === "insufficient_coverage");
@@ -398,6 +397,58 @@ function readSignal(key: string, raw: unknown): SignalReading {
   };
 }
 
+const knownFields = new Set(
+  signalDefinitions.flatMap(({ key, signal, legacy }) => [
+    key,
+    signal,
+    ...legacy.map((alias) => (typeof alias === "string" ? alias : alias.path).split(".").pop())
+  ])
+);
+const displayUnits = new Set(signalDefinitions.map(({ unit }) => unit));
+const privateField =
+  /private|note|meta|diagnostic|raw|payload|source|provider|device|user|owner|token|auth|credential|password|account|serial|secret|key|location|context|rating|question|answer|mood|pleasantness|activation|energy|stress|predictor|id$/i;
+
+// Only accept additional measurements inside the dedicated signals container.
+// Never carry their names, provider details or arbitrary text into the display model.
+function otherReadings(signals: object, reportUnsupported: boolean): SignalReading[] {
+  const readings: SignalReading[] = [];
+  let unsupported = false;
+  for (const key of Object.keys(signals).sort()) {
+    if (knownFields.has(key)) continue;
+    const raw = field(signals, key);
+    const unit = field(raw, "unit");
+    if (
+      !/^[a-z][a-z0-9_-]*$/i.test(key) ||
+      privateField.test(key) ||
+      typeof unit !== "string" ||
+      !displayUnits.has(unit)
+    ) {
+      unsupported = true;
+      continue;
+    }
+    const number = readings.length + 1;
+    const definition = historical(
+      `other-${number}`,
+      "other",
+      `Other reading ${number}`,
+      unit === "%" ? percent : { ...numeric, unit }
+    );
+    const reading = readSignal(definition, raw);
+    if (
+      typeof reading.value !== "number" ||
+      (unit === "%" && reading.value > 100) ||
+      reading.coverage?.fraction === 0 ||
+      reading.coverage?.observedMinutes === 0
+    ) {
+      unsupported = true;
+      continue;
+    }
+    readings.push({ ...reading, source: null, coverage: null });
+  }
+  if (unsupported && reportUnsupported) readings.push(readSignal(unknownSignal, null));
+  return readings;
+}
+
 // Read summaries only. Never traverse predictors, labels, notes or the raw provider response.
 export function snapshotReadings(snapshot: unknown): SignalReading[] {
   const version = field(snapshot, "extractor_version");
@@ -409,15 +460,12 @@ export function snapshotReadings(snapshot: unknown): SignalReading[] {
     return [];
   const signals = field(snapshot, "signals");
   if (!signals || typeof signals !== "object" || Array.isArray(signals)) return [];
-  const readings = signalDefinitions.flatMap(({ signal }) =>
-    signal && Object.prototype.hasOwnProperty.call(signals, signal)
-      ? [readSignal(signal, field(signals, signal))]
+  const readings = signalDefinitions.flatMap((definition) =>
+    definition.signal && Object.prototype.hasOwnProperty.call(signals, definition.signal)
+      ? [readSignal(definition, field(signals, definition.signal))]
       : []
   );
-  // Report unrecognized signals once, without surfacing arbitrary names or values.
-  const unknown = Object.keys(signals).find((key) => definitionForSignal(key) === unknownSignal);
-  if (unknown !== undefined) readings.push(readSignal(unknown, null));
-  return readings;
+  return readings.concat(otherReadings(signals, true));
 }
 
 function legacyValue(raw: unknown, definition: Definition, scale: number) {
@@ -455,5 +503,8 @@ export function legacyReadings(data: unknown): SignalReading[] {
       source: null
     });
   }
+  const signals = field(data, "signals");
+  if (signals && typeof signals === "object" && !Array.isArray(signals))
+    readings.push(...otherReadings(signals, false));
   return readings;
 }

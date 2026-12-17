@@ -1,6 +1,6 @@
-import type { FeatureData, FeatureRecord } from "../types/features";
+import type { FeatureRecord } from "../types/features";
 import { formatFeatureSource } from "./featureHistoryFormatting";
-import { legacyReadings, signalGroups, type SignalReading } from "./wearableSignals";
+import { signalGroups, type SignalReading } from "./wearableSignals";
 
 const WEEKDAY_LABELS = [
   "Monday",
@@ -49,23 +49,42 @@ export function formatReading({ definition, value }: SignalReading): string {
   }
 }
 
-const highlights = ["steps", "sleep-duration", "resting-hr", "average-hr"];
+export function readingContext({ definition, coverage, value, source }: SignalReading) {
+  if (value === null || !source) return null;
+  if (definition.key === "sleep-duration") {
+    const wakeTime = formatTimestamp(source.latestAt);
+    return wakeTime === "N/A"
+      ? "Last main sleep before check-in."
+      : `Last main sleep ended ${wakeTime}.`;
+  }
+  if (coverage?.observedMinutes == null) return null;
+  const minutes = coverage.observedMinutes;
+  return `Based on ${minutes} ${minutes === 1 ? "minute" : "minutes"} of readings before check-in.`;
+}
 
-export function featureReadings(data: FeatureData) {
-  const readings = legacyReadings(data).map((reading) => ({
-    key: reading.definition.key,
-    label: reading.definition.label,
-    group: reading.definition.group,
-    value: formatReading(reading)
-  }));
-  const metrics = readings.filter(({ key, value }) => highlights.includes(key) && value !== "N/A");
-  const sections = Object.entries(signalGroups)
-    .map(([group, title]) => ({
-      title,
-      rows: readings.filter((row) => row.group === group)
-    }))
-    .filter(({ rows }) => rows.length > 0);
-  return { metrics, sections };
+function summary(rows: SignalReading[]) {
+  const measured = rows.filter((row) => row.value !== null);
+  if (!measured.length) return "No reading";
+  const primary = measured.find(({ definition }) =>
+    ["steps", "average-hr", "sleep-duration", "resting-hr"].includes(definition.key)
+  );
+  if (!primary) return measured.length === 1 ? "1 reading" : `${measured.length} readings`;
+  const value = formatReading(primary);
+  switch (primary.definition.key) {
+    case "steps":
+      return `${value} ${primary.value === 1 ? "step" : "steps"}`;
+    case "resting-hr":
+      return `${value} resting`;
+    default:
+      return value;
+  }
+}
+
+export function groupReadings(readings: SignalReading[]) {
+  return Object.entries(signalGroups).flatMap(([group, title]) => {
+    const rows = readings.filter(({ definition }) => definition.group === group);
+    return rows.length ? [{ title, rows, summary: summary(rows) }] : [];
+  });
 }
 
 function formatTimestampValue(value: number | string): string | null {
@@ -87,12 +106,15 @@ export function formatTimestamp(value: number | string | null | undefined): stri
     return "N/A";
   }
 
-  const formatted = formatTimestampValue(value);
-  if (formatted) {
-    return formatted;
-  }
+  return formatTimestampValue(value) ?? "N/A";
+}
 
-  return String(value);
+function timeZoneLabel(zone: string) {
+  try {
+    return new Intl.DateTimeFormat(undefined, { timeZone: zone }).resolvedOptions().timeZone;
+  } catch {
+    return "N/A";
+  }
 }
 
 export function extractFeatureMetadata(feature: FeatureRecord) {
@@ -122,9 +144,11 @@ export function extractFeatureMetadata(feature: FeatureRecord) {
   return {
     source: formatFeatureSource(feature.source),
     createdAt: formatTimestamp(feature.createdAt),
-    extractorVersion,
+    extractorVersion: /^(?:v|diary-window-v)?\d+(?:\.\d+){0,3}$/.test(extractorVersion)
+      ? extractorVersion
+      : "N/A",
     windowStart: formatTimestamp(windowStart),
     windowEnd: formatTimestamp(windowEnd),
-    sourceTimezone
+    sourceTimezone: timeZoneLabel(sourceTimezone)
   };
 }

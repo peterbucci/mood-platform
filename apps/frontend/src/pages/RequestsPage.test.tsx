@@ -42,7 +42,7 @@ const CANCELED_REQUEST: FeatureRequestRecord = {
   createdAt: 1_772_800_200,
   featureId: null,
   id: "request-canceled-1",
-  source: "fitbit-pipeline",
+  source: "phone",
   status: "canceled",
   userId: "00000000-0000-0000-0000-000000000001"
 };
@@ -68,7 +68,7 @@ describe("RequestsPage", () => {
     ]);
     const screen = await render(<RequestsPage />);
     expect(await screen.findByText("Unfinished · Fitbit")).toBeTruthy();
-    expect(screen.getByText("Canceled · Fitbit")).toBeTruthy();
+    expect(screen.getByText("Canceled · Phone")).toBeTruthy();
     expect(screen.getByText("Completed · Fitbit")).toBeTruthy();
     expect(screen.getByText("Calm · Relaxed")).toBeTruthy();
     const links = screen.getAllByRole("button");
@@ -97,7 +97,7 @@ describe("RequestsPage", () => {
       .mockResolvedValueOnce([PENDING_REQUEST]);
     const screen = await render(<RequestsPage />);
     await fireEvent.press(await screen.findByRole("button", { name: "Older requests" }));
-    expect(await screen.findByText("Canceled · Fitbit")).toBeTruthy();
+    expect(await screen.findByText("Canceled · Phone")).toBeTruthy();
     expect(mockedGetRequests).toHaveBeenNthCalledWith(2, 21, 20, expect.anything());
     expect(screen.queryByText("Older requests")).toBeNull();
     await fireEvent.press(screen.getByText("Newer requests"));

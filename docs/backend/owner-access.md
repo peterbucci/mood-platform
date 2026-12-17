@@ -52,6 +52,7 @@ They return process status or coarse dependency health without driver errors. Ke
 | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------ |
 | GET `/owner/session`                                                                                               | Check access without reading a diary                                                 |
 | GET and POST `/diary`, GET, PATCH and DELETE `/diary/{id}`, POST `/diary/prompts/{prompt_id}/skip`                 | Check-ins, history, corrections, deletion and skips                                  |
+| GET `/diary/{id}/snapshot` and `/diary/snapshots/latest`                                                           | [Saved watch readings](../../apps/backend/diary.md#saved-watch-readings)             |
 | POST `/diary/prompts/sync`, GET `/diary/prompts/report`                                                            | [Reminders, clocks and timing](../../apps/backend/diary.md#prompt-sync)              |
 | POST `/diary/ratings/export`                                                                                       | Selected owner ratings and questionnaire definitions, excluding pilot data           |
 | GET `/diary/pilot/current`, POST `/diary/pilot/start` and `/diary/pilot/{id}/stop`, GET `/diary/pilot/{id}/export` | [Private pilot enrollment and review](../../apps/backend/diary.md#measurement-pilot) |

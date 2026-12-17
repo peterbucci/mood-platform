@@ -95,8 +95,8 @@ describe("FeatureDetailPage", () => {
     expect(mockedGetFeatureById).toHaveBeenCalledWith(DETAIL_FEATURE.id, expect.anything());
     expect(screen.getByText("Saved from Fitbit")).toBeTruthy();
     expect(screen.getByText("7h 03m")).toBeTruthy();
-    expect(screen.getByText("4,567")).toBeTruthy();
-    expect(screen.getByText("62 bpm")).toBeTruthy();
+    expect(screen.getByText("4,567 steps")).toBeTruthy();
+    expect(screen.getByText("62 bpm resting")).toBeTruthy();
     expect(screen.queryByText("906 kcal")).toBeNull();
     expect(screen.queryByText("Sleep Efficiency")).toBeNull();
     expect(screen.queryByText("America/New_York")).toBeNull();
@@ -110,12 +110,11 @@ describe("FeatureDetailPage", () => {
     await fireEvent.press(screen.getByRole("button", { name: "Activity" }));
     expect(screen.getByText("906 kcal")).toBeTruthy();
 
-    await fireEvent.press(screen.getByRole("button", { name: "Technical details" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Source and coverage" }));
     expect(screen.getByText("America/New_York")).toBeTruthy();
     expect(screen.getByText("v3.2.1")).toBeTruthy();
     expect(screen.queryByText(/steps_count/)).toBeNull();
-    await fireEvent.press(screen.getByRole("button", { name: "Original data" }));
-    expect(screen.getByText(/steps_count/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Original data" })).toBeNull();
     expect(screen.queryByText(/userId/)).toBeNull();
     expect(screen.queryByRole("button", { name: /delete|edit|label/i })).toBeNull();
     expect(mockedDeleteFeature).not.toHaveBeenCalled();
@@ -125,11 +124,11 @@ describe("FeatureDetailPage", () => {
   it("recognizes the backend archive fields without promoting an unknown score", async () => {
     mockedGetFeatureById.mockResolvedValue(examples.legacy);
     const screen = await render(<FeatureDetailPage {...makeProps(examples.legacy.id)} />);
-    expect(await screen.findByText("1,234")).toBeTruthy();
+    expect(await screen.findByText("1,234 steps")).toBeTruthy();
     expect(screen.getByText("72.5 bpm")).toBeTruthy();
     expect(screen.getByText("7h 08m")).toBeTruthy();
     await fireEvent.press(screen.getByRole("button", { name: "Heart rate and recovery" }));
-    expect(screen.getAllByText("Average heart rate")).toHaveLength(2);
+    expect(screen.getByText("Average heart rate")).toBeTruthy();
     expect(screen.queryByText(/experimental/i)).toBeNull();
     expect(screen.queryByText("7")).toBeNull();
   });
@@ -151,7 +150,7 @@ describe("FeatureDetailPage", () => {
     });
     const screen = await render(<FeatureDetailPage {...makeProps(UNLABELED_FEATURE.id)} />);
     expect(await screen.findByText("No mood label was saved.")).toBeTruthy();
-    expect(screen.getByText("0")).toBeTruthy();
+    expect(screen.getByText("0 steps")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /delete|edit|label/i })).toBeNull();
   });
 

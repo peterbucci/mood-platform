@@ -9,7 +9,9 @@ from app import questionnaires
 from app.db.models import DiaryPrompt, MoodEntry
 from app.repositories.diary_repository import DiaryRepository
 from app.schemas.diary import Answers, CheckIn, Correction, DiaryEntry
+from app.schemas.diary_snapshot import DiarySnapshot, DisplaySignals
 from app.schemas.pilot import PilotExport, PilotStatus, StartPilot
+from app.schemas.predictors import VERSION, PredictorSnapshot
 from app.schemas.prompts import PromptReceipt, PromptReport, PromptSync
 from app.schemas.rating_export import ExportedQuestionnaire, RatingExport, RatingRow
 from app.services import pilot
@@ -120,6 +122,52 @@ class DiaryService:
         row = self._find(entry_id)
         version = row.questionnaire_version
         return _view(row, self._releases({version}) if version else {})
+
+    def latest_snapshot(self) -> DiarySnapshot | None:
+        entry_id = self.repo.latest_diary_entry_id()
+        return self.snapshot(entry_id) if entry_id is not None else None
+
+    def snapshot(self, entry_id: UUID) -> DiarySnapshot:
+        rows = self.repo.snapshot_rows(entry_id)
+        if not rows:
+            raise MissingEntry("Diary entry not found.")
+        schema, cutoff, retrospective, version, fulfilled_at, data = rows[0]
+        unavailable = DiarySnapshot(entry_id=entry_id, cutoff=cutoff, status="unavailable")
+        # The intent pins the extractor at submission. Never infer it from today's settings.
+        if len(rows) != 1 or schema != 1 or not version:
+            return unavailable
+        if fulfilled_at is None and data is None:
+            return DiarySnapshot(
+                entry_id=entry_id,
+                cutoff=cutoff,
+                status="pending",
+                extractor_version=VERSION if version == VERSION else None,
+            )
+        if version != VERSION or fulfilled_at is None:
+            return unavailable
+        try:
+            stored = PredictorSnapshot.model_validate(data)
+            stored.check_observation(cutoff, retrospective)
+            signals = DisplaySignals.model_validate(stored.signals)
+        except (ValueError, OverflowError):
+            return unavailable
+
+        readings = (signals.steps, signals.heart_rate, signals.sleep)
+        if all(item.value is None for item in readings):
+            status = "missing"
+        elif any(item.missing_reason or item.coverage < 1 for item in readings):
+            status = "partial"
+        else:
+            status = "available"
+        return DiarySnapshot(
+            entry_id=entry_id,
+            cutoff=cutoff,
+            status=status,
+            extractor_version=stored.extractor_version,
+            window_start=stored.window_start,
+            window_end=stored.window_end,
+            signals=signals,
+        )
 
     def history(self, limit: int, offset: int) -> list[DiaryEntry]:
         rows = self.repo.history(limit, offset)

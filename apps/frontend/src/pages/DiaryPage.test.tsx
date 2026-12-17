@@ -171,6 +171,7 @@ it("keeps legacy content read-only without fabricating questionnaire answers", a
   const screen = await render(<DiaryEntryPage route={route} navigation={{} as never} />);
   expect(await screen.findByText("calm · Peaceful")).toBeTruthy();
   expect(screen.queryByText("Unanswered")).toBeNull();
+  expect(screen.queryByText("Watch readings")).toBeNull();
   expect(screen.queryByText("Correct entry")).toBeNull();
   expect(screen.queryByText("Delete entry")).toBeNull();
 });

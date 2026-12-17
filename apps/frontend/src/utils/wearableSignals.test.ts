@@ -1,5 +1,5 @@
 import examples from "./fixtures/wearableSignals.json";
-import { displayVersion, snapshotReadings, unknownSignal } from "./wearableSignals";
+import { displayVersion, legacyReadings, snapshotReadings, unknownSignal } from "./wearableSignals";
 
 // Backend tests reproduce both examples with the stored-reading extractor.
 const { current, missing } = examples;
@@ -93,6 +93,57 @@ it("reports unknown signals once without leaking their keys, values or private f
       source: null
     }
   ]);
+});
+
+it("groups additional measurements consistently without repeating known readings or exposing raw fields", () => {
+  const recovery_time = { value: 7.5, unit: "minutes", source: "private", raw: "private" };
+  const light_movement = { value: 0, unit: "steps", label: "private" };
+  const signals = { recovery_time, steps, light_movement, steps_count: steps };
+  const currentRows = snapshotReadings({ ...current, signals });
+  const legacyRows = legacyReadings({
+    steps_count: 0,
+    signals: { steps, steps_count: steps, light_movement, recovery_time }
+  });
+  expect(currentRows).toMatchObject([
+    { definition: { key: "steps" }, value: 0 },
+    {
+      definition: { key: "other-1", label: "Other reading 1", group: "other", unit: "steps" },
+      value: 0,
+      missingReason: null,
+      source: null,
+      coverage: null
+    },
+    {
+      definition: { key: "other-2", label: "Other reading 2", group: "other", unit: "minutes" },
+      value: 7.5
+    }
+  ]);
+  expect(legacyRows.slice(1)).toEqual(currentRows.slice(1));
+  expect(JSON.stringify(currentRows.slice(1))).not.toMatch(/private|light_movement|recovery_time/);
+});
+
+it("keeps unsupported or private summaries out of additional measurements", () => {
+  const summary = { value: 5, unit: "minutes" };
+  const signals = {
+    diagnostics: summary,
+    notes: summary,
+    metadata: summary,
+    provider_id: summary,
+    account_number: summary,
+    credential: summary,
+    stress: summary,
+    private_field: summary,
+    arbitrary: 99,
+    text: { ...summary, value: "5" },
+    wrong_unit: { value: 1, unit: "private" },
+    invalid_reading: { ...summary, value: NaN },
+    denied: { ...summary, value: 0, missing_reason: "denied" },
+    unobserved: { ...summary, value: 0, coverage: 0 }
+  };
+  expect(snapshotReadings({ ...current, signals })).toMatchObject([
+    { definition: unknownSignal, value: null, missingReason: "unsupported" }
+  ]);
+  expect(legacyReadings({ signals, recovery_time: summary, meta: { signals } })).toEqual([]);
 });
 
 it("supports earlier windows without inventing sleep or its coverage and skips unknown versions", () => {

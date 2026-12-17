@@ -109,6 +109,7 @@ synthetic body for `POST /diary` deliberately leaves energy and stress unanswere
 | POST `/diary`                          | 201 with the current observation. An identical retry returns its existing ID and timestamps, including after corrections. A conflicting or deleted client ID returns 409. |
 | GET `/diary?limit=20&offset=0`         | An array of observations ordered by observation time and ID, newest first. Limit 1-100.                                                                                   |
 | GET `/diary/{id}`                      | The current observation. Missing or foreign IDs return 404.                                                                                                               |
+| GET `/diary/{id}/snapshot`             | [Saved watch readings](#saved-watch-readings) for one observation. Missing or foreign entry IDs return 404.                                                               |
 | PATCH `/diary/{id}`                    | Send `{"expected_revision": 1, "stress": 2}`. Omitted fields stay unchanged. Use null to clear a nullable field. Stale revisions return 409.                              |
 | DELETE `/diary/{id}`                   | 204 after deleting the entry and its dependents.                                                                                                                          |
 | POST `/diary/prompts/sync`             | 200 with server time and conflicting prompt IDs.                                                                                                                          |
@@ -120,6 +121,28 @@ Invalid questionnaires, values and corrections return 422. The worker can proces
 jobs through an injected extractor that receives only the owner and observation cutoff. The
 integration test uses synthetic inputs. The [stored-reading worker](../../docs/backend/README.md#diary-worker)
 is opt-in. Live ingestion remains separate. Pending jobs do not delay history or edits.
+
+### Saved watch readings
+
+`GET /diary/snapshots/latest` selects the owner’s latest non-legacy check-in by observation
+time, or returns null if there is none. Health can request it without downloading diary answers
+or notes. A check-in with no readings never falls back to an earlier one.
+
+`GET /diary/{id}/snapshot` reads the owner's stored result for that entry without starting a
+job or contacting a provider. A 200 response includes `entry_id`, the original observation
+time as `cutoff` and a `status`.
+
+- `pending` means the job is waiting. The default extractor setting leaves jobs pending.
+- `unavailable` means there is no job, more than one version, or no safe way to verify the
+  stored result against this entry. Only completed `diary-window-v3` results can supply readings.
+- `missing` means the job finished with no measured values. A measured zero still counts.
+- `partial` means at least one value was measured, with a gap or incomplete coverage.
+- `available` means all three readings have full coverage.
+
+For pending and unavailable results, `signals` is null. Verified results include the extractor
+version, window bounds and [display fields](app/schemas/diary_snapshot.py) for steps, heart
+rate and sleep, including source, coverage and missing reasons. The response excludes diary
+answers, raw provider data and model inputs. Study eligibility is assessed separately.
 
 ## Prompt sync
 
