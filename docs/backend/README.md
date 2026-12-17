@@ -43,7 +43,7 @@ mode stops startup. Retired Fitbit settings never enable a provider.
 | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `diary` (default when unset) | Save check-ins and read history without Google, Fitbit or a new encryption key. Ignore unused provider settings.                                                                                                                    |
 | `demo`                       | Use a [separate synthetic database](owner-access.md#isolate-demonstrations) named `mood_demo` or `mood_demo_<suffix>`. Startup rejects this mode on an ordinary database. A demo database always disables Google, even if selected. |
-| `google_health`              | Enable [Google Health consent](google-health.md) after local configuration checks pass. Imports require a separate opt-in.                                                                                                         |
+| `google_health`              | Enable [Google Health consent](google-health.md) after local configuration checks pass. Imports require a separate opt-in.                                                                                                          |
 
 For Google Health, set these fields only in the private server environment.
 
@@ -95,7 +95,7 @@ owner allowed activity access. It says nothing about whether the watch recorded 
 | `invalid_settings`   | Google Health was selected and its configuration is invalid. Fix the fields named in the startup log. This takes precedence over legacy setup.  |
 | `migration_required` | The server detected an earlier Fitbit setup. History stays accessible. Google Health requires fresh consent.                                    |
 | `demo`               | The API is using a dedicated `mood_demo` or `mood_demo_<suffix>` database. This takes precedence over legacy setup. Owner access still applies. |
-| `connected`          | The owner granted all three read permissions. Check sync details for coverage.                                                                 |
+| `connected`          | The owner granted all three read permissions. Check sync details for coverage.                                                                  |
 | `partial`            | The owner granted a subset. Use **Review permissions** to change the selection.                                                                 |
 | `denied`             | Access was declined. The owner can retry when ready.                                                                                            |
 | `reconnect_required` | The saved connection is no longer usable. Start fresh consent with **Reconnect Google Health**.                                                 |

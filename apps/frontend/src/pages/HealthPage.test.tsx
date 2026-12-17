@@ -88,7 +88,7 @@ it("shows the allowed and missing readings without starting consent from Health"
   expect(await screen.findByText("Some permissions granted")).toBeTruthy();
   expect(
     screen.getByText(
-      /allowed access to heart rate.*haven’t allowed access to steps and sleep.*can’t import/
+      /allowed access to heart rate.*haven’t allowed access to steps and sleep.*Automatic sync is off/
     )
   ).toBeTruthy();
   expect(screen.queryByText("Review permissions")).toBeNull();
@@ -109,7 +109,7 @@ it("distinguishes empty, unsupported and unapproved readings on Health", async (
   });
   const screen = await openHealth();
   expect(await screen.findByText("0 of 2 up to date")).toBeTruthy();
-  expect(screen.queryByText(/can’t import|No permission/)).toBeNull();
+  expect(screen.queryByText(/Automatic sync is off|No permission/)).toBeNull();
   await fireEvent.press(screen.getByText("Sync details"));
   expect(screen.getByLabelText(/Steps, No new readings.*Last successful sync/)).toBeTruthy();
   expect(screen.getByLabelText("Heart rate, No permission")).toBeTruthy();

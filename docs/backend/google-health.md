@@ -193,7 +193,6 @@ To roll back the software, pause imports first. Keep the upgraded schema when re
 the previous application build. Revision `20261216_000025` refuses a downgrade that would
 discard a checkpoint or a grant ID. Preserve the database and its history.
 
-
 Before the first grant, stop the relay with Ctrl+C, set `WEARABLE_MODE=diary` in the
 private root `.env` and run `python scripts/start_local.py --backend-only`. Keep the
 owner key, encryption key and diary volume.

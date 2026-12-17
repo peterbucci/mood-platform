@@ -57,7 +57,7 @@ export function wearableCopy(connection: WearableStatus): Copy {
   if (!connection.google_health) return offline[connection.status];
   const imports = connection.sync
     ? "Allowed readings sync automatically."
-    : "This diary can’t import readings yet.";
+    : "Automatic sync is off on this server.";
   switch (connection.status) {
     case "connected":
       return {

@@ -42,7 +42,7 @@ it("explains automatic imports before consent without exposing previous sync det
   });
   const screen = await render(<WearableSettings initiallyOpen />);
   expect(await screen.findByText(/read-only.*will sync automatically/)).toBeTruthy();
-  expect(screen.queryByText(/Sync details|can’t import/)).toBeNull();
+  expect(screen.queryByText(/Sync details|Automatic sync is off/)).toBeNull();
   expect(post).not.toHaveBeenCalled();
 });
 
@@ -65,7 +65,7 @@ it("shows per-reading times separately from sync times and refreshes only local 
     });
   const screen = await render(<WearableSettings initiallyOpen />);
   expect(await screen.findByText("Waiting for first sync")).toBeTruthy();
-  expect(screen.queryByText(/can’t import/)).toBeNull();
+  expect(screen.queryByText(/Automatic sync is off/)).toBeNull();
   await fireEvent.press(screen.getByText("Refresh status"));
   expect(await screen.findByText("1 of 3 up to date")).toBeTruthy();
   expect(screen.queryByText(/Latest reading/)).toBeNull();
@@ -90,7 +90,7 @@ it("explains read access before opening the system browser, then rechecks on ret
   await fireEvent.press(screen.getByText("Watch connection"));
   expect(
     screen.getByText(
-      /check-ins.*read-only.*activity and fitness.*steps.*health metrics.*heart rate.*sleep.*Choose.*disconnect.*can’t import/
+      /check-ins.*read-only.*activity and fitness.*steps.*health metrics.*heart rate.*sleep.*Choose.*disconnect.*Automatic sync is off/
     )
   ).toBeTruthy();
   expect(post).not.toHaveBeenCalled();
@@ -132,7 +132,9 @@ it.each([
     expect(Linking.openURL).toHaveBeenCalledWith(url);
     await fireEvent.press(screen.getByText("Refresh status"));
     expect(await screen.findByText("Connected to Google Health")).toBeTruthy();
-    expect(screen.getByText(/read steps, heart rate and sleep.*can’t import/)).toBeTruthy();
+    expect(
+      screen.getByText(/read steps, heart rate and sleep.*Automatic sync is off/)
+    ).toBeTruthy();
     expect(screen.queryByText(action)).toBeNull();
   }
 );

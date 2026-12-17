@@ -66,7 +66,7 @@ export default function WearableSettings({ initiallyOpen }: { initiallyOpen?: bo
                   data.status !== "partial" &&
                   (data.sync
                     ? " Allowed readings will sync automatically."
-                    : " This diary can’t import readings yet.")}
+                    : " Automatic sync is off on this server.")}
               </InfoText>
               <AppButton label={copy.action} onPress={connect} isLoading={busy} />
             </>
