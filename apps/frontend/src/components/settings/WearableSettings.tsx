@@ -2,6 +2,7 @@ import { getWearableStatus } from "../../api/wearables";
 import { useDiaryResource } from "../../hooks/useDiaryResource";
 import { useGoogleHealth } from "../../hooks/useGoogleHealth";
 import { wearableCopy } from "../../utils/wearableStatus";
+import WatchSyncDetails from "../features/WatchSyncDetails";
 import AppButton from "../ui/AppButton";
 import InfoText from "../ui/InfoText";
 import SettingsSection from "./SettingsSection";
@@ -53,6 +54,7 @@ export default function WearableSettings({ initiallyOpen }: { initiallyOpen?: bo
       ) : (
         <>
           {copy && <InfoText>{copy.message}</InfoText>}
+          {data && <WatchSyncDetails connection={data} />}
           {failed && <InfoText>Your diary works without a wearable.</InfoText>}
           {copy?.action && (
             <>
@@ -60,7 +62,11 @@ export default function WearableSettings({ initiallyOpen }: { initiallyOpen?: bo
                 To compare readings with your check-ins, this diary asks for read-only access to
                 activity and fitness (steps), health metrics (heart rate) and sleep. Choose which
                 categories to allow on Google’s screen. You can disconnect here at any time.
-                {data?.status !== "partial" && " This diary can’t import readings yet."}
+                {data?.google_health &&
+                  data.status !== "partial" &&
+                  (data.sync
+                    ? " Allowed readings will sync automatically."
+                    : " This diary can’t import readings yet.")}
               </InfoText>
               <AppButton label={copy.action} onPress={connect} isLoading={busy} />
             </>

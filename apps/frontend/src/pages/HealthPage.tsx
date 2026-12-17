@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { getWearableStatus } from "../api/wearables";
 import EntryReadings from "../components/features/EntryReadings";
+import WatchSyncDetails from "../components/features/WatchSyncDetails";
 import AppButton from "../components/ui/AppButton";
 import AppCard from "../components/ui/AppCard";
 import Icon, { IconBadge } from "../components/ui/Icon";
@@ -47,6 +48,7 @@ export default function HealthPage({ navigation }: Props) {
         {connection ? (
           <>
             <InfoText>{connection.message}</InfoText>
+            {data && <WatchSyncDetails connection={data} />}
             <AppButton
               label="Watch settings"
               variant="outline"

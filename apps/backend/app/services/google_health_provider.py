@@ -2,6 +2,7 @@
 
 import base64
 import hashlib
+import os
 import re
 from dataclasses import dataclass
 from urllib.parse import urlencode
@@ -48,6 +49,14 @@ def _seconds(value: object) -> int:
 
 
 class GoogleHealthProvider:
+    @classmethod
+    def from_environment(cls) -> "GoogleHealthProvider":
+        return cls(
+            os.environ["GOOGLE_HEALTH_CLIENT_ID"],
+            os.environ["GOOGLE_HEALTH_CLIENT_SECRET"],
+            os.environ["GOOGLE_HEALTH_REDIRECT_URI"],
+        )
+
     def __init__(
         self,
         client_id: str,

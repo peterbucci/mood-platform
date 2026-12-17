@@ -95,3 +95,24 @@ it("shows the allowed and missing readings without starting consent from Health"
   await fireEvent.press(screen.getByRole("button", { name: "Watch settings" }));
   expect(navigate).toHaveBeenCalledWith("Settings", { watch: true });
 });
+
+it("distinguishes empty, unsupported and unapproved readings on Health", async () => {
+  get.mockResolvedValue({
+    google_health: true,
+    status: "partial",
+    granted: ["steps", "sleep"],
+    sync: {
+      steps: { status: "absent", last_success_at: "2026-12-16T17:10:00Z" },
+      heart_rate: { status: "denied" },
+      sleep: { status: "unsupported" }
+    }
+  });
+  const screen = await openHealth();
+  expect(await screen.findByText("0 of 2 up to date")).toBeTruthy();
+  expect(screen.queryByText(/can’t import|No permission/)).toBeNull();
+  await fireEvent.press(screen.getByText("Sync details"));
+  expect(screen.getByLabelText(/Steps, No new readings.*Last successful sync/)).toBeTruthy();
+  expect(screen.getByLabelText("Heart rate, No permission")).toBeTruthy();
+  expect(screen.getByLabelText("Sleep, Not supported")).toBeTruthy();
+  expect(get).toHaveBeenCalledTimes(1);
+});

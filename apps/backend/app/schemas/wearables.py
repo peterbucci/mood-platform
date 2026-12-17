@@ -1,6 +1,9 @@
+from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel
+
+from app.schemas.wearable import Signal
 
 Revocation = Literal["confirmed", "unconfirmed", "not_needed"]
 
@@ -11,6 +14,12 @@ class GoogleAuthorization(BaseModel):
 
 class GoogleDisconnect(BaseModel):
     revocation: Revocation
+
+
+class ReadingSync(BaseModel):
+    status: Literal["ok", "absent", "denied", "unsupported", "error", "pending", "stale"]
+    last_success_at: datetime | None = None
+    latest_reading_at: datetime | None = None
 
 
 class WearableStatus(BaseModel):
@@ -25,4 +34,5 @@ class WearableStatus(BaseModel):
         "reconnect_required",
     ]
     google_health: Literal[True] | None = None
-    granted: list[Literal["steps", "heart_rate", "sleep"]] | None = None
+    granted: list[Signal] | None = None
+    sync: dict[Signal, ReadingSync] | None = None

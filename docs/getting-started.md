@@ -116,7 +116,8 @@ Compose overrides the host URLs for its internal network and sets the database n
 Leave `WEARABLE_MODE=diary` for the [local stack](#local-development-stack). You can also run
 `python scripts/start_local.py --backend-only` with Docker Desktop for the isolated diary stack.
 See [startup configuration](backend/README.md#startup-configuration) for the dedicated demo
-database, Google Health checks and worker limits. No mode starts live sync in this release.
+database, Google Health checks and worker limits. Imports are off by default. Keep
+`GOOGLE_HEALTH_SYNC=false` for consent tests and synthetic exercises.
 
 ## Try a synthetic check-in
 

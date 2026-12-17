@@ -56,6 +56,7 @@ def test_missing_overrides_keep_defaults():
     worker.run_worker.assert_called_once_with(
         session_factory=worker.build_session_factory.return_value,
         diary_extractor=None,
+        sync=None,
         base_idle_sleep_seconds=1.0,
         max_idle_sleep_seconds=5.0,
         backoff_multiplier=2.0,
@@ -80,6 +81,7 @@ def test_valid_overrides_reach_the_loop():
     worker.run_worker.assert_called_once_with(
         session_factory=worker.build_session_factory.return_value,
         diary_extractor=None,
+        sync=None,
         base_idle_sleep_seconds=0.1,
         max_idle_sleep_seconds=300.0,
         backoff_multiplier=1.0,

@@ -30,7 +30,8 @@ Open **Health** to browse **Past readings** or **Past requests**. Both lists are
 Older mood labels keep their original wording and have no rating. **Settings → Watch connection**
 shows the local connection state. Fitbit sync has ended. On a
 [configured server](docs/backend/google-health.md), you can choose which Google Health
-permissions to grant or disconnect at any time. Watch readings aren't imported yet.
+permissions to grant or disconnect at any time. The owner can separately enable
+[scheduled watch imports](docs/backend/google-health.md#try-a-live-sync) for steps, heart rate and sleep.
 Check-ins work in every connection state.
 
 ## Historical screenshots

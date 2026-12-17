@@ -8,7 +8,12 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.db.models import FitbitToken, GoogleHealthConnection, IntegrationSettings
+from app.db.models import (
+    FitbitToken,
+    GoogleHealthConnection,
+    IntegrationSettings,
+    WearableSyncState,
+)
 
 SINGLETON_SETTINGS_ID = 1
 
@@ -46,6 +51,15 @@ class IntegrationSettingsRepository:
             return tuple(result) if result else None
         except SQLAlchemyError as exc:
             raise IntegrationSettingsRepositoryError("Could not read wearable status.") from exc
+
+    def sync_states(self, owner_id: UUID) -> dict[str, WearableSyncState]:
+        try:
+            rows = self._session.scalars(
+                sa.select(WearableSyncState).where(WearableSyncState.user_id == owner_id)
+            )
+            return {row.signal: row for row in rows}
+        except SQLAlchemyError as exc:
+            raise IntegrationSettingsRepositoryError("Could not read sync status.") from exc
 
     def get_settings(self) -> IntegrationSettings | None:
         try:

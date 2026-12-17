@@ -1,4 +1,5 @@
-import { readings, type WearableStatus } from "../api/wearables";
+import { readings, type ReadingSync, type WearableStatus } from "../api/wearables";
+import { formatTimestamp } from "./featureFormatting";
 
 type Copy = { title: string; message: string; action?: string };
 
@@ -31,10 +32,32 @@ function labels(names: readonly string[]): string {
   return names.map((name) => (name === "heart_rate" ? "heart rate" : name)).join(" and ");
 }
 
-const imports = "This diary can’t import readings yet.";
+const syncLabels: Record<ReadingSync["status"], string> = {
+  ok: "Up to date",
+  stale: "Out of date",
+  absent: "No new readings",
+  pending: "Waiting for first sync",
+  denied: "No permission",
+  unsupported: "Not supported",
+  error: "Sync failed"
+};
+
+export function syncRow(reading: ReadingSync) {
+  const { status, last_success_at, latest_reading_at } = reading;
+  const description = [
+    last_success_at && `Last successful sync ${formatTimestamp(last_success_at)}`,
+    latest_reading_at && `Latest reading ${formatTimestamp(latest_reading_at)}`
+  ]
+    .filter(Boolean)
+    .join("\n");
+  return { value: syncLabels[status], description };
+}
 
 export function wearableCopy(connection: WearableStatus): Copy {
   if (!connection.google_health) return offline[connection.status];
+  const imports = connection.sync
+    ? "Allowed readings sync automatically."
+    : "This diary can’t import readings yet.";
   switch (connection.status) {
     case "connected":
       return {

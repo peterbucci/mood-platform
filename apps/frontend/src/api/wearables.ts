@@ -3,6 +3,14 @@ import { createApiError } from "./errors";
 
 export const readings = ["steps", "heart_rate", "sleep"] as const;
 type Reading = (typeof readings)[number];
+const syncStates = ["ok", "absent", "denied", "unsupported", "error", "pending", "stale"] as const;
+export type ReadingSync = {
+  status: (typeof syncStates)[number];
+  last_success_at?: string | null;
+  latest_reading_at?: string | null;
+};
+export type WatchSync = Record<Reading, ReadingSync>;
+
 type OfflineStatus =
   | "disconnected"
   | "migration_required"
@@ -22,15 +30,49 @@ export type WearableStatus =
         | "denied"
         | "reconnect_required";
       granted: Reading[];
+      sync?: WatchSync;
     };
+
+function invalidStatus(): never {
+  throw createApiError({ message: "Invalid wearable status." });
+}
+
+function time(value: unknown) {
+  if (value == null) return null;
+  if (
+    typeof value !== "string" ||
+    !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/.test(value) ||
+    !Number.isFinite(Date.parse(value))
+  )
+    return invalidStatus();
+  return value;
+}
+
+function syncDetails(value: unknown, allowed: Reading[]): WatchSync {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return invalidStatus();
+  function parse(name: Reading): ReadingSync {
+    const item = (value as Record<string, unknown>)[name];
+    if (!item || typeof item !== "object" || !("status" in item)) return invalidStatus();
+    const status = syncStates.find((state) => state === item.status);
+    if (!status || (!allowed.includes(name) && status !== "denied")) return invalidStatus();
+    if (status === "denied") return { status };
+    return {
+      status,
+      last_success_at: time("last_success_at" in item ? item.last_success_at : null),
+      latest_reading_at: time("latest_reading_at" in item ? item.latest_reading_at : null)
+    };
+  }
+  return { steps: parse("steps"), heart_rate: parse("heart_rate"), sleep: parse("sleep") };
+}
 
 export async function getWearableStatus(signal: AbortSignal): Promise<WearableStatus> {
   const payload = await apiGet<{
     status?: unknown;
     google_health?: unknown;
     granted?: unknown;
+    sync?: unknown;
   } | null>("/wearables/status", { signal });
-  const { status, google_health, granted } = payload ?? {};
+  const { status, google_health, granted, sync } = payload ?? {};
   if (google_health === true && Array.isArray(granted)) {
     // Show only the known categories, never raw provider scopes or response fields.
     const allowed = readings.filter((name) => granted.includes(name));
@@ -44,12 +86,18 @@ export async function getWearableStatus(signal: AbortSignal): Promise<WearableSt
             status === "denied" ||
             status === "reconnect_required")))
     ) {
-      return { google_health, status, granted: allowed };
+      return {
+        google_health,
+        status,
+        granted: allowed,
+        ...(sync === undefined ? {} : { sync: syncDetails(sync, allowed) })
+      };
     }
   }
   if (
     google_health === undefined &&
     granted === undefined &&
+    sync === undefined &&
     (status === "disconnected" ||
       status === "migration_required" ||
       status === "invalid_settings" ||
@@ -58,7 +106,7 @@ export async function getWearableStatus(signal: AbortSignal): Promise<WearableSt
   ) {
     return { status };
   }
-  throw createApiError({ message: "Invalid wearable status." });
+  return invalidStatus();
 }
 
 export async function startGoogleHealth(signal: AbortSignal): Promise<string> {

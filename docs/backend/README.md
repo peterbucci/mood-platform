@@ -43,7 +43,7 @@ mode stops startup. Retired Fitbit settings never enable a provider.
 | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `diary` (default when unset) | Save check-ins and read history without Google, Fitbit or a new encryption key. Ignore unused provider settings.                                                                                                                    |
 | `demo`                       | Use a [separate synthetic database](owner-access.md#isolate-demonstrations) named `mood_demo` or `mood_demo_<suffix>`. Startup rejects this mode on an ordinary database. A demo database always disables Google, even if selected. |
-| `google_health`              | Enable [Google Health consent](google-health.md) after local configuration checks pass. Connecting does not start data import.                                                                                                      |
+| `google_health`              | Enable [Google Health consent](google-health.md) after local configuration checks pass. Imports require a separate opt-in.                                                                                                         |
 
 For Google Health, set these fields only in the private server environment.
 
@@ -56,6 +56,10 @@ For Google Health, set these fields only in the private server environment.
 - `APP_SECRET_ENCRYPTION_KEY` must contain only a URL-safe Fernet key, including the final `=`.
   For new encrypted storage generate one privately
   with `cryptography.fernet.Fernet.generate_key()`. Preserve the original key on upgrades.
+- `GOOGLE_HEALTH_SYNC` defaults to `false`. Set it to `true` on the API and worker only
+  for [scheduled imports](google-health.md#try-a-live-sync) from a consented account.
+- `GOOGLE_HEALTH_TIME_ZONE` defaults to `UTC`. Set the owner's IANA zone before the first
+  import so sleep sessions use the intended local dates.
 
 If any Google field fails, the startup log names the fields to fix and Google Health stays
 disabled. Diary writes and jobs using stored readings can continue. Correct the server settings
@@ -91,10 +95,18 @@ owner allowed activity access. It says nothing about whether the watch recorded 
 | `invalid_settings`   | Google Health was selected and its configuration is invalid. Fix the fields named in the startup log. This takes precedence over legacy setup.  |
 | `migration_required` | The server detected an earlier Fitbit setup. History stays accessible. Google Health requires fresh consent.                                    |
 | `demo`               | The API is using a dedicated `mood_demo` or `mood_demo_<suffix>` database. This takes precedence over legacy setup. Owner access still applies. |
-| `connected`          | The owner granted all three read permissions. This release performs no live sync.                                                               |
+| `connected`          | The owner granted all three read permissions. Check sync details for coverage.                                                                 |
 | `partial`            | The owner granted a subset. Use **Review permissions** to change the selection.                                                                 |
 | `denied`             | Access was declined. The owner can retry when ready.                                                                                            |
 | `reconnect_required` | The saved connection is no longer usable. Start fresh consent with **Reconnect Google Health**.                                                 |
+
+With imports enabled, `sync` maps `steps`, `heart_rate` and `sleep` to a status and optional
+UTC timestamps `last_success_at` and `latest_reading_at`. A signal starts as `pending`.
+A completed request reports `ok` or `absent` when the window has no eligible observations.
+An otherwise successful result becomes `stale` after an hour without success or if the
+latest measurement is older than an hour (36 hours for sleep). These are display thresholds.
+`unsupported`, `denied` and `error` describe separate failure modes. Unapproved categories
+show `denied` without timestamps. No raw readings appear here.
 
 A failed status lookup returns 503. It does not establish that the owner is disconnected.
 The [retired routes](owner-access.md#retired-routes) return 410 after authentication.
@@ -222,7 +234,8 @@ The migration creates an empty `wearable_readings` table. Downgrade stops if the
 data. The [repository](../../apps/backend/app/repositories/wearable_repository.py) records each
 owner's source revisions independently of diary saves. The writer supplies the time this system
 first learned of a revision. Retrying an insert cannot move that time, even backwards.
-The worker only reads this table. It never contacts a provider or imports the replay fixture.
+The snapshot extractor reads this table without contacting a provider or importing fixtures.
+The optional Google Health task writes revisions independently on its own schedule.
 With no eligible readings it records a missing result. A later sync cannot fill in that snapshot.
 
 ### Measurement windows

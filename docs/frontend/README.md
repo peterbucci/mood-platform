@@ -119,8 +119,13 @@ Return to the app after Google's consent screen. **Refresh status** checks the s
 
 **Review permissions** lets you revisit a partial choice. If you declined, use **Try again**.
 To stop access, choose **Disconnect Google Health** and confirm **Disconnect**. Your diary
-and earlier readings stay in place. Fitbit sync has ended. Connecting Google Health doesn't
-import readings yet. You can always check in without a watch.
+and earlier readings stay in place. Fitbit sync has ended. Check-ins work without a watch.
+
+When the server has [scheduled imports](../backend/google-health.md#try-a-live-sync)
+enabled, expand **Sync details** in **Health** or **Watch connection**. Each permitted
+reading has separate times for the latest successful sync and the latest measurement.
+A successful sync may find no eligible data. **Refresh status** shows saved results
+without requesting a new sync.
 
 For **Setup needed**, check the server startup log for the
 [Google Health fields](../backend/README.md#startup-configuration) to fix. Keep provider

@@ -6,17 +6,19 @@ import secrets
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Literal
+from uuid import UUID, uuid4
 
 import httpx
 
 from app.db.models import GoogleHealthConnection
 from app.repositories.google_health_repository import GoogleHealthRepository
+from app.schemas.wearable import Signal
 from app.schemas.wearables import Revocation
 from app.services.encryption_service import EncryptionService, EncryptionServiceDecryptError
 from app.services.google_health_provider import GoogleHealthProvider, ProviderError, TokenGrant
 from app.startup import WearableMode
 
-SIGNALS = ("steps", "heart_rate", "sleep")
+SIGNALS: tuple[Signal, ...] = ("steps", "heart_rate", "sleep")
 CallbackResult = Literal["connected", "partial", "denied", "invalid", "failed"]
 
 
@@ -29,6 +31,7 @@ def _clear_attempt(row: GoogleHealthConnection) -> None:
 
 
 def _clear_grant(row: GoogleHealthConnection, status: str) -> None:
+    row.grant_id = None
     row.status = status
     row.granted = []
     row.access_encrypted = row.refresh_encrypted = None
@@ -48,12 +51,18 @@ class GoogleHealthService:
         *,
         mode: WearableMode,
         clock: Callable[[], datetime] | None = None,
+        expected_grant: UUID | None = None,
     ) -> None:
         self._clock = clock or (lambda: datetime.now(UTC))
         self._mode = mode
         self._repository = repository
         self._provider = provider
         self._encryption = encryption
+        self._expected_grant = expected_grant
+
+    @property
+    def owner(self) -> UUID:
+        return self._repository.owner
 
     def _seal(self, purpose: str, value: str) -> str:
         return self._encryption.encrypt_value(f"{self._repository.owner}:{purpose}:{value}")
@@ -109,6 +118,7 @@ class GoogleHealthService:
             if not grant.refresh_token:
                 return "failed"
             row.refresh_expires_at = None
+            row.grant_id = uuid4()
             self._save(row, grant, grant.granted)
             return "connected" if len(row.granted) == len(SIGNALS) else "partial"
 
@@ -169,6 +179,9 @@ class GoogleHealthService:
         self._require_enabled()
         with self._repository.locked() as row:
             if not row or row.status != "connected" or signal not in row.granted:
+                return None
+            # Never continue a paged read under a replacement consent.
+            if self._expected_grant is not None and row.grant_id != self._expected_grant:
                 return None
             now = self._clock()
             if row.refresh_expires_at and now >= row.refresh_expires_at:

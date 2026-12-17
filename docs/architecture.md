@@ -68,18 +68,19 @@ The system browser returns to a single callback. Short-lived, single-use state b
 response to the owner and PKCE binds the code to the server's request. The server encrypts
 access and refresh tokens at rest and serializes refreshes. The client reads only local
 [connection status and permissions](backend/README.md#wearable-status). Disconnecting
-removes local access while preserving diary and Fitbit history. Reading data from Google
-is separate work in [#132](https://github.com/peterbucci/mood-platform/issues/132).
+removes local access while preserving diary and Fitbit history. The server defaults to consent only.
 
 The [offline replay](backend/README.md#replay-synthetic-wearable-readings) for
 [#126](https://github.com/peterbucci/mood-platform/issues/126) uses a dated read interface for
 synthetic steps, heart rate and sleep. It runs independently of the worker and live configuration.
 
-For [#132](https://github.com/peterbucci/mood-platform/issues/132), run consented incremental
-ingestion on its own schedule, including when the diary is idle. Record each revision's first
-availability to this system. Preserve old versions. Advance a checkpoint only after durable writes.
-Use bounded retries, cancellation and owner-scoped locking. Normalize Google Health and synthetic
-inputs to one contract. Start with steps, heart rate and sleep.
+The [opt-in sync](backend/google-health.md#try-a-live-sync) runs on a separate thread in the
+worker, even with no diary jobs. Each signal uses an owner-scoped PostgreSQL advisory lock.
+Credential rotation commits independently of ingestion. Each page must use the original grant.
+Before committing, the worker checks that grant again under a row lock and discards the batch if
+access changed. Readings and the successful checkpoint commit together. Repeated readings retain
+first receipt. Corrections append a revision. Both Google Health and synthetic replay use the
+same normalized reading contract for steps, heart rate and sleep.
 
 For [#127](https://github.com/peterbucci/mood-platform/issues/127) the
 [repository](../apps/backend/app/repositories/wearable_repository.py) selects the latest
