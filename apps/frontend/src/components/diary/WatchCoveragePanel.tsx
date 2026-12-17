@@ -3,10 +3,10 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { getWatchCoverage, type DiarySummary, type SummaryDays } from "../../api/diarySummary";
 import { useDiaryResource } from "../../hooks/useDiaryResource";
-import { colors, spacing, typography } from "../../theme";
+import { colors, radius, spacing, typography } from "../../theme";
 import AppButton from "../ui/AppButton";
 import AppCard from "../ui/AppCard";
-import Icon from "../ui/Icon";
+import Icon, { IconBadge } from "../ui/Icon";
 import InfoText from "../ui/InfoText";
 
 type Props = { summary: DiarySummary; days: SummaryDays };
@@ -33,31 +33,32 @@ function WatchCounts({ summary, days }: Props) {
         <InfoText>
           {needsAccess
             ? "Check your diary access in Settings to see watch readings."
-            : "We couldn't load the watch counts."}
+            : "We couldn't load watch readings."}
         </InfoText>
         <AppButton variant="outline" label="Try again" onPress={retry} />
       </>
     );
-  if (!data) return <InfoText>Loading watch counts…</InfoText>;
+  if (!data) return <InfoText>Loading watch readings…</InfoText>;
   if (!data.total) return <InfoText>No check-ins with rating questions in this period.</InfoText>;
 
   return (
     <>
-      <InfoText tone="helper">
-        For each check-in with rating questions, we count readings available at the time. Readings
-        synced later are excluded.
-      </InfoText>
       {signals.map(([key, label]) => (
         <View
           key={key}
-          style={styles.count}
+          style={styles.signal}
           accessible
           accessibilityLabel={`${label}, ${data[key]} of ${data.total} ${data.total === 1 ? "check-in" : "check-ins"}`}
         >
-          <InfoText>{label}</InfoText>
-          <Text style={styles.value}>
-            {data[key]} of {data.total}
-          </Text>
+          <View style={styles.count}>
+            <Text style={styles.label}>{label}</Text>
+            <Text style={styles.value}>
+              {data[key]} of {data.total}
+            </Text>
+          </View>
+          <View style={styles.track} aria-hidden>
+            <View style={[styles.fill, { width: `${(data[key] / data.total) * 100}%` }]} />
+          </View>
         </View>
       ))}
       {data.pending > 0 && (
@@ -65,6 +66,9 @@ function WatchCounts({ summary, days }: Props) {
           Still processing {data.pending} {data.pending === 1 ? "check-in" : "check-ins"}.
         </InfoText>
       )}
+      <InfoText tone="helper">
+        We count check-ins with rating questions and exclude readings synced later.
+      </InfoText>
     </>
   );
 }
@@ -75,14 +79,19 @@ export default function WatchCoveragePanel(props: Props) {
     <AppCard style={styles.card}>
       <Pressable
         accessibilityRole="button"
+        accessibilityLabel="Watch readings"
+        accessibilityHint="See how often your watch had readings available at check-in"
         accessibilityState={{ expanded }}
         onPress={() => setExpanded(!expanded)}
-        style={styles.row}
+        style={({ pressed }) => [styles.row, pressed && styles.pressed]}
       >
-        <Icon name="watch" />
-        <Text style={styles.title}>Watch readings</Text>
+        <IconBadge name="watch" tone="blue" />
+        <View style={styles.heading}>
+          <Text style={styles.title}>Watch readings</Text>
+          <Text style={styles.subtitle}>Available at check-in</Text>
+        </View>
         <View style={expanded && styles.open}>
-          <Icon name="chevron-down" />
+          <Icon name="chevron-down" color={colors.textMuted} />
         </View>
       </Pressable>
       {expanded && (
@@ -96,10 +105,19 @@ export default function WatchCoveragePanel(props: Props) {
 
 const styles = StyleSheet.create({
   card: { paddingVertical: 0, gap: 0 },
-  row: { flexDirection: "row", alignItems: "center", minHeight: 52, gap: spacing.sm },
-  title: { ...typography.cardTitle, flex: 1, color: colors.textPrimary },
+  row: { flexDirection: "row", alignItems: "center", paddingVertical: spacing.md, gap: spacing.md },
+  pressed: { opacity: 0.7 },
+  heading: { flex: 1, minWidth: 0, gap: 2 },
+  title: { ...typography.cardTitle, color: colors.textPrimary },
+  subtitle: { ...typography.helper, color: colors.textMuted },
   open: { transform: [{ rotate: "180deg" }] },
-  details: { gap: spacing.sm, paddingBottom: spacing.lg },
+  details: {
+    gap: spacing.lg,
+    paddingVertical: spacing.lg,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border
+  },
+  signal: { gap: spacing.xs },
   count: {
     flexDirection: "row",
     flexWrap: "wrap",
@@ -107,5 +125,13 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: spacing.xxs
   },
-  value: { ...typography.bodyStrong, color: colors.primary }
+  label: { ...typography.body, color: colors.textPrimary, flexShrink: 1 },
+  value: {
+    ...typography.bodyStrong,
+    color: colors.skyText,
+    fontVariant: ["tabular-nums"],
+    flexShrink: 1
+  },
+  track: { height: 6, backgroundColor: colors.skySurface, borderRadius: radius.pill },
+  fill: { height: "100%", backgroundColor: colors.skyText, borderRadius: radius.pill }
 });

@@ -21,22 +21,25 @@ screen has **Check in** at the top. Detail screens have a back button.
 
 ### How to read Trends
 
-If you checked in on December 15, 16 and 17, the 14-day view ending December 17 shows
-**Dec 4–17 · Check-ins on 3 of 14 days**. Switch to 30 days and the dates and daily
-markers change even when the same ratings are plotted. Multiple synced check-ins on the
-same day count as one active day. Entries waiting to sync stay in **Diary**.
+Choose **Pleasantness**, **Activation**, **Energy** or **Stress**. Above the chart,
+you'll see your latest answer in the period, what it means on that question's 1–7 scale
+and when you recorded it. Tap **?** for the question and its scale.
 
-Tap the rating name to see answer counts for pleasantness, emotional activation, energy
-and stress. Each uses its own 1–7 scale. The strip runs from the first day to the last.
-A solid bar means at least one answer to this question. An outline means you checked in
-but skipped it every time that day. A short line means no synced check-in using the current
-questions. The plot below shows individual answers as dots and skips as dashes. Scroll
-sideways to see earlier check-ins in a busy period.
+Each dot is one answer. A dash marks a skipped question. Swipe sideways on a busy chart
+to see more check-ins. Tap a dot or dash to see its details above the chart, then tap
+those details to open the diary entry.
 
-**View check-ins** lists all synced entries in the period with their times and sources.
-Tap one to open it. Entries with older questions stay out of the plot, answer counts and
-active days. Older categories have separate label counts. **About this rating** explains
-the scale. These are diary counts. Study eligibility is evaluated separately.
+The timeline below the chart has one marker per day, earliest first. A solid bar means
+you rated the question at least once. An outline means you checked in but always skipped
+that question that day. A short line means no synced check-in using the current questions.
+If you checked in on December 15, 16 and 17, the 14-day view shows **Dec 4–17** and
+**Check-ins on 3 of 14 days**. Switch to 30 days and the dates and markers change even
+if the same answers appear in the chart.
+
+**View check-ins** lists synced entries newest first with their times, sources and the
+selected rating. Tap one to open it. Entries waiting to sync stay in **Diary**. Entries
+with older questions stay out of the chart, answer counts and active days. Older categories
+have separate label counts. Study eligibility is evaluated separately.
 
 Open **Watch readings** for the [separate watch counts](../../apps/backend/diary.md#watch-coverage).
 Readings received after check-in can still appear in the entry details.

@@ -38,6 +38,8 @@ it("only reads on expansion and labels each signal with its own check-in count",
   read.mockResolvedValue(counts);
   const screen = await render(panel());
   expect(read).not.toHaveBeenCalled();
+  expect(screen.getByText("Available at check-in")).toBeTruthy();
+  expect(screen.queryByText("Steps")).toBeNull();
   await fireEvent.press(screen.getByRole("button", { name: "Watch readings", expanded: false }));
   expect(await screen.findByLabelText("Steps, 2 of 3 check-ins")).toBeTruthy();
   expect(screen.getByLabelText("Heart rate, 1 of 3 check-ins")).toBeTruthy();
@@ -49,6 +51,18 @@ it("only reads on expansion and labels each signal with its own check-in count",
   expect(read).toHaveBeenCalledWith(period, 7, expect.any(AbortSignal));
   await fireEvent.press(screen.getByRole("button", { name: "Watch readings", expanded: true }));
   expect(screen.queryByText("Steps")).toBeNull();
+});
+
+it("keeps complete and missing signals legible without relying on bar lengths", async () => {
+  read.mockResolvedValue({ ...period, total: 1, pending: 0, steps: 1, heart_rate: 0, sleep: 1 });
+  const screen = await render(panel());
+  await fireEvent.press(screen.getByText("Available at check-in"));
+  expect(await screen.findByLabelText("Heart rate, 0 of 1 check-in")).toBeTruthy();
+  expect(screen.getByLabelText("Steps, 1 of 1 check-in")).toBeTruthy();
+  expect(screen.getByLabelText("Sleep, 1 of 1 check-in")).toBeTruthy();
+  expect(screen.getAllByText("1 of 1")).toHaveLength(2);
+  expect(screen.getByText("0 of 1")).toBeTruthy();
+  expect(screen.queryByText(/Still processing/)).toBeNull();
 });
 
 it("keeps a failed read distinct from an empty range and supports retry", async () => {

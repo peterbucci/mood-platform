@@ -1,4 +1,6 @@
 import type { DiarySummary, SummaryEntry } from "../api/diarySummary";
+import type { Dimension } from "../types/diary";
+import { checkInTime } from "./diaryFormatting";
 import { formatMoodCategory } from "./moodFormatting";
 import { currentQuestionnaire } from "./questionnaire";
 
@@ -7,6 +9,16 @@ export type CoverageDay = { date: string; status: "rated" | "skipped" | "empty" 
 
 export function usesCurrentQuestions(row: SummaryEntry) {
   return row.schema_version === 1 && row.questionnaire_version === questionnaire.version;
+}
+
+export function describeRating(entry: SummaryEntry, key: Dimension) {
+  const date = new Date(entry.observed_at).toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+    year: "numeric"
+  });
+  const value = entry[key];
+  return `${date}, ${checkInTime(entry.observed_at)} · ${value === null ? "Skipped" : value + " of 7"}`;
 }
 
 // These are calendar labels already in the requested zone. UTC arithmetic on the
@@ -55,7 +67,7 @@ export function diaryCoverage(summary: DiarySummary) {
         status: rated.has(date) ? "rated" : active.has(date) ? "skipped" : "empty"
       })
     );
-    return { ...item, count: answers.length, days };
+    return { ...item, count: answers.length, latest: answers[answers.length - 1], days };
   });
   return {
     current,
