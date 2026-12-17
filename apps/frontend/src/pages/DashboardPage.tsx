@@ -2,8 +2,10 @@ import { useCallback, useMemo, useState } from "react";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
-import { getDiarySummary, type SummaryDays, type SummaryEntry } from "../api/diarySummary";
+import { getDiarySummary, type SummaryDays } from "../api/diarySummary";
+import RatingDays from "../components/diary/RatingDays";
 import RatingPlot, { describe } from "../components/diary/RatingPlot";
+import WatchCoveragePanel from "../components/diary/WatchCoveragePanel";
 import LoadingState from "../components/states/LoadingState";
 import AppButton from "../components/ui/AppButton";
 import AppCard from "../components/ui/AppCard";
@@ -13,15 +15,12 @@ import { useDiaryResource } from "../hooks/useDiaryResource";
 import { usePendingCheckIns } from "../hooks/usePendingCheckIns";
 import type { RootStackParamList } from "../router/AppRouter";
 import { colors, radius, spacing, typography } from "../theme";
-import { currentQuestionnaire } from "../utils/questionnaire";
+import { diaryCoverage, usesCurrentQuestions } from "../utils/dashboardAnalytics";
+import { checkInType } from "../utils/diaryFormatting";
 
 type Props = NativeStackScreenProps<RootStackParamList, "Dashboard">;
-const questionnaire = currentQuestionnaire();
 const listSize = 20;
-
-function current(entry: SummaryEntry) {
-  return entry.schema_version === 1 && entry.questionnaire_version === questionnaire.version;
-}
+const ratingCount = (count: number) => `${count} ${count === 1 ? "rating" : "ratings"}`;
 
 function RangePicker({ days, select }: { days: SummaryDays; select: (days: SummaryDays) => void }) {
   return (
@@ -47,7 +46,7 @@ function RangePicker({ days, select }: { days: SummaryDays; select: (days: Summa
 export default function DashboardPage({ navigation }: Props) {
   const { syncVersion, entries: pending } = usePendingCheckIns();
   const [days, setDays] = useState<SummaryDays>(7);
-  const [question, setQuestion] = useState(questionnaire.questions[0]);
+  const [selected, setSelected] = useState(0);
   const [choosing, setChoosing] = useState(false);
   const [visible, setVisible] = useState(0);
   const [showHelp, setShowHelp] = useState(false);
@@ -55,7 +54,7 @@ export default function DashboardPage({ navigation }: Props) {
     useCallback((signal: AbortSignal) => getDiarySummary(days, signal), [days, syncVersion]),
     "onResume"
   );
-  const recent = useMemo(() => data?.filter(current) ?? [], [data]);
+  const coverage = useMemo(() => data && diaryCoverage(data), [data]);
   const picker = (
     <RangePicker
       days={days}
@@ -78,6 +77,11 @@ export default function DashboardPage({ navigation }: Props) {
               ? "Set up diary access to see your ratings."
               : "We couldn't load your ratings. You can still check in."}
           </InfoText>
+          {pending.length > 0 && !needsAccess && (
+            <InfoText>
+              Check-ins waiting to sync are saved on this device. See Diary for details.
+            </InfoText>
+          )}
           <AppButton
             label={needsAccess ? "Open diary access" : "Try again"}
             onPress={needsAccess ? () => navigation.navigate("Settings", { access: true }) : retry}
@@ -85,7 +89,7 @@ export default function DashboardPage({ navigation }: Props) {
         </AppCard>
       </>
     );
-  if (!data)
+  if (!data || !coverage || coverage.totalDays !== days)
     return (
       <>
         {picker}
@@ -93,109 +97,138 @@ export default function DashboardPage({ navigation }: Props) {
       </>
     );
 
-  if (!recent.length)
-    return (
-      <>
-        {picker}
-        <AppCard>
-          <IconBadge name="trends" />
-          <Text style={styles.title}>No ratings in the last {days} days</Text>
-          <InfoText>
-            {pending.length
-              ? "Your ratings will appear here once your check-ins sync."
-              : data.length
-                ? "Older entries use different questions. You can still find them in Diary."
-                : "Use Check in to record how you feel. Your ratings will appear here once they sync."}
-          </InfoText>
-        </AppCard>
-      </>
-    );
-  const hasRating = recent.some((entry) => entry[question.key] !== null);
+  const { current, questions, categories, period, activeDays } = coverage;
+  const question = questions[selected];
+  const { rows } = data;
+  const hasOlder = current.length !== rows.length;
   return (
     <>
       {picker}
-      <Text style={styles.label}>What would you like to see?</Text>
-      <AppCard style={styles.menu}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`Rating to show, ${question.title}`}
-          accessibilityState={{ expanded: choosing }}
-          onPress={() => setChoosing(!choosing)}
-          style={styles.row}
-        >
-          <Text style={styles.title}>{question.title}</Text>
-          <View style={choosing && styles.open}>
-            <Icon name="chevron-down" />
-          </View>
-        </Pressable>
-        {choosing &&
-          questionnaire.questions.map((item) => (
-            <Pressable
-              key={item.key}
-              accessibilityRole="radio"
-              accessibilityState={{ checked: item === question }}
-              onPress={() => {
-                setQuestion(item);
-                setChoosing(false);
-              }}
-              style={[styles.row, styles.border]}
-            >
-              <Text style={styles.choice}>{item.title}</Text>
-              {item === question && <Icon name="check" />}
-            </Pressable>
-          ))}
-      </AppCard>
+      <Text accessibilityLiveRegion="polite" style={styles.period}>
+        {period} · Check-ins on {activeDays} of {days} days
+      </Text>
+      {pending.length > 0 && (
+        <InfoText tone="helper">
+          Ratings appear here once your check-ins sync. See Diary for pending entries.
+        </InfoText>
+      )}
       <AppCard>
-        <Text accessibilityRole="header" style={styles.title}>
-          {data.length} synced {data.length === 1 ? "check-in" : "check-ins"}
-        </Text>
-        {hasRating ? (
+        {current.length ? (
           <>
-            <RatingPlot entries={recent} metric={question.key} />
-            <InfoText tone="helper">
-              Each dot is one rating.
-              {recent.some((entry) => entry[question.key] === null)
-                ? " A dash means you skipped this question."
-                : ""}
-            </InfoText>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Rating to show, ${question.title}`}
+              accessibilityValue={{ text: `${ratingCount(question.count)}, scale of 1 to 7` }}
+              accessibilityState={{ expanded: choosing }}
+              onPress={() => setChoosing(!choosing)}
+              style={styles.row}
+            >
+              <View style={styles.fill}>
+                <Text style={styles.title}>{question.title}</Text>
+                <InfoText tone="helper">{ratingCount(question.count)} · 1–7 scale</InfoText>
+              </View>
+              <View style={choosing && styles.open}>
+                <Icon name="chevron-down" />
+              </View>
+            </Pressable>
+            {choosing &&
+              questions.map((item, index) => (
+                <Pressable
+                  key={item.key}
+                  accessibilityRole="radio"
+                  accessibilityLabel={`${item.title}, ${ratingCount(item.count)}`}
+                  accessibilityState={{ checked: index === selected }}
+                  onPress={() => {
+                    setSelected(index);
+                    setChoosing(false);
+                  }}
+                  style={[styles.row, styles.border]}
+                >
+                  <View style={styles.fill}>
+                    <Text style={styles.choice}>{item.title}</Text>
+                    <InfoText tone="helper">{ratingCount(item.count)}</InfoText>
+                  </View>
+                  {index === selected && <Icon name="check" />}
+                </Pressable>
+              ))}
+            <RatingDays days={question.days} title={question.title} />
+            {question.count ? (
+              <>
+                <RatingPlot entries={current} metric={question.key} title={question.title} />
+                <InfoText tone="helper">
+                  Each dot is one rating.
+                  {question.count < current.length
+                    ? " A dash means you skipped this question."
+                    : ""}
+                </InfoText>
+              </>
+            ) : (
+              <InfoText>
+                You skipped this question in these check-ins. Choose another rating above.
+              </InfoText>
+            )}
           </>
         ) : (
-          <InfoText>
-            You skipped this question in these check-ins. Choose another rating above.
-          </InfoText>
+          <>
+            <IconBadge name="trends" />
+            <Text style={styles.title}>No ratings in the last {days} days</Text>
+            {!pending.length && !hasOlder && (
+              <InfoText>
+                Use Check in to record how you feel. Your ratings will appear here once they sync.
+              </InfoText>
+            )}
+          </>
         )}
-        {recent.length !== data.length && (
-          <InfoText tone="helper">
-            Check-ins with older questions are listed below and left off the chart.
-          </InfoText>
-        )}
-        <Pressable
-          style={[styles.row, styles.border]}
-          accessibilityRole="button"
-          accessibilityState={{ expanded: visible > 0 }}
-          onPress={() => setVisible(visible ? 0 : listSize)}
-        >
-          <Text style={styles.action}>View check-ins</Text>
-          <View style={visible > 0 && styles.open}>
-            <Icon name="chevron-down" />
+        {hasOlder && (
+          <View style={styles.older}>
+            <InfoText tone="helper">
+              Older entries use different questions. They appear in the list but don't count toward
+              the chart or its days.
+            </InfoText>
+            {categories.length > 0 && (
+              <Text style={styles.label}>
+                {categories.map(([label, count]) => `${label} (${count})`).join(" · ")}
+              </Text>
+            )}
           </View>
-        </Pressable>
-        {data.slice(0, visible).map((entry) => (
+        )}
+        {rows.length > 0 && (
+          <Pressable
+            style={[styles.row, styles.border]}
+            accessibilityRole="button"
+            accessibilityState={{ expanded: visible > 0 }}
+            onPress={() => setVisible(visible ? 0 : listSize)}
+          >
+            <View style={styles.fill}>
+              <Text style={styles.action}>View check-ins</Text>
+              <InfoText tone="helper">
+                {rows.length} synced {rows.length === 1 ? "check-in" : "check-ins"}
+              </InfoText>
+            </View>
+            <View style={visible > 0 && styles.open}>
+              <Icon name="chevron-down" />
+            </View>
+          </Pressable>
+        )}
+        {rows.slice(0, visible).map((entry) => (
           <Pressable
             key={entry.id}
             accessibilityRole="button"
             onPress={() => navigation.navigate("DiaryEntry", { id: entry.id })}
             style={[styles.row, styles.border]}
           >
-            <Text style={styles.choice}>
-              {current(entry)
-                ? describe(entry, question.key)
-                : new Date(entry.observed_at).toLocaleString() + " · Older questions"}
-            </Text>
+            <View style={styles.fill}>
+              <InfoText tone="helper">{checkInType(entry)}</InfoText>
+              <Text style={styles.choice}>
+                {usesCurrentQuestions(entry)
+                  ? describe(entry, question.key)
+                  : new Date(entry.observed_at).toLocaleString() + " · Older questions"}
+              </Text>
+            </View>
             <Icon name="chevron-right" size={18} />
           </Pressable>
         ))}
-        {visible > 0 && visible < data.length && (
+        {visible > 0 && visible < rows.length && (
           <AppButton
             label="Show more check-ins"
             variant="outline"
@@ -203,36 +236,44 @@ export default function DashboardPage({ navigation }: Props) {
           />
         )}
       </AppCard>
-      <AppCard style={styles.menu}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityState={{ expanded: showHelp }}
-          onPress={() => setShowHelp(!showHelp)}
-          style={styles.row}
-        >
-          <Icon name="help" />
-          <Text style={[styles.label, styles.helpTitle]}>About this rating</Text>
-          <View style={showHelp && styles.open}>
-            <Icon name="chevron-down" />
-          </View>
-        </Pressable>
-        {showHelp && (
-          <View style={styles.help}>
-            <InfoText>{question.question}</InfoText>
-            <InfoText>{question.hint}</InfoText>
-            {[1, 4, 7].map((level) => (
-              <InfoText key={level}>
-                {level} · {question.anchors[level - 1]}
+      {rows.some((row) => row.schema_version === 1) && (
+        <WatchCoveragePanel summary={data} days={days} />
+      )}
+      {current.length > 0 && (
+        <AppCard style={styles.menu}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ expanded: showHelp }}
+            onPress={() => setShowHelp(!showHelp)}
+            style={styles.row}
+          >
+            <Icon name="help" />
+            <Text style={[styles.label, styles.fill]}>About this rating</Text>
+            <View style={showHelp && styles.open}>
+              <Icon name="chevron-down" />
+            </View>
+          </Pressable>
+          {showHelp && (
+            <View style={styles.help}>
+              <InfoText>{question.question}</InfoText>
+              <InfoText>{question.hint}</InfoText>
+              {[1, 4, 7].map((level) => (
+                <InfoText key={level}>
+                  {level} · {question.anchors[level - 1]}
+                </InfoText>
+              ))}
+              <InfoText tone="helper">
+                Dates follow your device's time zone and include today. Each bar represents one day,
+                earliest first. One answer marks a day as rated. The chart shows individual synced
+                answers, including personal, reminder and looking-back entries.
               </InfoText>
-            ))}
-            <InfoText tone="helper">
-              The chart shows synced check-ins that used the current questions. Dates follow your
-              device's time zone and include today. Check-ins run from left to right, earliest
-              first. Tap "View check-ins" for exact times.
-            </InfoText>
-          </View>
-        )}
-      </AppCard>
+              <InfoText tone="helper">
+                These counts describe your diary. Study eligibility is assessed separately.
+              </InfoText>
+            </View>
+          )}
+        </AppCard>
+      )}
     </>
   );
 }
@@ -252,7 +293,9 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.sm
   },
   border: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
-  helpTitle: { flex: 1 },
+  fill: { flex: 1, minWidth: 0 },
+  older: { gap: spacing.xs, paddingVertical: spacing.sm },
+  period: { ...typography.bodyStrong, textAlign: "center", color: colors.textSecondary },
   help: { gap: spacing.sm, paddingBottom: spacing.lg },
   open: { transform: [{ rotate: "180deg" }] },
   ranges: {

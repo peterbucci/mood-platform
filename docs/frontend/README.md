@@ -11,17 +11,35 @@ screen has **Check in** at the top. Detail screens have a back button.
 - **Diary** (`/diary`) groups check-ins by day. Open an entry (`/diary/:id`) for the answers,
   then expand **Entry details** for context and **Technical details** for timing and version.
 - **Trends** (`/trends` or `/dashboard`) opens on the last 7 days. Choose 14 or 30 days to
-  look further back. The period includes today in your device's time zone. The count covers
-  every synced check-in in that [date range](../../apps/backend/diary.md#diary-summary).
-  The chart shows one rating at a time from the current questionnaire. Read the scale
-  on the left and dates along the bottom. A dot is one answer and a dash is a skipped
-  question. Scroll sideways to see earlier check-ins in a busy period. Select **View check-ins**
-  for exact times and entry details or **About this rating** for the question and scale.
+  look further back. The [date range](../../apps/backend/diary.md#diary-summary) includes
+  today in your device's time zone. See [how to read Trends](#how-to-read-trends).
   The summary refreshes when you come back, resume the app or finish syncing a check-in.
 - **Health** (`/health`) shows watch status and links to **Past readings** (`/features`) and
   **Past requests** (`/requests`). Open a saved reading at `/features/:id`.
 - **Settings** (`/settings`) lets you update **Diary access** and manage **Reminders**,
   **Watch connection**, **Start screen** and **Research study**.
+
+### How to read Trends
+
+If you checked in on December 15, 16 and 17, the 14-day view ending December 17 shows
+**Dec 4–17 · Check-ins on 3 of 14 days**. Switch to 30 days and the dates and daily
+markers change even when the same ratings are plotted. Multiple synced check-ins on the
+same day count as one active day. Entries waiting to sync stay in **Diary**.
+
+Tap the rating name to see answer counts for pleasantness, emotional activation, energy
+and stress. Each uses its own 1–7 scale. The strip runs from the first day to the last.
+A solid bar means at least one answer to this question. An outline means you checked in
+but skipped it every time that day. A short line means no synced check-in using the current
+questions. The plot below shows individual answers as dots and skips as dashes. Scroll
+sideways to see earlier check-ins in a busy period.
+
+**View check-ins** lists all synced entries in the period with their times and sources.
+Tap one to open it. Entries with older questions stay out of the plot, answer counts and
+active days. Older categories have separate label counts. **About this rating** explains
+the scale. These are diary counts. Study eligibility is evaluated separately.
+
+Open **Watch readings** for the [separate watch counts](../../apps/backend/diary.md#watch-coverage).
+Readings received after check-in can still appear in the entry details.
 
 ### Choose a start screen
 
@@ -158,11 +176,9 @@ measurements stay missing. A measured zero still counts.
 The [history list](../../apps/frontend/src/components/features/HistoryList.tsx) pages through
 past readings and requests on demand. The app neither creates nor polls Fitbit requests. Both lists
 are read-only. A request with a saved reading opens that reading. Historical mood labels
-remain unscored and stay out of Trends.
+remain unscored. Trends only counts legacy categories saved as diary entries.
 
-Planned work covers [diary summaries](https://github.com/peterbucci/mood-platform/issues/133),
-[date-range trends](https://github.com/peterbucci/mood-platform/issues/134) and
-[check-in details](https://github.com/peterbucci/mood-platform/issues/148).
+Further [check-in details](https://github.com/peterbucci/mood-platform/issues/148) are planned.
 
 ### Wearable signal definitions
 

@@ -15,6 +15,7 @@ from app.schemas.diary import (
     DiaryEntry,
     DiarySummary,
     DiarySummaryRow,
+    WatchCoverage,
 )
 from app.schemas.diary_snapshot import (
     DiarySnapshot,
@@ -29,7 +30,7 @@ from app.schemas.prompts import PromptReceipt, PromptReport, PromptSync
 from app.schemas.rating_export import ExportedQuestionnaire, RatingExport, RatingRow
 from app.services import pilot
 from app.services.prompt_report import prompt_report
-from app.services.snapshot_views import read_snapshot_pair
+from app.services.snapshot_views import read_original_view, read_snapshot_pair
 from app.services.watch_display import watch_readings
 
 
@@ -51,6 +52,22 @@ class InvalidSummaryRange(ValueError):
 
 class QuestionnaireUnavailable(Exception):
     """The installed definition does not match the database release."""
+
+
+def _summary_bounds(
+    end_date: date, days: int, time_zone: str
+) -> tuple[date, ZoneInfo, datetime, datetime]:
+    if days not in (7, 14, 30):
+        raise InvalidSummaryRange("Choose 7, 14 or 30 days.")
+    try:
+        zone = ZoneInfo(CheckIn.valid_zone(time_zone))
+        start_date = end_date - timedelta(days=days - 1)
+        # Convert both midnights separately. A local day can be 23 or 25 hours.
+        start = datetime.combine(start_date, time.min, zone).astimezone(UTC)
+        end = datetime.combine(end_date + timedelta(days=1), time.min, zone).astimezone(UTC)
+    except (ValueError, OverflowError, OSError) as exc:
+        raise InvalidSummaryRange("Use a valid local date range and IANA time zone.") from exc
+    return start_date, zone, start, end
 
 
 def _answers(row: MoodEntry) -> dict[str, object]:
@@ -218,17 +235,7 @@ class DiaryService:
         return [_view(row, releases) for row in rows]
 
     def summary(self, *, end_date: date, days: int, time_zone: str) -> DiarySummary:
-        if days not in (7, 14, 30):
-            raise InvalidSummaryRange("Choose 7, 14 or 30 days.")
-        try:
-            zone = ZoneInfo(CheckIn.valid_zone(time_zone))
-            start_date = end_date - timedelta(days=days - 1)
-            # Convert both midnights separately. A local day can be 23 or 25 hours.
-            start = datetime.combine(start_date, time.min, zone).astimezone(UTC)
-            end = datetime.combine(end_date + timedelta(days=1), time.min, zone).astimezone(UTC)
-        except (ValueError, OverflowError, OSError) as exc:
-            raise InvalidSummaryRange("Use a valid local date range and IANA time zone.") from exc
-
+        start_date, zone, start, end = _summary_bounds(end_date, days, time_zone)
         rows = self.repo.summary_rows(start, end)
         hashes = {
             row["questionnaire_version"]: row["definition_sha256"]
@@ -245,6 +252,20 @@ class DiaryService:
                 for row in rows
             ],
         )
+
+    def watch_coverage(self, *, end_date: date, days: int, time_zone: str) -> WatchCoverage:
+        start_date, _, start, end = _summary_bounds(end_date, days, time_zone)
+        counts = WatchCoverage(start_date=start_date, end_date=end_date, time_zone=time_zone)
+        for row in self.repo.watch_coverage_rows(start, end):
+            counts.total += 1
+            original = read_original_view(row)
+            if original.status == "pending":
+                counts.pending += 1
+            if original.signals is not None:
+                counts.steps += int(original.signals.steps.value is not None)
+                counts.heart_rate += int(original.signals.heart_rate.value is not None)
+                counts.sleep += int(original.signals.sleep.value is not None)
+        return counts
 
     def export_ratings(self, entry_ids: list[UUID]) -> RatingExport:
         rows = self.repo.rating_rows(entry_ids)

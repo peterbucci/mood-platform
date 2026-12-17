@@ -68,12 +68,17 @@ def _read_view(row: Mapping[str, Any], *, completed: bool) -> ExportedView:
     )
 
 
+def read_original_view(row: Mapping[str, Any]) -> ExportedView:
+    """Validate the original observation without reading a later view."""
+    return _read_view(row, completed=False)
+
+
 def read_snapshot_pair(row: Mapping[str, Any]) -> ExportedPair:
     return ExportedPair(
         entry_id=row["entry_id"],
         revision=row["revision"],
         observed_at=row["cutoff"],
         retrospective=bool(row["retrospective"]),
-        real_time=_read_view(row, completed=False),
+        real_time=read_original_view(row),
         completed=_read_view(row, completed=True),
     )

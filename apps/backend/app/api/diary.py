@@ -6,7 +6,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from app.dependencies import get_diary_service
-from app.schemas.diary import CheckIn, Correction, DiaryEntry, DiarySummary
+from app.schemas.diary import CheckIn, Correction, DiaryEntry, DiarySummary, WatchCoverage
 from app.schemas.diary_snapshot import DiarySnapshot, SnapshotExport, SnapshotPair, WatchReadings
 from app.schemas.pilot import PilotExport, PilotStatus, StartPilot
 from app.schemas.prompts import PromptReceipt, PromptReport, PromptSync
@@ -53,19 +53,34 @@ def history(
     return diary.history(limit, offset)
 
 
-@router.get("/summary")
-def summary(
-    diary: Diary,
+def _range_end(
     end_date: Annotated[str, Query(pattern=r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")],
-    days: Literal["7", "14", "30"],
-    time_zone: Annotated[str, Query(min_length=1, max_length=100)],
-) -> DiarySummary:
-    """Return all synced observations in the requested zone through end_date inclusive."""
+) -> date:
     try:
-        last = date.fromisoformat(end_date)
+        return date.fromisoformat(end_date)
     except ValueError as exc:
         raise InvalidSummaryRange("Use a valid YYYY-MM-DD date.") from exc
-    return diary.summary(end_date=last, days=int(days), time_zone=time_zone)
+
+
+RangeEnd = Annotated[date, Depends(_range_end)]
+RangeDays = Literal["7", "14", "30"]
+RangeZone = Annotated[str, Query(min_length=1, max_length=100)]
+
+
+@router.get("/summary")
+def summary(
+    diary: Diary, end_date: RangeEnd, days: RangeDays, time_zone: RangeZone
+) -> DiarySummary:
+    """Return all synced observations in the requested zone through end_date inclusive."""
+    return diary.summary(end_date=end_date, days=int(days), time_zone=time_zone)
+
+
+@router.get("/watch-coverage")
+def watch_coverage(
+    diary: Diary, end_date: RangeEnd, days: RangeDays, time_zone: RangeZone
+) -> WatchCoverage:
+    """Count original saved watch readings separately from answers and later syncs."""
+    return diary.watch_coverage(end_date=end_date, days=int(days), time_zone=time_zone)
 
 
 @router.post("/ratings/export")

@@ -17,7 +17,9 @@ without a watch, a provider account or a running background worker.
    four answers or an explicit skip.
 4. Choose **Save check-in**. If you see **Waiting to sync**, keep the app open while online.
    Open the saved entry in **Diary** to see the answers, correct them or delete the entry.
-5. Select **Trends** to explore synced check-ins over the last 7, 14 or 30 days.
+5. Select **Trends** to see which days you checked in over the last 7, 14 or 30 days.
+   Tap the rating name to switch questions. Expand **Watch readings** to see how often
+   steps, heart rate and sleep were available at check-in.
 
 The [measurement contract](apps/backend/diary.md) defines the fields and migration.
 The [study plan](research/README.md) is a draft. The two-week feasibility pilot and eight-week

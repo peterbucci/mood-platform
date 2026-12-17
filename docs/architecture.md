@@ -145,9 +145,11 @@ The server checks each result against its receipt cutoff and the original measur
 Opening a reading or checking watch status never starts a provider sync. Health keeps earlier
 Fitbit readings and requests read-only. Historical categories stay unscored.
 
-The planned [coverage view](https://github.com/peterbucci/mood-platform/issues/134) will
-show separate counts and missingness for the four ratings. Keep sensor lookups out of the
-history list.
+[Trends](frontend/README.md#how-to-read-trends) counts distinct local dates and individual
+answers from the current questionnaire. Each question keeps its own daily markers for
+answered, skipped and absent days. Older categories remain counts only. The separate
+[watch coverage](../apps/backend/diary.md#watch-coverage) panel reads aggregate counts on
+demand for the same dates and zone. The history list and rating plot make no sensor queries.
 
 The [draft research plan](../research/README.md) tracks [#136](https://github.com/peterbucci/mood-platform/issues/136).
 Keep the instrument in `questionnaires/`, the feasibility and prospective plans in `protocols/`,

@@ -155,6 +155,19 @@ class DiarySummary(BaseModel):
     rows: list[DiarySummaryRow]
 
 
+class WatchCoverage(BaseModel):
+    """Check-ins with recorded values, independent of study eligibility."""
+
+    start_date: date
+    end_date: date
+    time_zone: str
+    total: int = 0
+    steps: int = 0
+    heart_rate: int = 0
+    sleep: int = 0
+    pending: int = 0
+
+
 class DiaryEntry(BaseModel):
     """A nullable legacy projection alongside versioned observations."""
 

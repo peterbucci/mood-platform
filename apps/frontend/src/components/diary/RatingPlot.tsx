@@ -21,10 +21,12 @@ const position = (level: number) => ({ bottom: `${((level - 1) / 6) * 100}%` as 
 
 export default function RatingPlot({
   entries,
-  metric
+  metric,
+  title
 }: {
   entries: SummaryEntry[];
   metric: Dimension;
+  title: string;
 }) {
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const [viewport, setViewport] = useState(0);
@@ -36,7 +38,7 @@ export default function RatingPlot({
 
   return (
     <>
-      <View accessible accessibilityRole="image" accessibilityLabel={label}>
+      <View accessible accessibilityRole="image" accessibilityLabel={`${title}, 1 to 7. ${label}`}>
         {/* Only the observations and dates move. Keep the scale and guides in view. */}
         <View style={[styles.plot, styles.axis]}>
           {[7, 6, 5, 4, 3, 2, 1].map((level) => (
