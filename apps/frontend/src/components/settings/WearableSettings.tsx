@@ -31,9 +31,7 @@ export default function WearableSettings({ initiallyOpen }: { initiallyOpen?: bo
       initiallyOpen={initiallyOpen}
       summary={copy?.title ?? (failed ? unavailable : "Checking wearable connection...")}
       disabled={loading || busy}
-      warning={
-        failed || data?.status === "invalid_settings" || data?.status === "reconnect_required"
-      }
+      warning={failed || copy?.warning}
       onCollapse={phase === "confirm" ? cancel : undefined}
     >
       {notice && <InfoText tone={notice.tone}>{notice.message}</InfoText>}
@@ -58,16 +56,21 @@ export default function WearableSettings({ initiallyOpen }: { initiallyOpen?: bo
           {failed && <InfoText>Your diary works without a wearable.</InfoText>}
           {copy?.action && (
             <>
-              <InfoText tone="helper">
-                To compare readings with your check-ins, this diary asks for read-only access to
-                activity and fitness (steps), health metrics (heart rate) and sleep. Choose which
-                categories to allow on Google’s screen. You can disconnect here at any time.
-                {data?.google_health &&
-                  data.status !== "partial" &&
-                  (data.sync
-                    ? " Allowed readings will sync automatically."
-                    : " Automatic sync is off on this server.")}
-              </InfoText>
+              {data?.status === "partial" || data?.status === "connected" ? (
+                <InfoText tone="helper">
+                  Choose which readings to share on Google's permission screen.
+                </InfoText>
+              ) : (
+                <InfoText tone="helper">
+                  To compare readings with your check-ins, this diary asks for read-only access to
+                  activity and fitness (steps), health metrics (heart rate) and sleep. Choose which
+                  categories to allow on Google's screen. You can disconnect here at any time.
+                  {data?.google_health &&
+                    (data.sync
+                      ? " Allowed readings will sync automatically."
+                      : " Automatic sync is off on this server.")}
+                </InfoText>
+              )}
               <AppButton label={copy.action} onPress={connect} isLoading={busy} />
             </>
           )}

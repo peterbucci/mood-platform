@@ -100,11 +100,17 @@ owner allowed activity access. It says nothing about whether the watch recorded 
 | `denied`             | Access was declined. The owner can retry when ready.                                                                                            |
 | `reconnect_required` | The saved connection is no longer usable. Start fresh consent with **Reconnect Google Health**.                                                 |
 
+For `invalid_settings`, the owner may also receive `setup_issues`. The only possible codes are
+`client_id`, `client_secret`, `redirect_uri`, `encryption_key`, `sync` and `time_zone`. The API
+omits configured values and diagnostic text. Restart the API and worker after correcting setup.
+
 With imports enabled, `sync` maps `steps`, `heart_rate` and `sleep` to a status and optional
 UTC timestamps `last_success_at` and `latest_reading_at`. A signal starts as `pending`.
-A completed request reports `ok` or `absent` when the window has no eligible observations.
-An otherwise successful result becomes `stale` after an hour without success or if the
-latest measurement is older than an hour (36 hours for sleep). These are display thresholds.
+A successful import reports `ok` for a current reading (including zero) or `absent` if it found
+no eligible observations. Both become `stale` with `stale_reason: "sync"` when the last success
+is missing or more than an hour old. After a recent successful import with data, a missing
+measurement time or one older than an hour (36 hours for sleep) gives `stale_reason: "reading"`.
+These display thresholds are independent of the check-in snapshot rules.
 `unsupported`, `denied` and `error` describe separate failure modes. Unapproved categories
 show `denied` without timestamps. No raw readings appear here.
 

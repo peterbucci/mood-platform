@@ -54,17 +54,20 @@ export function useGoogleHealth(reload: () => void) {
 
   useFocusEffect(
     useCallback(() => {
-      if (phase !== "browser") return;
-      // The server receives the callback. Only fetch its sanitized status here.
+      // Returning from Google or the watch app only reloads the diary's saved status.
+      if (phase !== "browser" && phase !== "idle") return;
       if (Platform.OS === "web") {
+        if (phase !== "browser") return;
         window.addEventListener("focus", refresh);
         return () => window.removeEventListener("focus", refresh);
       }
       const subscription = AppState.addEventListener("change", (state) => {
-        if (state === "active") refresh();
+        if (state !== "active" || request.current) return;
+        if (phase === "browser") refresh();
+        else reload();
       });
-      return () => subscription.remove();
-    }, [phase, refresh])
+      return () => subscription?.remove();
+    }, [phase, refresh, reload])
   );
 
   async function run(action: "start" | "unlink") {

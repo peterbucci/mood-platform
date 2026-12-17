@@ -26,7 +26,7 @@ from app.startup import validate_startup
 
 async def _check_routes(*, worker: bool = False) -> bool:
     """Use container loopback only, with no redirects, proxy or URL logging."""
-    if validate_startup(require_owner_key=not worker) != "google_health":
+    if validate_startup(require_owner_key=not worker).mode != "google_health":
         return False
     port = 3001 if worker else 8000
     async with httpx.AsyncHTTPTransport(trust_env=False) as transport:

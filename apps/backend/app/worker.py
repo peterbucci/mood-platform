@@ -360,7 +360,7 @@ def main() -> int:
         level=level,
         format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
     )
-    mode = validate_startup(require_owner_key=False)
+    mode = validate_startup(require_owner_key=False).mode
     session_factory = build_session_factory()
     settings = get_settings()
     version = settings.FEATURE_EXTRACTOR_VERSION

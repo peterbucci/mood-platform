@@ -3,12 +3,14 @@
 import os
 import secrets
 import traceback
+from datetime import UTC, datetime, timedelta
 from unittest.mock import Mock, patch
 from uuid import uuid4
 
 import httpx
 import pytest
 from app import worker
+from app.db.models import WearableSyncState
 from app.dependencies import get_diary_service, get_integration_settings_repository
 from app.main import app
 from cryptography.fernet import Fernet
@@ -128,7 +130,12 @@ def test_missing_google_settings_report_every_field_and_leave_diary_available(
     diary.history.return_value = []
     monkeypatch.setitem(app.dependency_overrides, get_diary_service, lambda: diary)
     with owner_client(app) as client:
-        assert client.get("/wearables/status").json() == {"status": "invalid_settings"}
+        response = client.get("/wearables/status")
+        assert response.json() == {
+            "status": "invalid_settings",
+            "setup_issues": ["client_id", "client_secret", "redirect_uri", "encryption_key"],
+        }
+        assert response.headers["cache-control"] == "no-store"
         assert client.get("/diary").json() == []
         assert client.get("/fitbit/oauth/start").status_code == 410
         client.headers.clear()
@@ -169,11 +176,77 @@ def test_missing_google_settings_report_every_field_and_leave_diary_available(
 )
 def test_malformed_google_settings_are_redacted(google, name, value, caplog):
     os.environ[name] = value
+    expected = {
+        "GOOGLE_HEALTH_CLIENT_ID": "client_id",
+        "GOOGLE_HEALTH_CLIENT_SECRET": "client_secret",
+        "GOOGLE_HEALTH_REDIRECT_URI": "redirect_uri",
+        "APP_SECRET_ENCRYPTION_KEY": "encryption_key",
+    }
     with owner_client(app) as client:
-        assert client.get("/wearables/status").json() == {"status": "invalid_settings"}
+        assert client.get("/wearables/status").json() == {
+            "status": "invalid_settings",
+            "setup_issues": [expected[name]],
+        }
     assert name in caplog.text
     assert "synthetic-private" not in caplog.text
     assert os.environ["APP_SECRET_ENCRYPTION_KEY"] not in caplog.text
+
+
+def test_sync_setup_issues_reflect_the_running_server_until_restart(google, isolated):
+    os.environ.update(GOOGLE_HEALTH_SYNC="synthetic-private", GOOGLE_HEALTH_TIME_ZONE="bad/zone")
+    with owner_client(app) as client:
+        os.environ["GOOGLE_HEALTH_SYNC"] = "true"
+        assert client.get("/wearables/status").json() == {
+            "status": "invalid_settings",
+            "setup_issues": ["sync"],
+        }
+    with owner_client(app) as client:
+        assert client.get("/wearables/status").json() == {
+            "status": "invalid_settings",
+            "setup_issues": ["time_zone"],
+        }
+    isolated.google_health_status.assert_not_called()
+    isolated.sync_states.assert_not_called()
+
+
+def test_status_distinguishes_old_import_from_old_measurement_and_hides_ungranted_times(
+    google, isolated
+):
+    os.environ["GOOGLE_HEALTH_SYNC"] = "true"
+    now = datetime.now(UTC).replace(microsecond=0)
+    old = now - timedelta(hours=3)
+    isolated.google_health_status.return_value = ("connected", ["steps", "heart_rate"], None)
+    isolated.sync_states.return_value = {
+        name: WearableSyncState(
+            signal=name,
+            status="ok",
+            last_success_at=old if name == "steps" else now,
+            latest_reading_at=old,
+        )
+        for name in ("steps", "heart_rate", "sleep")
+    }
+    with owner_client(app) as client:
+        response = client.get("/wearables/status")
+        assert response.json() == {
+            "status": "partial",
+            "google_health": True,
+            "granted": ["steps", "heart_rate"],
+            "sync": {
+                "steps": {
+                    "status": "stale",
+                    "stale_reason": "sync",
+                    "last_success_at": old.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                    "latest_reading_at": old.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                },
+                "heart_rate": {
+                    "status": "stale",
+                    "stale_reason": "reading",
+                    "last_success_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                    "latest_reading_at": old.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                },
+                "sleep": {"status": "denied"},
+            },
+        }
 
 
 @pytest.mark.parametrize(
@@ -202,7 +275,8 @@ def test_invalid_google_settings_still_allow_a_check_in(monkeypatch, migrated_di
     monkeypatch.setenv("WEARABLE_MODE", "google_health")
     monkeypatch.delenv("GOOGLE_HEALTH_CLIENT_SECRET", raising=False)
     with owner_client(app) as client:
-        assert client.get("/wearables/status").json() == {"status": "invalid_settings"}
+        status = client.get("/wearables/status").json()
+        assert status["status"] == "invalid_settings" and "client_secret" in status["setup_issues"]
         saved = client.post(
             "/diary",
             json={

@@ -24,7 +24,11 @@ def get_wearable_status(
 ) -> WearableStatus:
     try:
         return wearable_status(
-            repository, get_owner_user_id(), get_settings(), request.state.wearable_mode
+            repository,
+            get_owner_user_id(),
+            get_settings(),
+            request.state.wearable_mode,
+            setup_issues=request.state.setup_issues,
         )
     except IntegrationSettingsRepositoryError as exc:
         raise HTTPException(

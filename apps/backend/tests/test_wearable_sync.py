@@ -72,6 +72,68 @@ def test_local_status_only_shows_granted_coverage(signal, age, expected):
     repository.sync_states.assert_called_once()
 
 
+def test_status_boundaries_distinguish_sync_and_reading_age_from_expired_access():
+    repository = Mock(spec=IntegrationSettingsRepository)
+    repository.wearable_configuration.return_value = ("diary", False)
+    tick = timedelta(microseconds=1)
+    repository.google_health_status.return_value = (
+        "connected",
+        ["steps", "heart_rate", "sleep"],
+        NOW + 2 * tick,
+    )
+    repository.sync_states.return_value = {
+        name: WearableSyncState(
+            signal=name,
+            status="ok",
+            last_success_at=NOW - timedelta(hours=1) if name == "steps" else NOW,
+            latest_reading_at=NOW - timedelta(hours=36 if name == "sleep" else 1),
+        )
+        for name in ("steps", "heart_rate", "sleep")
+    }
+
+    def status(now):
+        return wearable_status(
+            repository, OWNER, Settings(GOOGLE_HEALTH_SYNC=True), "google_health", now=now
+        )
+
+    current = status(NOW)
+    assert current.status == "connected"
+    assert all(r.status == "ok" and r.stale_reason is None for r in current.sync.values())
+    stale = status(NOW + tick)
+    assert all(r.status == "stale" for r in stale.sync.values())
+    assert stale.sync["steps"].stale_reason == "sync"
+    assert stale.sync["heart_rate"].stale_reason == "reading"
+    assert stale.sync["sleep"].stale_reason == "reading"
+    expired = status(NOW + 2 * tick)
+    assert expired.status == "reconnect_required" and expired.granted == []
+    assert all(
+        r.model_dump(exclude_none=True) == {"status": "denied"} for r in expired.sync.values()
+    )
+    assert repository.sync_states.call_count == 2
+
+
+@pytest.mark.parametrize(
+    "status, expected",
+    [("absent", "stale"), ("error", "error"), ("unsupported", "unsupported"), ("denied", "denied")],
+)
+def test_only_successful_imports_can_age_into_a_stale_sync(status, expected):
+    repository = Mock(spec=IntegrationSettingsRepository)
+    repository.wearable_configuration.return_value = ("diary", False)
+    repository.google_health_status.return_value = ("connected", ["steps"], None)
+    row = WearableSyncState(signal="steps", status=status, last_success_at=NOW)
+    repository.sync_states.return_value = {"steps": row}
+    settings = Settings(GOOGLE_HEALTH_SYNC=True)
+    current = wearable_status(repository, OWNER, settings, "google_health", now=NOW)
+    assert current.sync["steps"].status == status
+    assert current.sync["steps"].stale_reason is None
+    later = wearable_status(
+        repository, OWNER, settings, "google_health", now=NOW + timedelta(hours=2)
+    )
+    assert later.sync["steps"].status == expected
+    assert later.sync["steps"].stale_reason == ("sync" if status == "absent" else None)
+    assert later.sync["steps"].last_success_at == (None if status == "denied" else NOW)
+
+
 def test_only_explicit_valid_google_config_starts_sync(monkeypatch):
     monkeypatch.setenv("DATABASE_URL", "postgresql://localhost/test")
     monkeypatch.setenv("GOOGLE_HEALTH_CLIENT_ID", "synthetic")
@@ -155,6 +217,36 @@ def steps(value: int) -> dict:
             "count": str(value),
         }
     }
+
+
+def test_status_reports_a_measured_zero_separately_from_an_empty_import(connected):
+    factory, sync, _, handler, now = connected
+
+    def respond(request):
+        points = [steps(0)] if "/steps/" in request.url.path else []
+        return httpx.Response(200, json={"dataPoints": points})
+
+    handler.side_effect = respond
+    sync.run_once(Event())
+    with factory() as session:
+        result = wearable_status(
+            IntegrationSettingsRepository(session),
+            OWNER,
+            Settings(GOOGLE_HEALTH_SYNC=True),
+            "google_health",
+            now=now(),
+        )
+    assert result.sync["steps"].model_dump(exclude_none=True) == {
+        "status": "ok",
+        "last_success_at": NOW,
+        "latest_reading_at": NOW.replace(minute=1, second=0),
+    }
+    assert result.sync["sleep"].model_dump(exclude_none=True) == {
+        "status": "absent",
+        "last_success_at": NOW,
+    }
+    assert result.sync["heart_rate"].model_dump(exclude_none=True) == {"status": "denied"}
+    assert handler.call_count == 2
 
 
 def test_scheduled_sync_persists_with_idle_diary_and_replays_safely(connected, monkeypatch):

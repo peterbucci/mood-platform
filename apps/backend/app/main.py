@@ -13,12 +13,13 @@ from app.api.owner import router as owner_router
 from app.api.requests import router as requests_router
 from app.api.wearables import router as wearables_router
 from app.middleware.owner import OwnerAccessMiddleware
-from app.startup import WearableMode, validate_startup
+from app.startup import validate_startup
 
 
 @asynccontextmanager
-async def lifespan(_app: FastAPI) -> AsyncIterator[dict[str, WearableMode]]:
-    yield {"wearable_mode": validate_startup(require_owner_key=True)}
+async def lifespan(_app: FastAPI) -> AsyncIterator[dict[str, object]]:
+    startup = validate_startup(require_owner_key=True)
+    yield {"wearable_mode": startup.mode, "setup_issues": startup.setup_issues}
 
 
 app = FastAPI(title="Mood Platform API", lifespan=lifespan)
