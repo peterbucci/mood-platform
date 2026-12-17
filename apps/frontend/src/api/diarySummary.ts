@@ -16,6 +16,27 @@ export type SummaryEntry = Pick<
   | "label_emotion"
 > & { local_date: string };
 
+type SummaryPeriod = { start_date: string; end_date: string; time_zone: string };
+export type DiarySummary = SummaryPeriod & { rows: SummaryEntry[] };
+export type WatchCoverage = SummaryPeriod & {
+  total: number;
+  steps: number;
+  heart_rate: number;
+  sleep: number;
+  pending: number;
+};
+
+function rangeQuery(end: string, days: SummaryDays, zone: string) {
+  return `end_date=${encodeURIComponent(end)}&days=${days}&time_zone=${encodeURIComponent(zone)}`;
+}
+
+function firstDate(end: string, days: SummaryDays) {
+  // Calendar arithmetic keeps the date count stable across daylight saving changes.
+  const first = new Date(`${end}T00:00:00Z`);
+  first.setUTCDate(first.getUTCDate() - days + 1);
+  return first.toISOString().slice(0, 10);
+}
+
 function invalid(): never {
   throw createApiError({ message: "Invalid diary summary." });
 }
@@ -98,7 +119,7 @@ function parseEntry(value: unknown): SummaryEntry {
 export async function getDiarySummary(
   days: SummaryDays,
   signal: AbortSignal
-): Promise<SummaryEntry[]> {
+): Promise<DiarySummary> {
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const calendar = new Intl.DateTimeFormat("en-US", {
     timeZone: zone,
@@ -112,18 +133,11 @@ export async function getDiarySummary(
     return `${part("year")}-${part("month")}-${part("day")}`;
   }
   const end = localDay(new Date());
-  // Calendar arithmetic keeps the date count stable across daylight saving changes.
-  const first = new Date(`${end}T00:00:00Z`);
-  first.setUTCDate(first.getUTCDate() - days + 1);
-  const start = first.toISOString().slice(0, 10);
-  const payload = await apiGet<{
-    start_date?: unknown;
-    end_date?: unknown;
-    time_zone?: unknown;
-    rows?: unknown;
-  } | null>(`/diary/summary?end_date=${end}&days=${days}&time_zone=${encodeURIComponent(zone)}`, {
-    signal
-  });
+  const start = firstDate(end, days);
+  const payload = await apiGet<Record<string, unknown> | null>(
+    `/diary/summary?${rangeQuery(end, days, zone)}`,
+    { signal }
+  );
   if (
     payload?.start_date !== start ||
     payload.end_date !== end ||
@@ -134,7 +148,7 @@ export async function getDiarySummary(
 
   const ids = new Set<string>();
   let previous = "";
-  return payload.rows.map((item: unknown) => {
+  const rows = payload.rows.map((item: unknown) => {
     const row = parseEntry(item);
     // Keep PostgreSQL microseconds when checking chronological order, even on millisecond clocks.
     const stamp = /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d{1,6}))?(?:Z|\+00:00)$/.exec(
@@ -157,4 +171,36 @@ export async function getDiarySummary(
     previous = order;
     return row;
   });
+  return { start_date: start, end_date: end, time_zone: zone, rows };
+}
+
+function count(value: unknown, limit = Number.MAX_SAFE_INTEGER): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && value <= limit;
+}
+
+export async function getWatchCoverage(
+  summary: SummaryPeriod,
+  days: SummaryDays,
+  signal: AbortSignal
+): Promise<WatchCoverage> {
+  // The user can open this after midnight or after switching device time zones.
+  const { start_date, end_date, time_zone } = summary;
+  if (firstDate(end_date, days) !== start_date) return invalid();
+  const payload = await apiGet<Record<string, unknown> | null>(
+    `/diary/watch-coverage?${rangeQuery(end_date, days, time_zone)}`,
+    { signal }
+  );
+  if (
+    payload?.start_date !== start_date ||
+    payload.end_date !== end_date ||
+    payload.time_zone !== time_zone
+  )
+    return invalid();
+
+  const { total, pending, steps, heart_rate, sleep } = payload;
+  if (!count(total) || !count(pending, total)) return invalid();
+  const settled = total - pending;
+  if (!count(steps, settled) || !count(heart_rate, settled) || !count(sleep, settled))
+    return invalid();
+  return { start_date, end_date, time_zone, total, pending, steps, heart_rate, sleep };
 }

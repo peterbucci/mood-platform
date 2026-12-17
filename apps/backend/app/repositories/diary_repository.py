@@ -1,4 +1,4 @@
-from collections.abc import Collection, Iterator, Sequence
+from collections.abc import Collection, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from uuid import UUID
@@ -89,6 +89,29 @@ class DiaryRepository:
             .order_by(e.entry_at, e.id)
         )
         return self.session.execute(query).mappings().all()
+
+    def watch_coverage_rows(self, start: datetime, end: datetime) -> Iterable[sa.RowMapping]:
+        """Read at most one supported original snapshot per check-in, including missing ones."""
+        e, s = MoodEntry, MoodSnapshot
+        query = (
+            sa.select(
+                e.schema_version,
+                e.entry_at.label("cutoff"),
+                (e.source == "retrospective").label("retrospective"),
+                s.extractor_version,
+                s.fulfilled_at,
+                s.data,
+            )
+            .outerjoin(s, sa.and_(s.entry_id == e.id, s.extractor_version == VERSION))
+            .where(
+                e.user_id == self.owner,
+                e.schema_version == 1,
+                e.entry_at >= start,
+                e.entry_at < end,
+            )
+            .execution_options(yield_per=100)
+        )
+        return self.session.execute(query).mappings()
 
     def latest_diary_entry_id(self) -> UUID | None:
         """Select by check-in time, regardless of snapshot presence or completion."""

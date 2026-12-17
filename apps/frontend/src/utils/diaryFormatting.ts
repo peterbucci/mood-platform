@@ -1,7 +1,7 @@
 import type { DiaryEntry } from "../types/diary";
 import { questionnaireFor } from "./questionnaire";
 
-export function checkInType(entry: DiaryEntry) {
+export function checkInType(entry: Pick<DiaryEntry, "schema_version" | "source">) {
   if (entry.schema_version === 0) return "Legacy entry";
   if (entry.source === "prompt") return "Reminder check-in";
   if (entry.source === "retrospective") return "Looking back";

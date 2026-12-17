@@ -61,6 +61,21 @@ release returns 503. The [regression test](tests/test_diary_summary.py) compares
 against local calendar dates, enforces one summary query at both fixture sizes and reports
 warm 30-day request timings under `DIARY_SUMMARY_BENCH`.
 
+### Watch coverage
+
+Expanding **Watch readings** in Trends calls the owner-only
+`GET /diary/watch-coverage?end_date=2026-03-12&days=7&time_zone=America%2FNew_York`.
+Use the same date parameters and boundaries as the diary summary. The response contains
+`start_date`, `end_date`, `time_zone`, `total`, `steps`, `heart_rate`, `sleep` and `pending`.
+
+One query streams the owner's schema 1 check-ins across questionnaire versions, including
+entries without snapshots. Each contributes once to `total`. Each validated original signal
+with a value contributes once to its count, including partial coverage and measured zeros.
+`pending` counts supported original snapshots still awaiting processing. Missing, unsupported
+and invalid snapshots contribute no signal counts. Later previews and completed follow-ups
+are excluded. The endpoint returns no individual readings, starts no sync and makes no
+research eligibility decisions. See the [coverage tests](tests/test_watch_coverage.py).
+
 ## History, sensors and deletion
 
 Schema 0 rows keep their IDs, times, categories, words and feature foreign keys. The separate

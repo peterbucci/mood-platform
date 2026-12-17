@@ -1,5 +1,5 @@
 import { apiGet } from "./client";
-import { getDiarySummary, type SummaryEntry } from "./diarySummary";
+import { getDiarySummary, getWatchCoverage, type SummaryEntry } from "./diarySummary";
 import { createApiError } from "./errors";
 
 jest.mock("./client", () => ({ apiGet: jest.fn() }));
@@ -67,7 +67,7 @@ it("requests device dates across DST and preserves all rows and partial answers 
     entry
   ];
   get.mockResolvedValue({ ...period, rows: rows.map((row) => ({ ...row, note: "private" })) });
-  expect(await getDiarySummary(7, signal)).toEqual(rows);
+  expect(await getDiarySummary(7, signal)).toEqual({ ...period, rows });
   expect(get).toHaveBeenCalledTimes(1);
   expect(get).toHaveBeenCalledWith(
     "/diary/summary?end_date=2026-03-09&days=7&time_zone=America%2FNew_York",
@@ -77,13 +77,14 @@ it("requests device dates across DST and preserves all rows and partial answers 
 
 it("recomputes the local range and zone on each read and accepts a valid empty result", async () => {
   jest.setSystemTime(new Date("2026-11-02T05:10:00Z"));
-  get.mockResolvedValueOnce({
+  const november = {
     ...period,
     start_date: "2026-10-20",
     end_date: "2026-11-02",
     rows: []
-  });
-  expect(await getDiarySummary(14, signal)).toEqual([]);
+  };
+  get.mockResolvedValueOnce(november);
+  expect(await getDiarySummary(14, signal)).toEqual(november);
   expect(get).toHaveBeenLastCalledWith(
     "/diary/summary?end_date=2026-11-02&days=14&time_zone=America%2FNew_York",
     { signal }
@@ -94,13 +95,14 @@ it("recomputes the local range and zone on each read and accepts a valid empty r
     .mockImplementation(
       (locales, options) => new DateFormatter(locales, { timeZone: "Asia/Taipei", ...options })
     );
-  get.mockResolvedValueOnce({
+  const newYear = {
     start_date: "2026-12-03",
     end_date: "2027-01-01",
     time_zone: "Asia/Taipei",
     rows: []
-  });
-  expect(await getDiarySummary(30, signal)).toEqual([]);
+  };
+  get.mockResolvedValueOnce(newYear);
+  expect(await getDiarySummary(30, signal)).toEqual(newYear);
   expect(get).toHaveBeenLastCalledWith(
     "/diary/summary?end_date=2027-01-01&days=30&time_zone=Asia%2FTaipei",
     { signal }
@@ -111,6 +113,7 @@ it.each([
   null,
   { ...period, rows: null },
   { ...period, start_date: "2026-03-02", rows: [] },
+  { ...period, end_date: "2026-03-10", rows: [] },
   { ...period, time_zone: "UTC", rows: [] },
   { ...period, rows: [entry, entry] },
   {
@@ -132,4 +135,50 @@ it("preserves authentication failures for diary access recovery", async () => {
   const error = createApiError({ status: 401, message: "Verify access" });
   get.mockRejectedValue(error);
   await expect(getDiarySummary(7, signal)).rejects.toBe(error);
+  await expect(getWatchCoverage(period, 7, signal)).rejects.toBe(error);
+});
+
+const coverage = { ...period, total: 3, pending: 1, steps: 2, heart_rate: 2, sleep: 0 };
+
+it("loads only watch counts on demand for the original period even after midnight", async () => {
+  get.mockResolvedValueOnce({ ...period, rows: [entry] });
+  const summary = await getDiarySummary(7, signal);
+  expect(get).toHaveBeenCalledTimes(1);
+  jest.setSystemTime(new Date("2026-03-10T04:00:00Z"));
+  jest
+    .mocked(Intl.DateTimeFormat)
+    .mockImplementation(
+      (locales, options) => new DateFormatter(locales, { timeZone: "Asia/Taipei", ...options })
+    );
+  get.mockResolvedValueOnce({ ...coverage, signals: {}, rows: [entry] });
+  expect(await getWatchCoverage(summary, 7, signal)).toEqual(coverage);
+  expect(get).toHaveBeenLastCalledWith(
+    "/diary/watch-coverage?end_date=2026-03-09&days=7&time_zone=America%2FNew_York",
+    { signal }
+  );
+});
+
+it("accepts a period with no eligible check-ins and rejects mismatched day selections", async () => {
+  const empty = { ...period, total: 0, pending: 0, steps: 0, heart_rate: 0, sleep: 0 };
+  get.mockResolvedValueOnce(empty);
+  expect(await getWatchCoverage(period, 7, signal)).toEqual(empty);
+  await expect(getWatchCoverage(period, 14, signal)).rejects.toThrow("Invalid diary summary.");
+  expect(get).toHaveBeenCalledTimes(1);
+});
+
+it.each([
+  null,
+  { ...coverage, start_date: "2026-03-02" },
+  { ...coverage, end_date: "2026-03-10" },
+  { ...coverage, time_zone: "UTC" },
+  { ...coverage, total: Number.MAX_SAFE_INTEGER + 1 },
+  { ...coverage, total: "3" },
+  { ...coverage, pending: 4 },
+  { ...coverage, pending: -1 },
+  { ...coverage, steps: 3 },
+  { ...coverage, heart_rate: 1.5 },
+  { ...coverage, sleep: null }
+])("rejects watch counts from another period or outside valid bounds (%#)", async (payload) => {
+  get.mockResolvedValue(payload);
+  await expect(getWatchCoverage(period, 7, signal)).rejects.toThrow("Invalid diary summary.");
 });
