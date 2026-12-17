@@ -10,7 +10,9 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import AppLayout from "../components/layout/AppLayout";
 import DiaryAccess from "../components/layout/DiaryAccess";
+import { DIARY_DEMO } from "../config/env";
 import DashboardPage from "../pages/DashboardPage";
+import { DemoBanner, DemoHealth, DemoSettings } from "../pages/DemoPages";
 import DiaryEntryPage from "../pages/DiaryEntryPage";
 import DiaryPage from "../pages/DiaryPage";
 import FeatureDetailPage from "../pages/FeatureDetailPage";
@@ -70,19 +72,21 @@ function withAppLayout<P extends object>(PageComponent: ComponentType<P>) {
 }
 
 const DashboardScreen = withAppLayout(DashboardPage);
-const HealthScreen = withAppLayout(HealthPage);
+const HealthScreen = withAppLayout(DIARY_DEMO ? DemoHealth : HealthPage);
 const DiaryScreen = withAppLayout(DiaryPage);
 const DiaryEntryScreen = withAppLayout(DiaryEntryPage);
-const RequestsScreen = withAppLayout(RequestsPage);
-const FeaturesScreen = withAppLayout(FeaturesPage);
-const FeatureDetailScreen = withAppLayout(FeatureDetailPage);
-const SettingsScreen = withAppLayout(SettingsPage);
+const SettingsScreen = withAppLayout(DIARY_DEMO ? DemoSettings : SettingsPage);
 const NotFoundScreen = withAppLayout(NotFoundPage);
+const RequestsScreen = DIARY_DEMO ? NotFoundScreen : withAppLayout(RequestsPage);
+const FeaturesScreen = DIARY_DEMO ? NotFoundScreen : withAppLayout(FeaturesPage);
+const FeatureDetailScreen = DIARY_DEMO ? NotFoundScreen : withAppLayout(FeatureDetailPage);
 
 export default function AppRouter() {
-  const [enrolled, setEnrolled] = useState<boolean | null>(null);
+  const [enrolled, setEnrolled] = useState<boolean | null>(DIARY_DEMO ? true : null);
   const [pendingUrl, setPendingUrl] = useState<string>();
-  const [launch, setLaunch] = useState<Launch>();
+  const [launch, setLaunch] = useState<Launch | undefined>(
+    DIARY_DEMO ? { start: defaultStart } : undefined
+  );
 
   // Native links received during enrollment may never appear in getInitialURL.
   // Keep the latest until React Navigation takes over. Web reads the current path.
@@ -107,6 +111,7 @@ export default function AppRouter() {
 
   return (
     <SafeAreaProvider>
+      {DIARY_DEMO && <DemoBanner />}
       {!enrolled ? (
         <DiaryAccess checking={enrolled === null} onAccessChange={setEnrolled} />
       ) : launch ? (

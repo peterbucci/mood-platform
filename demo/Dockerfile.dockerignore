@@ -1,0 +1,18 @@
+# Send only demo build inputs. In particular, never send a local .env or an Expo cache.
+**
+!package.json
+!package-lock.json
+!apps/frontend/app.json
+!apps/frontend/babel.config.js
+!apps/frontend/package.json
+!apps/frontend/index.js
+!apps/frontend/App.tsx
+!apps/frontend/tsconfig.json
+!apps/frontend/src/**
+!apps/backend/requirements.txt
+!apps/backend/alembic.ini
+!apps/backend/alembic/**
+!apps/backend/app/**
+**/.env*
+**/__pycache__
+**/*.pyc

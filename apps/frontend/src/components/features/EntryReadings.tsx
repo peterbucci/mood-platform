@@ -2,6 +2,7 @@ import { useCallback } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { getEntrySnapshot } from "../../api/diary";
+import { DIARY_DEMO } from "../../config/env";
 import { useDiaryResource } from "../../hooks/useDiaryResource";
 import { spacing } from "../../theme";
 import type { DiaryEntry } from "../../types/diary";
@@ -18,8 +19,9 @@ type Target = { entry: DiaryEntry; latest?: never } | { latest: true; entry?: ne
 
 // The app refreshes stored diary results. Only the backend worker contacts Google.
 const refreshReadings = {
-  intervalMs: 30_000,
+  intervalMs: DIARY_DEMO ? 2_000 : 30_000,
   while: (data: Awaited<ReturnType<typeof getEntrySnapshot>>) =>
+    (DIARY_DEMO && data?.status === "pending" && data.configured) ||
     !!data?.readings.some(
       ({ watch }) => watch?.state === "waiting" || watch?.state === "temporary_error"
     )
@@ -52,6 +54,9 @@ function SavedReadings({ entry, latest }: Target) {
         </>
       )}
       {latest && <InfoText>{formatTimestamp(data.cutoff)}</InfoText>}
+      {DIARY_DEMO && data.status === "pending" && data.configured && (
+        <InfoText tone="helper">Sample readings will appear here automatically.</InfoText>
+      )}
       {data.status === "pending" && !data.readings.length ? (
         <InfoText tone="muted">
           {data.configured

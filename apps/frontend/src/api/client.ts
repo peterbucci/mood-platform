@@ -1,10 +1,6 @@
-import { API_BASE_URL } from "../config/env";
+import { API_BASE_URL, DIARY_DEMO } from "../config/env";
 import type { ApiParseMode, ApiRequestOptions } from "../types/api";
-import {
-  createApiError,
-  extractApiErrorCode,
-  extractApiErrorMessage
-} from "./errors";
+import { createApiError, extractApiErrorCode, extractApiErrorMessage } from "./errors";
 import { readOwnerKey, saveVerifiedKey, validOwnerKey } from "./ownerKey";
 
 function normalizePath(path: string): string {
@@ -66,6 +62,7 @@ type InternalRequestOptions = ApiRequestOptions & {
 // The server checks the candidate without sending any diary data. A failed rotation
 // leaves the existing key intact. Never include the key in an error object or URL.
 export async function verifyAndSaveOwnerKey(input: string): Promise<void> {
+  if (DIARY_DEMO) throw createApiError({ message: "Owner access is disabled in the demo." });
   const key = input.trim();
   if (!validOwnerKey(key)) {
     throw createApiError({ message: "Use the 32 to 128 character key generated on your server." });
@@ -97,6 +94,7 @@ async function send(path: string, init: RequestInit, key: string | null): Promis
     throw createApiError({ message: "Use the final API server address without a redirect." });
   }
   if (response.status === 401) {
+    if (DIARY_DEMO) throw createApiError({ message: "The demo server is unavailable." });
     throw createApiError({
       message: "Owner key rejected. Update it in Settings.",
       status: 401
@@ -114,8 +112,13 @@ async function apiRequest<T>({
   ...requestInit
 }: InternalRequestOptions): Promise<T | null> {
   const publicProbe = method === "GET" && ["/health/live", "/health/ready"].includes(path);
-  const key = publicProbe ? null : await readOwnerKey();
-  if (!publicProbe && !key) {
+  // The demo server supplies its own credentials. Keep live connections, enrollment
+  // and historical provider routes outside the demo, even through a direct link.
+  if (DIARY_DEMO && !/^\/api\/diary(?:\/|$)/.test(new URL(buildApiUrl(path)).pathname)) {
+    throw createApiError({ message: "This action is unavailable in the demo." });
+  }
+  const key = publicProbe || DIARY_DEMO ? null : await readOwnerKey();
+  if (!publicProbe && !DIARY_DEMO && !key) {
     throw createApiError({ message: "Add your owner key in Settings to continue.", status: 401 });
   }
   const response = await send(

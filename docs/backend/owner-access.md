@@ -85,6 +85,13 @@ consent. Use [the diary API](../../apps/backend/diary.md) for new check-ins.
 
 ## Isolate demonstrations
 
+For a local tour, use the [disposable web demo](../../demo/README.md). Its loopback
+server uses a separate Compose project, a private database socket and a freshly generated
+owner key. Its web client never receives the key. Only a small set of diary routes is
+available. Keep this local and never put the demo behind a tunnel or public proxy.
+
+For a manually provisioned demonstration, follow the safeguards below.
+
 Use a separate disposable database, restricted database role, deployment URL, owner key and
 owner UUID. Give that role access only to the synthetic database. Keep real provider secrets
 and exports out of the demo. There is no demo login or authentication bypass on the owner's API.

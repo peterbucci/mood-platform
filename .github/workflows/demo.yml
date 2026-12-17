@@ -1,0 +1,45 @@
+name: Diary walkthrough
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/demo.yml"
+      - "demo/**"
+      - "apps/backend/app/demo/**"
+      - "apps/frontend/src/pages/DemoPages.tsx"
+      - "scripts/check_demo.py"
+
+permissions:
+  contents: read
+
+jobs:
+  walkthrough:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: demo
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Start isolated diary from clean checkout
+        run: docker compose -p mood-walkthrough up --build --wait
+      - name: Exercise the synthetic diary in Chrome
+        working-directory: .
+        run: |
+          python -m pip install playwright
+          python scripts/check_demo.py
+      - name: Save walkthrough screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: synthetic-diary
+          path: tmp/demo-screens/*.png
+          if-no-files-found: error
+      - name: Diagnose startup failures
+        if: failure()
+        run: docker compose -p mood-walkthrough logs --tail 60
+      - name: Remove only the walkthrough
+        if: always()
+        run: docker compose -p mood-walkthrough down --volumes
