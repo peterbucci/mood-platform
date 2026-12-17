@@ -134,7 +134,7 @@ class CompletionRepository:
         return self._jobs().where(
             c.request_signals.is_not(None),
             c.finalized_at.is_(None),
-            c.granted.any(signal),
+            sa.any_(c.granted) == signal,
             c.availability_cutoff > now,
             e.entry_at <= now,
         )
@@ -146,14 +146,14 @@ class CompletionRepository:
         the scheduled import continues to cover gaps until their deadline.
         """
         c, g, e = MoodCompletion, GoogleHealthConnection, MoodEntry
-        requested = sa.and_(c.preview.is_not(None), c.request_signals.any(signal))
+        requested = sa.and_(c.preview.is_not(None), sa.any_(c.request_signals) == signal)
         reading = c.preview["signals"][signal]
         query = (
             self._active(signal, now)
             .join(g, sa.and_(g.user_id == e.user_id, g.grant_id == c.grant_id))
             .where(
                 g.status == "connected",
-                g.granted.any(signal),
+                sa.any_(g.granted) == signal,
                 sa.or_(g.refresh_expires_at.is_(None), g.refresh_expires_at > now),
                 sa.or_(
                     requested,
