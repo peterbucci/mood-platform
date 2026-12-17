@@ -689,6 +689,47 @@ class MoodSnapshot(Base):
     data: Mapped[dict[str, object] | None] = mapped_column(JSONB(none_as_null=True))
 
 
+class MoodCompletion(Base):
+    """A separately versioned follow-up to a specific real-time snapshot."""
+
+    __tablename__ = "mood_completions"
+    __table_args__ = (
+        sa.ForeignKeyConstraint(
+            ["entry_id", "extractor_version"],
+            ["mood_snapshots.entry_id", "mood_snapshots.extractor_version"],
+            ondelete="CASCADE",
+        ),
+        sa.CheckConstraint(
+            "(data IS NULL) = (finalized_at IS NULL)"
+            " AND jsonb_typeof(data) = 'object' AND finalized_at >= availability_cutoff",
+            name="ck_mood_completions_finalized",
+        ),
+        sa.CheckConstraint(
+            "cardinality(granted) = 0 OR (array_ndims(granted) = 1"
+            " AND cardinality(granted) <= 3"
+            " AND granted <@ ARRAY['steps', 'heart_rate', 'sleep']::text[])",
+            name="ck_mood_completions_granted",
+        ),
+        sa.Index(
+            "ix_mood_completions_pending",
+            "availability_cutoff",
+            postgresql_where=sa.text("finalized_at IS NULL"),
+        ),
+    )
+
+    entry_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    extractor_version: Mapped[str] = mapped_column(sa.Text, primary_key=True)
+    completion_version: Mapped[str] = mapped_column(sa.Text, primary_key=True)
+    availability_cutoff: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True))
+    # A replacement grant must not authorize new data for an existing follow-up.
+    grant_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    granted: Mapped[list[str]] = mapped_column(
+        ARRAY(sa.Text), server_default=sa.text("'{}'::text[]")
+    )
+    finalized_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    data: Mapped[dict[str, object] | None] = mapped_column(JSONB(none_as_null=True))
+
+
 class MoodDeletion(Base):
     """Identifiers only, to suppress retries and invalidate exports after physical deletion."""
 

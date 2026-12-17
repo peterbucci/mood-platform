@@ -11,6 +11,7 @@ from app import questionnaires
 from app.db.models import (
     DiaryPrompt,
     MeasurementPilot,
+    MoodCompletion,
     MoodDeletion,
     MoodEntry,
     MoodRevision,
@@ -20,14 +21,17 @@ from app.db.models import (
     QuestionnaireVersion,
     User,
 )
+from app.repositories.completion_repository import CompletionRepository
+from app.schemas.predictors import COMPLETION_VERSION, VERSION
 
 
 class DiaryRepository:
     """All lookups, including work completion, are scoped to the authenticated owner."""
 
-    def __init__(self, session: Session, owner: UUID) -> None:
+    def __init__(self, session: Session, owner: UUID, *, require_grant: bool = False) -> None:
         self.session = session
         self.owner = owner
+        self.require_grant = require_grant
 
     @contextmanager
     def write(self) -> Iterator[None]:
@@ -303,6 +307,11 @@ class DiaryRepository:
         self.session.flush()
         # A durable intent in the same transaction. No provider calls or queue dependency.
         self.session.add(MoodSnapshot(entry_id=row.id, extractor_version=extractor_version))
+        if extractor_version == VERSION and row.source != "retrospective":
+            self.session.flush()
+            CompletionRepository(self.session, self.owner).enqueue(
+                row, require_grant=self.require_grant
+            )
 
     def original_answers(self, row: MoodEntry) -> dict[str, object]:
         revision = self.session.get(MoodRevision, (row.id, 1))
@@ -435,6 +444,47 @@ class DiaryRepository:
             .where(e.user_id == self.owner, e.id == entry_id)
             .limit(2)
         ).all()
+
+    def snapshot_pairs(self, ids: Sequence[UUID]) -> Sequence[sa.RowMapping]:
+        """One consistent read. Include entries without either view, never select answers."""
+        e, s, c = MoodEntry, MoodSnapshot, MoodCompletion
+        return (
+            self.session.execute(
+                sa.select(
+                    e.id.label("entry_id"),
+                    e.revision,
+                    e.schema_version,
+                    e.entry_at.label("cutoff"),
+                    (e.source == "retrospective").label("retrospective"),
+                    self._pilot_exclusion().label("pilot_excluded"),
+                    s.extractor_version,
+                    s.fulfilled_at,
+                    s.data,
+                    c.completion_version,
+                    c.availability_cutoff,
+                    c.finalized_at,
+                    c.data.label("completed_data"),
+                )
+                .select_from(e)
+                .outerjoin(s, sa.and_(s.entry_id == e.id, s.extractor_version == VERSION))
+                .outerjoin(
+                    c,
+                    sa.and_(
+                        c.entry_id == s.entry_id,
+                        c.extractor_version == s.extractor_version,
+                        c.completion_version == COMPLETION_VERSION,
+                    ),
+                )
+                .outerjoin(
+                    DiaryPrompt,
+                    sa.and_(DiaryPrompt.user_id == e.user_id, DiaryPrompt.prompt_id == e.prompt_id),
+                )
+                .where(e.user_id == self.owner, e.id.in_(ids))
+                .order_by(e.entry_at, e.id)
+            )
+            .mappings()
+            .all()
+        )
 
     def completed_snapshot(
         self, entry_id: UUID, version: str

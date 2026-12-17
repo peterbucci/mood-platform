@@ -1,6 +1,6 @@
 # Evaluation plan
 
-**Draft 0.1 · Proposed before feasibility.** Freeze these choices with the
+**Draft 0.2 · Proposed before feasibility.** Freeze these choices with the
 [prospective protocol](protocols/prospective.md). Estimate each outcome separately. Treat adjacent
 ratings as equally spaced for error calculation and report rank correlation as a complement.
 
@@ -22,10 +22,11 @@ Use only the following input groups. Keep raw readings and prior answers scoped 
   Require a valid duration and a known end time. Defer HRV and resting heart rate pending verified
   access, semantics and coverage.
 
-For cutoff `t`, include activity and heart rate points in `[start, t)` and completed minute
-intervals starting at or after the lower bound and ending by `t`. For sleep the end instant
-determines the window. Use the latest version available by `t`. Exclude later arrivals even on
-replay. Verify support for the planned groups before launch and freeze the supported set.
+For observation start `t`, let `end` be `t` rounded down to the minute and `start` be 30 minutes
+earlier. Include activity and heart rate points in `[start, end)` and whole minute buckets
+within those bounds. For sleep require a session ending in `(t - 24 hours, t]`. Use the latest
+revision available by `t` for the default `real_time` view, even on replay. Verify support for
+the planned groups before launch and freeze the supported set.
 
 ## Model configurations
 
@@ -85,6 +86,31 @@ primary outcomes separately and require both for an overall primary success clai
 below the margin has limited practical value. Report uncertainty crossing zero or the margin
 explicitly. Show secondary and exploratory results regardless of direction, with no significance
 claims or selection of a winning outcome.
+
+## Effect of sync delay
+
+After the 24-hour receipt windows close, repeat scoring with the separate `completed` view.
+This estimates how much information arrived too late for use at check-in. Keep every measurement
+window and freshness test anchored to the original start. Resolve revisions by each view's
+receipt cutoff. Later corrections can remove support as well as restore it.
+
+1. Fix the eligible event IDs, original ratings, local-day splits, time and prior-answer inputs
+   from the prospective analysis. Reuse its preprocessing, fitted models and M3 baselines.
+   Never use completed values to fit, select or update a prospective model.
+2. For each period report the fraction of eligible events supported in each view by signal and
+   across all required signals. Count events supported by both, by either view alone and by
+   neither. Break down omissions and identify unfinalized records separately.
+3. On events supported by both views, score the same M6 twice and report each MAE relative
+   to the same matched M3. Pair by event and target. Subtract completed absolute error from
+   real-time absolute error and report the mean difference in rating points using the same
+   day resampling. Positive values favor the completed view.
+4. Repeat on all eligible events using the full-coverage fallback rules independently in each
+   view. For example, an event gaining support uses all-eligible M3 in real time and M6 with
+   completed inputs. Report fallback counts and both errors against all-eligible M3. Keep
+   unresolved gaps in the denominator. If paired scoring lacks support, report coverage alone.
+
+Keep this comparison separate from the prospective conclusions. A gain with delayed data
+cannot establish that the same gain was available when the participant started answering.
 
 ## Exploratory comparisons
 

@@ -16,13 +16,16 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.db.session import get_database_url_from_env
+from app.repositories.completion_repository import CompletionRepository
 from app.repositories.diary_repository import DiaryRepository
 from app.repositories.wearable_repository import WearableRepository
+from app.repositories.wearable_sync_repository import WearableSyncRepository
 from app.schemas.predictors import VERSION, PredictorSnapshot
 from app.services.encryption_service import build_encryption_service
 from app.services.features.snapshot import SUPPORTED_VERSIONS, build_snapshot
 from app.services.google_health_provider import GoogleHealthProvider
 from app.services.mood_entry_service import get_owner_user_id
+from app.services.snapshot_completion import finalize_due_once
 from app.services.wearable_sync import WearableSync
 from app.services.worker_runtime import WorkerRuntime
 from app.settings import ProviderConfigurationError, get_settings
@@ -122,19 +125,48 @@ def build_session_factory() -> sessionmaker[Session]:
 DiaryExtractor = Callable[[uuid.UUID, datetime], dict[str, object]]
 
 
-def stored_window_extractor(
-    session_factory: sessionmaker[Session], *, version: str
-) -> DiaryExtractor:
-    def extract(owner: uuid.UUID, cutoff: datetime) -> dict[str, object]:
-        with session_factory() as session:
+class StoredWindowExtractor:
+    def __init__(self, factory: sessionmaker[Session], version: str) -> None:
+        self.factory = factory
+        self.version = version
+
+    def __call__(self, owner: uuid.UUID, cutoff: datetime) -> dict[str, object]:
+        with self.factory() as session:
+            return self.extract(session, owner, cutoff)
+
+    def extract(
+        self,
+        session: Session,
+        owner: uuid.UUID,
+        cutoff: datetime,
+        entry_id: uuid.UUID | None = None,
+    ) -> dict[str, object]:
+        if self.version != VERSION:
             return build_snapshot(
                 WearableRepository(session, owner),
                 subject_id=str(owner),
                 observed_at=cutoff,
-                version=version,
+                version=self.version,
             )
+        repo = CompletionRepository(session, owner)
+        intent = repo.intent(entry_id) if entry_id else None
+        google, allowed = repo.access(
+            intent,
+            datetime.now(UTC),
+            live_without_intent=os.getenv("WEARABLE_MODE", "diary").strip() == "google_health",
+        )
+        return build_snapshot(
+            WearableRepository(session, owner, google_only=google),
+            subject_id=str(owner),
+            observed_at=cutoff,
+            allowed_signals=allowed,
+        )
 
-    return extract
+
+def stored_window_extractor(
+    session_factory: sessionmaker[Session], *, version: str
+) -> DiaryExtractor:
+    return StoredWindowExtractor(session_factory, version)
 
 
 def process_pending_once(
@@ -156,30 +188,44 @@ def process_pending_once(
         # Release the queue transaction before extraction. A competing worker
         # or deletion may win before the conditional update.
         try:
-            snapshot = diary_extractor(owner, cutoff.astimezone(UTC))
-            # Earlier injected extractors lack per-signal support. Preserve measured zeros.
-            if version != VERSION and not any(
-                value is not None and not (isinstance(value, dict) and value.get("__missing"))
-                for value in snapshot.values()
-            ):
-                snapshot = {
-                    **snapshot,
-                    "analysis_eligible": False,
-                    "missing_reason": "no_measurements",
-                }
-            if retrospective:
-                # Preserve measurements for display, but never predict a recalled answer.
-                snapshot = {
-                    **snapshot,
-                    "predictors": {},
-                    "analysis_eligible": False,
-                    "ineligibility_reason": "retrospective",
-                }
-            if version == VERSION:
-                # Bind the result to the queued observation, including injected extractors.
-                checked = PredictorSnapshot.model_validate(snapshot)
-                checked.check_observation(cutoff, retrospective)
-                snapshot = checked.model_dump(mode="json", exclude_unset=True)
+            with session_factory.begin() as session:
+                observed_at = cutoff.astimezone(UTC)
+                if isinstance(diary_extractor, StoredWindowExtractor):
+                    # A staged import may already have a pre-cutoff receipt time.
+                    # Wait for its commit or rollback before freezing the original.
+                    if version == VERSION and not WearableSyncRepository(session, owner).try_lock():
+                        break
+                    # The scope check and conditional write share a transaction.
+                    # Only the reader, owner and time reach the feature functions.
+                    snapshot = diary_extractor.extract(session, owner, observed_at, entry_id)
+                else:
+                    snapshot = diary_extractor(owner, observed_at)
+                # Earlier injected extractors lack per-signal support. Preserve measured zeros.
+                if version != VERSION and not any(
+                    value is not None and not (isinstance(value, dict) and value.get("__missing"))
+                    for value in snapshot.values()
+                ):
+                    snapshot = {
+                        **snapshot,
+                        "analysis_eligible": False,
+                        "missing_reason": "no_measurements",
+                    }
+                if retrospective:
+                    # Preserve measurements for display, but never predict a recalled answer.
+                    snapshot = {
+                        **snapshot,
+                        "predictors": {},
+                        "analysis_eligible": False,
+                        "ineligibility_reason": "retrospective",
+                    }
+                if version == VERSION:
+                    # Bind the result to the queued observation, including injected extractors.
+                    checked = PredictorSnapshot.model_validate(snapshot)
+                    checked.check_observation(cutoff, retrospective)
+                    snapshot = checked.model_dump(mode="json", exclude_unset=True)
+                saved = DiaryRepository(session, owner).fulfill(entry_id, version, snapshot)
+            if saved:
+                completed += 1
         except ProviderConfigurationError:
             # A provider-wide failure cannot be fixed by trying another event.
             raise
@@ -187,9 +233,6 @@ def process_pending_once(
             # Keep this job pending. Do not log payloads or delay other entries.
             logger.warning("Diary snapshot unavailable. Retrying on a later iteration.")
             continue
-        with session_factory.begin() as session:
-            if DiaryRepository(session, owner).fulfill(entry_id, version, snapshot):
-                completed += 1
     return completed
 
 
@@ -208,11 +251,16 @@ def run_worker(
     def run_once() -> int:
         nonlocal diary_extractor
         try:
-            return process_pending_once(
+            processed = process_pending_once(
                 session_factory=session_factory,
                 request_batch_size=request_batch_size,
                 diary_extractor=diary_extractor,
             )
+            if diary_extractor is not None and get_settings().FEATURE_EXTRACTOR_VERSION == VERSION:
+                processed += finalize_due_once(
+                    session_factory, get_owner_user_id(), limit=request_batch_size
+                )
+            return processed
         except ProviderConfigurationError:
             # Pause until reconfigured and restarted. Keep the diary and
             # worker health endpoint available, and never log provider details.

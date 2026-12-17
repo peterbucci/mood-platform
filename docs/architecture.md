@@ -7,7 +7,7 @@ a historical snapshot and evaluating models. Each can succeed or fail independen
 See [AGENTS.md](../AGENTS.md) for conventions and checks. The [mobile notes](frontend/README.md)
 and [backend notes](backend/README.md) describe the existing product. The
 [diary](../apps/backend/diary.md) and [owner access](backend/owner-access.md) are implemented.
-The live sensor pipeline and evaluation remain planned.
+Google Health imports are opt-in. Prospective evaluation remains planned.
 
 ## Ownership and dependencies
 
@@ -107,6 +107,13 @@ The [backend test](../apps/backend/tests/test_wearable_signal_contract.py) and
 **Regression example.** A check-in starts at 10:00. A 09:55 reading first received at 10:02 is
 ineligible even if the job runs at 10:05. Replaying after a noon sync must produce the original
 inputs. Changing only the current ratings, emotions or notes must also leave the inputs unchanged.
+
+For [#170](https://github.com/peterbucci/mood-platform/issues/170), a second
+[completed view](backend/README.md#late-wearable-readings) can include that 09:55 reading
+after a fixed 24-hour wait. Both views end measurement at the original observation. The
+completed view has separate storage, validation and a later availability cutoff. A 10:01
+sample belongs to neither view. Existing entries and retrospective responses receive no
+new follow-up. Only the original view supplies prospective predictors.
 
 ### 3. Read history and evaluate offline
 

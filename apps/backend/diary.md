@@ -50,7 +50,7 @@ so repeated runs never copy these annotations or duplicate the observations. Exi
 rules for deleting a request and its labels do not affect an independent v1 observation.
 
 A pending `mood_snapshots` row identifies an entry and extractor version, separately from legacy
-requests. Record `fulfilled_at` only with a finished snapshot. An eligible sensor revision must
+requests. Record `fulfilled_at` only with a finished snapshot. A real-time sensor revision must
 have been measured **and available to this system** by observation start. The time a worker
 finishes cannot change this rule. Never pass the current answers, emotions, note or context to
 the extractor. Prior answers are limited to versions already received at the relevant cutoff.
@@ -110,6 +110,8 @@ synthetic body for `POST /diary` deliberately leaves energy and stress unanswere
 | GET `/diary?limit=20&offset=0`         | An array of observations ordered by observation time and ID, newest first. Limit 1-100.                                                                                   |
 | GET `/diary/{id}`                      | The current observation. Missing or foreign IDs return 404.                                                                                                               |
 | GET `/diary/{id}/snapshot`             | [Saved watch readings](#saved-watch-readings) for one observation. Missing or foreign entry IDs return 404.                                                               |
+| GET `/diary/{id}/snapshots`            | [Real-time and completed readings](#compare-watch-readings) for one observation.                                                                                          |
+| POST `/diary/snapshots/export`         | [Private paired sensor export](#compare-watch-readings) for selected observations.                                                                                        |
 | PATCH `/diary/{id}`                    | Send `{"expected_revision": 1, "stress": 2}`. Omitted fields stay unchanged. Use null to clear a nullable field. Stale revisions return 409.                              |
 | DELETE `/diary/{id}`                   | 204 after deleting the entry and its dependents.                                                                                                                          |
 | POST `/diary/prompts/sync`             | 200 with server time and conflicting prompt IDs.                                                                                                                          |
@@ -143,6 +145,39 @@ For pending and unavailable results, `signals` is null. Verified results include
 version, window bounds and [display fields](app/schemas/diary_snapshot.py) for steps, heart
 rate and sleep, including source, coverage and missing reasons. The response excludes diary
 answers, raw provider data and model inputs. Study eligibility is assessed separately.
+
+### Compare watch readings
+
+`GET /diary/{id}/snapshots` returns `entry_id`, the current answer `revision`, `observed_at`,
+`retrospective` and two independently verified views. The response omits the answers and
+predictor vectors. A missing, deleted or foreign entry returns 404.
+
+- `real_time` freezes the readings available by observation start. The singular `/snapshot`
+  and `/snapshots/latest` routes continue to use this view.
+- `completed` uses the same observation time, measurement windows, freshness and coverage
+  rules. Its `availability_cutoff` is 24 hours after observation start. For example, a
+  measurement from 09:58 first received at 10:04 can contribute here for a 10:00 check-in.
+  A 10:01 measurement is outside both views. The worker records the actual `finalized_at`
+  separately. An offline upload or worker restart cannot extend the cutoff.
+
+Each view has its own [reading status](#saved-watch-readings). A new non-retrospective
+`diary-window-v3` check-in has a separate `diary-completed-v1` follow-up. While pending, it
+has no signals. Earlier entries without this follow-up and intentionally retrospective
+responses show `completed.status` as `unavailable`. Reading or editing an entry never
+requests wearable data or replaces a saved snapshot.
+
+Send the same [entry ID selection](#export-selected-ratings) to `POST /diary/snapshots/export`
+for a private `wearable-snapshots-v1` export. Its `default_view` is `real_time`. Rows are
+ordered by observation time then ID. Each view adds `ineligibility_reason` and a
+`predictors` object containing only verified numeric sensor inputs. Missing inputs stay
+absent and a measured zero is preserved. Pending, unavailable and retrospective views
+have empty predictor objects. Keep ratings, timing metadata and missing reasons out of
+sensor inputs. See the [data dictionary](../../research/data-dictionary.md).
+
+The request fails as a whole for a missing, deleted or foreign ID (404), legacy categories
+or pilot exclusions (409) and invalid selections (422). Match ratings by entry ID and
+revision, recheck the manifest before reuse and discard obsolete copies after an edit or
+deletion. Export again after pending views finalize.
 
 ## Prompt sync
 

@@ -1,10 +1,14 @@
 # Does a wearable add information to this diary?
 
-**Study plan 0.1 · Draft before feasibility · No results yet**
+**Study plan 0.2 · Draft before feasibility · No results yet**
 
 For one person, how much do steps, heart rate and sleep improve estimates of four self-reported
 states at the moment a check-in begins? The reference model already knows the time and prior
 answers. Each outcome has its own model and error in 1–7 rating points.
+
+The primary analysis uses only information available as the check-in begins. A separate
+[sync delay comparison](evaluation.md#effect-of-sync-delay) asks how coverage and error change
+when the same watch measurements have up to 24 more hours to arrive.
 
 ## Questions
 

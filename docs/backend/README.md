@@ -215,7 +215,7 @@ These owner-scoped endpoints manage historical requests.
 ## Diary worker
 
 Check-ins save even when the worker is stopped. By default snapshot jobs wait. To exercise
-stored readings in an isolated environment, upgrade through Alembic `20261214_000023`, set
+stored readings in an isolated environment, upgrade through Alembic `20261217_000026`, set
 `FEATURE_EXTRACTOR_VERSION=diary-window-v3` for both the API and worker, then restart both.
 Only entries queued for that version are processed. The default setting leaves jobs pending.
 Neither Fitbit credentials nor `FITBIT_STATIC_PAYLOAD` enable sync.
@@ -237,6 +237,25 @@ first learned of a revision. Retrying an insert cannot move that time, even back
 The snapshot extractor reads this table without contacting a provider or importing fixtures.
 The optional Google Health task writes revisions independently on its own schedule.
 With no eligible readings it records a missing result. A later sync cannot fill in that snapshot.
+
+### Late wearable readings
+
+Each new non-retrospective v3 entry also queues a `diary-completed-v1` record in
+`mood_completions`. The worker waits until 24 elapsed hours after observation start, even
+across daylight saving changes. It selects the last revision first received by that deadline.
+The measurement window and freshness clock stay at the original start. An offline upload or
+worker restart after the deadline can finish immediately using the same historical cutoffs.
+The original `mood_snapshots` row remains the sole source for prospective predictions.
+
+The worker uses stored measurements only. It waits for in-flight imports, locks the pending
+job, verifies current permissions against the grant pinned on submission and commits once.
+A new grant cannot expand an older job. Missing or withdrawn permission leaves the affected
+signal missing. A local replay cannot use Google readings. Deleting the diary entry cascades
+to both views. See the [diary API](../../apps/backend/diary.md) for the paired read and export.
+
+Upgrade the database before starting the new API and worker. Revision `20261217_000026`
+creates no historical jobs. A database downgrade requires an empty `mood_completions` table.
+If jobs exist, roll back the application with the additive table intact to preserve them.
 
 ### Measurement windows
 

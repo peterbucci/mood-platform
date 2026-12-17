@@ -10,11 +10,14 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from app.schemas.predictors import (
+    COMPLETION_VERSION,
     VERSION,
     WINDOW_MINUTES,
+    CompletedPredictorSnapshot,
     PredictorSnapshot,
     SensorPredictors,
     Signals,
+    completion_as_of,
     minute_omission,
 )
 from app.schemas.wearable import UNITS, Signal, WearableQuery, WearableReading
@@ -28,6 +31,7 @@ if TYPE_CHECKING:
 MINUTE_VERSION = "diary-window-v1"
 SLEEP_VERSION = "diary-window-v2"
 SUPPORTED_VERSIONS = frozenset({MINUTE_VERSION, SLEEP_VERSION, VERSION})
+ALL_SIGNALS: frozenset[Signal] = frozenset({"steps", "heart_rate", "sleep"})
 MINUTE = timedelta(minutes=1)
 
 
@@ -128,7 +132,7 @@ def _window(signal: Signal, rows: list[WearableReading], cutoff: datetime) -> _W
 
 
 def _sleep(
-    reader: "WearableReader", subject_id: str, cutoff: datetime
+    reader: "WearableReader", subject_id: str, cutoff: datetime, as_of: datetime, allowed: bool
 ) -> tuple[dict[str, object], float | None]:
     # Allow one day for the last wake and two for differences in local UTC offsets.
     # Filter by wake date after reading. Sleep uses the exact cutoff, even mid-minute.
@@ -137,12 +141,17 @@ def _sleep(
         signals=frozenset({"sleep"}),
         start=cutoff - timedelta(days=NIGHTS + 3),
         end=cutoff,
-        as_of=cutoff,
+        as_of=as_of,
     )
     sessions = []
     missing: WearableReading | None = None
-    for row in reader.read(query):
-        if row.subject_id != subject_id or row.signal != "sleep" or row.available_at > cutoff:
+    for row in reader.read(query) if allowed else ():
+        if (
+            row.subject_id != subject_id
+            or row.signal != "sleep"
+            or row.available_at > as_of
+            or not query.in_window(row)
+        ):
             continue
         if row.value is None:
             if (row.end_at or row.start_at) > cutoff - timedelta(days=1) and (
@@ -165,7 +174,7 @@ def _sleep(
                 detail=row,
             )
         )
-    selection = select_sleep(sessions, cutoff)
+    selection = select_sleep(sessions, cutoff, availability_cutoff=as_of)
     current = selection.current
     record = current.detail if current else missing
     minutes = current.minutes if current else None
@@ -178,7 +187,7 @@ def _sleep(
         "available_at": _iso(record.available_at) if record else None,
         "wake_date": current.end_at.date().isoformat() if current else None,
         "time_zone": record.time_zone if record else None,
-        "missing_reason": record.missing_reason if record else "absent",
+        "missing_reason": record.missing_reason if record else ("absent" if allowed else "denied"),
         "bedtime": {
             "window_nights": NIGHTS,
             "valid_nights": len(selection.nights),
@@ -190,32 +199,73 @@ def _sleep(
 
 
 def build_snapshot(
-    reader: "WearableReader", *, subject_id: str, observed_at: datetime, version: str = VERSION
+    reader: "WearableReader",
+    *,
+    subject_id: str,
+    observed_at: datetime,
+    version: str = VERSION,
+    allowed_signals: frozenset[Signal] = ALL_SIGNALS,
 ) -> dict[str, object]:
+    """Real-time replay always uses the original observation for both cutoffs."""
     if version not in SUPPORTED_VERSIONS:
         raise ValueError("Unknown stored-reading extractor version.")
+    data = _extract(reader, subject_id, observed_at, observed_at, version, allowed_signals)
+    if version != VERSION:
+        return data
+    return PredictorSnapshot.model_validate(data).model_dump(mode="json", exclude_unset=True)
+
+
+def build_completed_snapshot(
+    reader: "WearableReader",
+    *,
+    subject_id: str,
+    observed_at: datetime,
+    availability_cutoff: datetime,
+    allowed_signals: frozenset[Signal] = ALL_SIGNALS,
+) -> dict[str, object]:
+    """Include late revisions without moving the window or the freshness clock."""
+    as_of = completion_as_of(observed_at, availability_cutoff)
+    data = _extract(reader, subject_id, observed_at, as_of, VERSION, allowed_signals)
+    data.update(completion_version=COMPLETION_VERSION, availability_cutoff=_iso(as_of))
+    return CompletedPredictorSnapshot.model_validate(data).model_dump(
+        mode="json", exclude_unset=True
+    )
+
+
+def _extract(
+    reader: "WearableReader",
+    subject_id: str,
+    observed_at: datetime,
+    as_of: datetime,
+    version: str,
+    allowed_signals: frozenset[Signal],
+) -> dict[str, object]:
     start, end = completed_window(observed_at, WINDOW_MINUTES)
     cutoff = observed_at.astimezone(UTC)
     query = WearableQuery(
         subject_id=subject_id,
-        signals=frozenset({"steps", "heart_rate"}),
+        signals=allowed_signals.intersection({"steps", "heart_rate"}),
         start=start,
         end=end,
-        as_of=cutoff,
+        as_of=as_of,
     )
     selected: dict[Signal, list[WearableReading]] = {"steps": [], "heart_rate": []}
-    for row in reader.read(query):
+    for row in reader.read(query) if query.signals else ():
         if (
             row.subject_id == subject_id
-            and row.signal in selected
-            and row.available_at <= cutoff
+            and row.signal in query.signals
+            and row.available_at <= query.as_of
             and in_window(row.start_at, row.end_at, start, end)
         ):
             selected[row.signal].append(row)
     signals = {}
     predictors = {}
     for signal, rows in selected.items():
-        window = _window(signal, rows, cutoff)
+        window = (
+            _window(signal, rows, cutoff)
+            if signal in allowed_signals
+            else _Window(None, [], "denied")
+        )
         signals[signal] = window.summary(signal)
         if version == VERSION and window.missing_available_at is not None:
             signals[signal]["available_at"] = _iso(window.missing_available_at)
@@ -225,7 +275,9 @@ def build_snapshot(
             predictors[name] = fmean(m.value for m in window.minutes)
 
     if version != MINUTE_VERSION:
-        signals["sleep"], minutes = _sleep(reader, subject_id, cutoff)
+        signals["sleep"], minutes = _sleep(
+            reader, subject_id, cutoff, as_of, "sleep" in allowed_signals
+        )
         if version == VERSION:
             signals["sleep"]["coverage"] = float(minutes is not None)
         elif minutes is not None:
@@ -248,7 +300,7 @@ def build_snapshot(
     data.update(signals=summaries, predictors=vector, analysis_eligible=None)
     if vector.empty:
         data.update(analysis_eligible=False, ineligibility_reason="no_usable_signals")
-    return PredictorSnapshot.model_validate(data).model_dump(mode="json", exclude_unset=True)
+    return data
 
 
 def predictors_for_entry(repo: "DiaryRepository", entry_id: UUID) -> SensorPredictors:

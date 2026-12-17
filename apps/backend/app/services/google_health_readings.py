@@ -9,11 +9,17 @@ from typing import Literal
 
 import httpx
 
-from app.schemas.wearable import UNITS, Signal, WearableQuery, WearableReading
+from app.schemas.wearable import (
+    GOOGLE_WEARABLES_SOURCE,
+    UNITS,
+    Signal,
+    WearableQuery,
+    WearableReading,
+)
 from app.services.google_health_provider import ProviderError
 from app.services.google_health_service import GoogleHealthDisabled, GoogleHealthService
 
-SOURCE = "google-health:google-wearables"
+SOURCE = GOOGLE_WEARABLES_SOURCE
 _FAMILY = "users/me/dataSourceFamilies/google-wearables"
 _FILTERS = {
     "steps": "steps.interval.start_time",
