@@ -71,7 +71,7 @@ def ensure_docker() -> None:
         time.sleep(2)
 
 
-def start_backend() -> None:
+def start_backend(*, wait_for_worker: bool = False) -> None:
     if not (ROOT / ".env").is_file():
         raise RuntimeError(
             "Missing .env. Complete the first-time setup in docs/getting-started.md."
@@ -96,7 +96,8 @@ def start_backend() -> None:
         "upgrade",
         "head",
     )
-    run(*COMPOSE, "up", "-d", "--no-deps", "--no-build", "--pull", "never", "api", "worker")
+    wait = ("--wait", "--wait-timeout", "90") if wait_for_worker else ()
+    run(*COMPOSE, "up", "-d", *wait, "--no-deps", "--no-build", "--pull", "never", "api", "worker")
 
     print("Waiting for the API...", flush=True)
     deadline = time.monotonic() + 90
@@ -110,6 +111,26 @@ def start_backend() -> None:
             pass  # A connection refusal or HTTP 503 is normal during startup.
         time.sleep(2)
     raise RuntimeError(f"API did not become ready. Check '{' '.join(COMPOSE)} logs --tail 40 api'.")
+
+
+def check_google_health() -> None:
+    start_backend(wait_for_worker=True)
+    for service, flags in (("worker", ("--worker",)), ("api", ())):
+        run(*COMPOSE, "exec", "-T", service, "python", "-m", "app.check_google_health", *flags)
+
+    # Keep raw logs in memory. A silent or unexpected log format is inconclusive.
+    logs = subprocess.run(
+        [*COMPOSE, "logs", "--no-color", "--since", "2m", "--tail", "200", "api"],
+        cwd=ROOT,
+        capture_output=True,
+        check=True,
+        timeout=15,
+    ).stdout
+    if b"invalid-probe" in logs or b"/google-health/oauth/callback?" in logs:
+        raise RuntimeError("Callback parameters appeared in API logs. Stop before consent.")
+    if not re.search(rb'GET /google-health/oauth/callback HTTP/1\.[01]" 400', logs):
+        raise RuntimeError("Could not verify the callback in API logs. Stop before consent.")
+    print("Callback rejected without logging the query. Ready for the phone check.")
 
 
 def installed_package(name: str) -> tuple[Path, str] | None:
@@ -424,10 +445,18 @@ def main() -> None:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--phone", action="store_true", help="Open Expo Go on a USB Android phone.")
     mode.add_argument("--backend-only", action="store_true", help="Skip the Android app.")
+    mode.add_argument(
+        "--check-google-health",
+        action="store_true",
+        help="Start and check the private diary server before connecting Google Health.",
+    )
     mode.add_argument("--stop", action="store_true", help="Stop only the diary test containers.")
     args = parser.parse_args()
     if args.stop:
         run(*COMPOSE, "stop")
+        return
+    if args.check_google_health:
+        check_google_health()
         return
     if args.backend_only:
         start_backend()

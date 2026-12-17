@@ -1,0 +1,161 @@
+"""Expose only the Google Health browser callback through an existing ngrok hostname."""
+
+import argparse
+import re
+import subprocess
+import sys
+from contextlib import closing
+from http.client import HTTPConnection, HTTPException
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+ENV_FILE = Path(__file__).resolve().parents[1] / ".env"
+CALLBACK = "/google-health/oauth/callback"
+MESSAGES = {
+    200: "Google Health permissions saved. Return to Watch connection in Settings.",
+    400: "No new permissions saved. Try connecting again from Watch connection in Settings.",
+    409: "Google Health is disabled. Check your diary server settings.",
+    503: "Google Health is unavailable. Try connecting again later.",
+}
+
+
+def ngrok_origin() -> str:
+    values = []
+    with ENV_FILE.open(encoding="utf-8-sig") as stream:
+        for line in stream:
+            name, _, value = line.partition("=")
+            if name.strip() == "GOOGLE_HEALTH_REDIRECT_URI":
+                values.append(value.strip())
+    if len(values) == 1:
+        match = re.fullmatch(
+            r"""(['"]?)(https://[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.ngrok\.app)"""
+            + re.escape(CALLBACK)
+            + r"\1",
+            values[0],
+        )
+        if match:
+            return match[2]
+    raise ValueError(f"Set GOOGLE_HEALTH_REDIRECT_URI to https://<name>.ngrok.app{CALLBACK}.")
+
+
+def callback_status(path: str) -> int:
+    # Fixed upstream. Never forward browser headers, follow redirects or pass through HTML.
+    try:
+        with closing(HTTPConnection("127.0.0.1", 8000, timeout=10)) as api:
+            api.request("GET", path)
+            with api.getresponse() as response:
+                if response.getheader("Cache-Control") != "no-store":
+                    return 502
+                if response.status in (200, 400):
+                    if b"<title>Watch connection</title>" not in response.read(2048):
+                        return 502
+                return response.status
+    except (OSError, HTTPException):
+        return 502
+
+
+class Callback(BaseHTTPRequestHandler):
+    timeout = 10
+
+    def log_message(self, format: str, *args: object) -> None:
+        # The standard access and error logs include the request target.
+        pass
+
+    def send_error(self, code: int, message: str = "", explain: str = "") -> None:
+        # Never reflect a malformed request line, headers or unsupported method.
+        self._reply(404, "Not found.")
+
+    def _reply(self, status: int, message: str, *, forwarded: bool = False) -> None:
+        self.close_connection = True
+        body = message.encode()
+        self.send_response_only(status)
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        if forwarded:
+            self.send_header("X-Mood-Callback", "1")
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def do_GET(self) -> None:
+        # Check the original target too. BaseHTTPRequestHandler normalizes leading slashes.
+        if (
+            self.requestline != f"GET {self.path} {self.request_version}"
+            or self.path.partition("?")[0] != CALLBACK
+            or not self.path.isascii()
+            or not self.path.isprintable()
+            or "#" in self.path
+            or "Transfer-Encoding" in self.headers
+            or self.headers.get_all("Content-Length") not in (None, ["0"])
+        ):
+            self.send_error(404)
+            return
+        status = callback_status(self.path)
+        if status in MESSAGES:
+            self._reply(status, MESSAGES[status], forwarded=True)
+        else:
+            self._reply(502, "Could not reach the diary callback. Check the local server.")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument(
+        "--confirm-metadata-only",
+        action="store_true",
+        help="Confirm ngrok Cloud Traffic Inspector has Full Capture off and no query exports.",
+    )
+    if not parser.parse_args().confirm_metadata_only:
+        parser.error(
+            "Check that ngrok Full Capture and query exports are off, then run again with "
+            "--confirm-metadata-only."
+        )
+    origin = ngrok_origin()
+    if callback_status(CALLBACK) != 400:
+        raise RuntimeError(
+            "Could not verify the local callback. Run python scripts/start_local.py "
+            "--check-google-health before starting ngrok."
+        )
+    with ThreadingHTTPServer(("127.0.0.1", 0), Callback) as relay:
+        relay.timeout = 0.5
+        tunnel = subprocess.Popen(
+            [
+                "ngrok",
+                "http",
+                f"http://127.0.0.1:{relay.server_port}",
+                f"--url={origin}",
+                "--inspect=false",
+                "--log=false",
+            ],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        try:
+            print("Starting the callback tunnel. Press Ctrl+C here to stop it.", flush=True)
+            while tunnel.poll() is None:
+                relay.handle_request()
+            raise RuntimeError("ngrok stopped. Check the ngrok account and reserved hostname.")
+        finally:
+            if tunnel.poll() is None:
+                tunnel.terminate()
+                try:
+                    tunnel.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    tunnel.kill()
+                    tunnel.wait()
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except KeyboardInterrupt:
+        sys.exit(130)
+    except (OSError, UnicodeError, subprocess.SubprocessError):
+        sys.exit("Could not start the callback. Check .env and the ngrok installation.")
+    except (ValueError, RuntimeError) as error:
+        sys.exit(str(error))

@@ -18,6 +18,43 @@ CLI = Path("node_modules/expo/bin/cli")
 PACKAGE = f"package:{local.EXPO_PACKAGE}"
 
 
+class GoogleHealthTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.enterContext(patch.object(sys, "argv", ["start_local.py", "--check-google-health"]))
+        self.start = self.enterContext(patch.object(local, "start_backend"))
+        self.run = self.enterContext(patch.object(local, "run"))
+        self.logs = self.enterContext(patch.object(subprocess, "run"))
+        self.output = self.enterContext(patch.object(sys, "stdout", new_callable=io.StringIO))
+
+    def test_starts_and_checks_both_services_without_launching_mobile_or_consent(self) -> None:
+        self.logs.return_value.stdout = b'api | "GET /google-health/oauth/callback HTTP/1.1" 400'
+        local.main()
+        self.start.assert_called_once_with(wait_for_worker=True)
+        command = (*local.COMPOSE, "exec", "-T")
+        check = ("python", "-m", "app.check_google_health")
+        self.assertEqual(
+            self.run.call_args_list,
+            [
+                call(*command, "worker", *check, "--worker"),
+                call(*command, "api", *check),
+            ],
+        )
+        self.assertTrue(self.logs.call_args.kwargs["capture_output"])
+        self.assertIn("Ready for the phone check", self.output.getvalue())
+
+    def test_missing_or_unsafe_access_logs_stop_without_printing_them(self) -> None:
+        for logs in (
+            b"",
+            b'GET /google-health/oauth/callback?code=private HTTP/1.1" 400',
+            b'GET /google-health/oauth/callback HTTP/1.1" 400\ninvalid-probe',
+        ):
+            self.logs.return_value.stdout = logs
+            with self.assertRaisesRegex(RuntimeError, "Stop before consent") as failure:
+                local.main()
+            for value in ("private", "invalid-probe"):
+                self.assertNotIn(value, str(failure.exception) + self.output.getvalue())
+
+
 class FrontendTests(unittest.TestCase):
     def setUp(self) -> None:
         self.root = Path(self.enterContext(TemporaryDirectory()))

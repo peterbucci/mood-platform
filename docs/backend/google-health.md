@@ -29,6 +29,51 @@ account that holds its readings. You don't need to pair the watch with the diary
    with this client and redirect URI. Preserve existing encryption keys. Restart the API
    and worker. Only the API base URL belongs in Expo. [Enroll the phone](owner-access.md#enroll-a-device).
 
+## Check the local server before signing in
+
+From the repository root with Docker Desktop running, use the isolated diary stack.
+
+```sh
+python scripts/start_local.py --check-google-health
+```
+
+This rebuilds the backend, applies migrations, starts the API and worker, and checks both
+services. It verifies that only the owner can see watch status, there are no current grants,
+and an invalid callback fails without its query appearing in the API access log. It writes
+and reads a synthetic check-in for a temporary owner in a transaction that rolls back.
+It never starts consent or a public tunnel. Stop if the check fails. Do not paste logs,
+the contents of `.env` or expanded Compose configuration into a ticket.
+
+### Optional phone callback through an existing ngrok hostname
+
+Use this only if you trust ngrok to handle the browser response. Register
+`https://<name>.ngrok.app/google-health/oauth/callback` with Google and set the same
+`GOOGLE_HEALTH_REDIRECT_URI` in the private root `.env`. Use your reserved hostname and
+an authenticated ngrok CLI. Never point a tunnel at port 8000 or use a saved whole-API tunnel.
+
+1. Confirm **Full Capture** is off in [ngrok Traffic Inspector](https://ngrok.com/docs/obs/traffic-inspection/http-requests).
+   Check that no log exports, policies or other monitoring record query values, headers or
+   bodies. Local inspection settings alone cannot verify the cloud dashboard.
+2. After the server check passes, run the following and keep it open.
+
+   ```sh
+   python scripts/google_health_callback.py --confirm-metadata-only
+   ```
+
+   The command checks the local callback, binds a temporary loopback port and starts ngrok
+   with local inspection and agent logging off. The relay passes only GET requests to the
+   exact callback path and sends fixed replies. The phone still uses its private connection
+   for the diary.
+
+3. On the phone, open the registered HTTPS callback with the harmless test query
+   `?state=invalid-probe&error=access_denied`. Expect **No new permissions saved** (HTTP 400)
+   with no echoed parameters. Opening `/health/live` on the same hostname should show
+   **Not found** (HTTP 404). Stop on a certificate warning, an unexpected response or any
+   captured query values. Verify the phone offers a connection under **Settings → Watch
+   connection** before starting consent. Record only the build and pass/fail results.
+4. Press Ctrl+C in the relay window when finished. Start it again only when connecting or
+   changing permissions.
+
 ## What Google asks for
 
 Google grants [categories](https://developers.google.com/health/scopes) that can include
@@ -88,6 +133,12 @@ doesn't extend that period.
    missing readings as unavailable.
 
 ## Roll back
+
+Before the first grant, stop the relay with Ctrl+C, set `WEARABLE_MODE=diary` in the
+private root `.env` and run `python scripts/start_local.py --backend-only`. Keep the
+owner key, encryption key and diary volume.
+
+If you already started consent or granted access, follow these steps first.
 
 Disconnect **before** changing mode, credentials or encryption key. Switching to `diary`
 alone leaves the grant in place. To downgrade past `20261216_000024`, use the authenticated
