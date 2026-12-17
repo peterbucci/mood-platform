@@ -1,6 +1,8 @@
-import type { WearableStatus } from "../api/wearables";
+import { readings, type WearableStatus } from "../api/wearables";
 
-export const wearableCopy: Record<WearableStatus, { title: string; message: string }> = {
+type Copy = { title: string; message: string; action?: string };
+
+const offline = {
   disconnected: {
     title: "Disconnected",
     message: "You can check in and read your diary without connecting a wearable."
@@ -24,3 +26,55 @@ export const wearableCopy: Record<WearableStatus, { title: string; message: stri
     message: "You can save a check-in even when your wearable hasn't synced yet."
   }
 };
+
+function labels(names: readonly string[]): string {
+  return names.map((name) => (name === "heart_rate" ? "heart rate" : name)).join(" and ");
+}
+
+const imports = "This diary can’t import readings yet.";
+
+export function wearableCopy(connection: WearableStatus): Copy {
+  if (!connection.google_health) return offline[connection.status];
+  switch (connection.status) {
+    case "connected":
+      return {
+        title: "Connected to Google Health",
+        message: "You’ve allowed this diary to read steps, heart rate and sleep. " + imports
+      };
+    case "partial": {
+      const missing = readings.filter((name) => !connection.granted.includes(name));
+      return {
+        title: "Some permissions granted",
+        message: `You’ve allowed access to ${labels(connection.granted)}. You haven’t allowed access to ${labels(missing)}. ${imports}`,
+        action: "Review permissions"
+      };
+    }
+    case "denied":
+      return {
+        title: "Access declined",
+        message:
+          "No readings were approved. You can try again or keep using your diary without a watch.",
+        action: "Try again"
+      };
+    case "migration_required":
+      return {
+        title: "Reconnect with Google Health",
+        message:
+          "Fitbit access has ended. Your past entries are safe. Give Google Health permission to reconnect.",
+        action: "Reconnect Google Health"
+      };
+    case "reconnect_required":
+      return {
+        title: "Reconnect needed",
+        message:
+          "Google Health access has ended. Give permission again to reconnect. Your diary still works.",
+        action: "Reconnect Google Health"
+      };
+    case "disconnected":
+      return {
+        title: "Disconnected",
+        message: "Google Health is optional. You can check in without a watch.",
+        action: "Connect Google Health"
+      };
+  }
+}

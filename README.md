@@ -28,8 +28,10 @@ are available on Android and iOS.
 
 Open **Health** to browse **Past readings** or **Past requests**. Both lists are read-only.
 Older mood labels keep their original wording and have no rating. **Settings → Watch connection**
-shows the local connection state. Fitbit sync has ended. Google Health sync will require
-fresh consent when it becomes available. Check-ins work in every connection state.
+shows the local connection state. Fitbit sync has ended. On a
+[configured server](docs/backend/google-health.md), you can choose which Google Health
+permissions to grant or disconnect at any time. Watch readings aren't imported yet.
+Check-ins work in every connection state.
 
 ## Historical screenshots
 
@@ -113,7 +115,7 @@ mood-platform/
 Follow [Getting Started](docs/getting-started.md) to configure a disposable development environment,
 apply the database migrations and start the API, worker and Expo client.
 The [wearable migration](https://github.com/peterbucci/mood-platform/issues/119)
-tracks the planned Google Health integration.
+tracks the remaining Google Health work.
 
 ## Documentation
 

@@ -31,7 +31,7 @@ const history = [
 
 export default function HealthPage({ navigation }: Props) {
   const { data, failed, needsAccess, retry } = useDiaryResource(getWearableStatus);
-  const status = data ? wearableCopy[data].title : failed ? "Unavailable" : "Checking connection…";
+  const connection = data && wearableCopy(data);
   return (
     <>
       <AppCard style={styles.connection}>
@@ -40,13 +40,13 @@ export default function HealthPage({ navigation }: Props) {
           <View style={styles.label}>
             <Text style={styles.subtitle}>Watch connection</Text>
             <Text accessibilityLiveRegion="polite" style={styles.title}>
-              {status}
+              {connection?.title ?? (failed ? "Unavailable" : "Checking connection…")}
             </Text>
           </View>
         </View>
-        {data ? (
+        {connection ? (
           <>
-            <InfoText>{wearableCopy[data].message}</InfoText>
+            <InfoText>{connection.message}</InfoText>
             <AppButton
               label="Watch settings"
               variant="outline"

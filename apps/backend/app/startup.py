@@ -11,7 +11,7 @@ from sqlalchemy.exc import ArgumentError
 
 from app.db.demo import is_demo_database
 from app.db.session import get_database_url_from_env
-from app.middleware.owner import valid_owner_key
+from app.middleware.owner import GOOGLE_CALLBACK_PATH, valid_owner_key
 from app.services.encryption_service import EncryptionService, EncryptionServiceConfigurationError
 from app.services.mood_entry_service import get_owner_user_id
 
@@ -48,11 +48,7 @@ def _valid_redirect(uri: str) -> bool:
             return False
     except ValueError:
         return False
-    if not re.fullmatch(r"/[A-Za-z0-9_~./-]+", parts.path) or "//" in parts.path:
-        return False
-    if {"..", "."}.intersection(parts.path.split("/")):
-        return False
-    if parts.path.rstrip("/") == "/fitbit/oauth/callback":
+    if parts.path != GOOGLE_CALLBACK_PATH:
         return False
     if host in {"localhost", "127.0.0.1", "::1"}:
         return parts.scheme in {"http", "https"}
@@ -76,7 +72,7 @@ def _google_errors() -> list[str]:
             errors.append(f"Set {name} to a nonempty OAuth credential without whitespace.")
     if not _valid_redirect(os.getenv("GOOGLE_HEALTH_REDIRECT_URI", "")):
         errors.append(
-            "Set GOOGLE_HEALTH_REDIRECT_URI to the registered HTTPS callback with a plain path "
+            f"Set GOOGLE_HEALTH_REDIRECT_URI to the registered HTTPS {GOOGLE_CALLBACK_PATH} "
             "(HTTP only on loopback)."
         )
     key = os.getenv("APP_SECRET_ENCRYPTION_KEY", "")

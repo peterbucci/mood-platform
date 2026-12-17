@@ -1,6 +1,7 @@
+import os
 from typing import Annotated
 
-from fastapi import Depends
+from fastapi import Depends, Request
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db_session
@@ -10,6 +11,7 @@ from app.repositories.feature_request_repository import FeatureRequestRepository
 from app.repositories.feature_set_repository import FeatureSetRepository
 from app.repositories.fitbit_oauth_repository import FitbitOAuthRepository
 from app.repositories.fitbit_token_repository import FitbitTokenRepository
+from app.repositories.google_health_repository import GoogleHealthRepository
 from app.repositories.integration_settings_repository import IntegrationSettingsRepository
 from app.repositories.label_repository import LabelRepository
 from app.repositories.mood_entry_repository import MoodEntryRepository
@@ -17,11 +19,14 @@ from app.repositories.postgres import PostgresRepository
 from app.repositories.redis import RedisRepository
 from app.repositories.request_feature_delete_repository import RequestFeatureDeleteRepository
 from app.services.diary_service import DiaryService
+from app.services.encryption_service import build_encryption_service
 from app.services.feature_request_service import FeatureRequestService
 from app.services.feature_service import FeatureService
 from app.services.fitbit_integration_settings_service import FitbitIntegrationSettingsService
 from app.services.fitbit_oauth_service import FitbitOAuthService
 from app.services.fitbit_token_service import FitbitTokenService
+from app.services.google_health_provider import GoogleHealthProvider
+from app.services.google_health_service import GoogleHealthService
 from app.services.health_service import HealthService
 from app.services.label_service import LabelService
 from app.services.mood_entry_service import MoodEntryService, get_owner_user_id
@@ -87,6 +92,27 @@ def get_request_feature_delete_repository(
     db_session: Annotated[Session, Depends(get_db_session)],
 ) -> RequestFeatureDeleteRepository:
     return RequestFeatureDeleteRepository(session=db_session)
+
+
+def get_google_health_provider() -> GoogleHealthProvider:
+    return GoogleHealthProvider(
+        os.environ["GOOGLE_HEALTH_CLIENT_ID"],
+        os.environ["GOOGLE_HEALTH_CLIENT_SECRET"],
+        os.environ["GOOGLE_HEALTH_REDIRECT_URI"],
+    )
+
+
+def get_google_health_service(
+    request: Request,
+    db_session: Annotated[Session, Depends(get_db_session)],
+    provider: Annotated[GoogleHealthProvider, Depends(get_google_health_provider)],
+) -> GoogleHealthService:
+    return GoogleHealthService(
+        GoogleHealthRepository(db_session, get_owner_user_id()),
+        provider,
+        build_encryption_service(get_settings().APP_SECRET_ENCRYPTION_KEY),
+        mode=request.state.wearable_mode,
+    )
 
 
 def get_fitbit_oauth_repository(

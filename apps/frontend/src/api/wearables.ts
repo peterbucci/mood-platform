@@ -1,24 +1,92 @@
-import { apiGet } from "./client";
+import { apiGet, apiPost } from "./client";
 import { createApiError } from "./errors";
 
-export type WearableStatus =
+export const readings = ["steps", "heart_rate", "sleep"] as const;
+type Reading = (typeof readings)[number];
+type OfflineStatus =
   | "disconnected"
   | "migration_required"
   | "invalid_settings"
   | "demo"
   | "connected";
 
+export type WearableStatus =
+  | { google_health?: false; status: OfflineStatus }
+  | {
+      google_health: true;
+      status:
+        | "disconnected"
+        | "migration_required"
+        | "connected"
+        | "partial"
+        | "denied"
+        | "reconnect_required";
+      granted: Reading[];
+    };
+
 export async function getWearableStatus(signal: AbortSignal): Promise<WearableStatus> {
-  const payload = await apiGet<{ status?: unknown } | null>("/wearables/status", { signal });
-  const status = payload?.status;
+  const payload = await apiGet<{
+    status?: unknown;
+    google_health?: unknown;
+    granted?: unknown;
+  } | null>("/wearables/status", { signal });
+  const { status, google_health, granted } = payload ?? {};
+  if (google_health === true && Array.isArray(granted)) {
+    // Show only the known categories, never raw provider scopes or response fields.
+    const allowed = readings.filter((name) => granted.includes(name));
+    if (
+      allowed.length === granted.length &&
+      ((status === "connected" && allowed.length === readings.length) ||
+        (status === "partial" && allowed.length > 0 && allowed.length < readings.length) ||
+        (allowed.length === 0 &&
+          (status === "disconnected" ||
+            status === "migration_required" ||
+            status === "denied" ||
+            status === "reconnect_required")))
+    ) {
+      return { google_health, status, granted: allowed };
+    }
+  }
   if (
-    status === "disconnected" ||
-    status === "migration_required" ||
-    status === "invalid_settings" ||
-    status === "demo" ||
-    status === "connected"
+    google_health === undefined &&
+    granted === undefined &&
+    (status === "disconnected" ||
+      status === "migration_required" ||
+      status === "invalid_settings" ||
+      status === "demo" ||
+      status === "connected")
   ) {
-    return status;
+    return { status };
   }
   throw createApiError({ message: "Invalid wearable status." });
+}
+
+export async function startGoogleHealth(signal: AbortSignal): Promise<string> {
+  const payload = await apiPost<{ authorization_url?: unknown } | null>(
+    "/google-health/oauth/start",
+    undefined,
+    { signal }
+  );
+  const url = payload?.authorization_url;
+  // Allow just Google's authorization endpoint with a nonempty query and no fragment.
+  if (
+    typeof url !== "string" ||
+    !/^https:\/\/accounts\.google\.com\/o\/oauth2\/v2\/auth\?[A-Za-z0-9._~%+&=:/?-]+$/.test(url)
+  ) {
+    throw createApiError({ message: "Invalid Google sign-in link." });
+  }
+  return url;
+}
+
+export async function unlinkGoogleHealth(signal: AbortSignal) {
+  const payload = await apiPost<{ revocation?: unknown } | null>(
+    "/google-health/oauth/unlink",
+    undefined,
+    { signal }
+  );
+  const result = payload?.revocation;
+  if (result === "confirmed" || result === "unconfirmed" || result === "not_needed") {
+    return result;
+  }
+  throw createApiError({ message: "Invalid Google disconnect response." });
 }

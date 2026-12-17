@@ -550,6 +550,48 @@ class MoodRevision(Base):
     replaced_at: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True))
 
 
+class GoogleHealthConnection(Base):
+    """One owner's grant and a separate, short-lived authorization attempt."""
+
+    __tablename__ = "google_health_connections"
+    __table_args__ = (
+        sa.CheckConstraint(
+            "status IN ('disconnected', 'connected', 'denied', 'reconnect_required')",
+            name="ck_google_health_status",
+        ),
+        sa.CheckConstraint(
+            "(status = 'connected' AND coalesce(access_encrypted, '') <> ''"
+            " AND coalesce(refresh_encrypted, '') <> '' AND expires_at IS NOT NULL"
+            " AND array_ndims(granted) = 1 AND cardinality(granted) BETWEEN 1 AND 3"
+            " AND granted <@ ARRAY['steps', 'heart_rate', 'sleep']::text[])"
+            " OR (status <> 'connected' AND access_encrypted IS NULL AND refresh_encrypted IS NULL"
+            " AND expires_at IS NULL AND refresh_expires_at IS NULL AND cardinality(granted) = 0)",
+            name="ck_google_health_grant",
+        ),
+        sa.CheckConstraint(
+            "(state_digest IS NULL AND verifier_encrypted IS NULL AND state_expires_at IS NULL)"
+            " OR (coalesce(state_digest, '') <> '' AND coalesce(verifier_encrypted, '') <> ''"
+            " AND state_expires_at IS NOT NULL)",
+            name="ck_google_health_pending",
+        ),
+    )
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        sa.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    status: Mapped[str] = mapped_column(sa.Text, server_default=sa.text("'disconnected'"))
+    granted: Mapped[list[str]] = mapped_column(
+        ARRAY(sa.Text), server_default=sa.text("'{}'::text[]")
+    )
+    access_encrypted: Mapped[str | None] = mapped_column(sa.Text)
+    refresh_encrypted: Mapped[str | None] = mapped_column(sa.Text)
+    expires_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    refresh_expires_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    state_digest: Mapped[str | None] = mapped_column(sa.Text)
+    verifier_encrypted: Mapped[str | None] = mapped_column(sa.Text)
+    state_expires_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+
+
 class WearableRevision(Base):
     """First receipt of a source revision, independent of check-ins and snapshot jobs."""
 

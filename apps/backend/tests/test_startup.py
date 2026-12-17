@@ -24,6 +24,7 @@ def isolated(monkeypatch):
     monkeypatch.setattr(httpx.HTTPTransport, "handle_request", forbid_network)
     repository = Mock()
     repository.wearable_configuration.return_value = ("owner", False)
+    repository.google_health_status.return_value = None
     monkeypatch.setitem(
         app.dependency_overrides, get_integration_settings_repository, lambda: repository
     )
@@ -161,6 +162,7 @@ def test_missing_google_settings_report_every_field_and_leave_diary_available(
         ("GOOGLE_HEALTH_REDIRECT_URI", "https://diary.example.org/callback#synthetic-private"),
         ("GOOGLE_HEALTH_REDIRECT_URI", "https://diary.example.org/../callback"),
         ("GOOGLE_HEALTH_REDIRECT_URI", "https://diary.example.org/fitbit/oauth/callback"),
+        ("GOOGLE_HEALTH_REDIRECT_URI", "https://diary.example.org/other/callback"),
         ("GOOGLE_HEALTH_REDIRECT_URI", "https://[::1/callback"),
         ("GOOGLE_HEALTH_REDIRECT_URI", "https://192.0.2.1/callback"),
     ],
@@ -180,10 +182,18 @@ def test_malformed_google_settings_are_redacted(google, name, value, caplog):
 def test_valid_google_configuration_is_not_consent(google, origin, caplog):
     os.environ["GOOGLE_HEALTH_REDIRECT_URI"] = f"{origin}/google-health/oauth/callback"
     with owner_client(app) as client:
-        assert client.get("/wearables/status").json() == {"status": "disconnected"}
+        assert client.get("/wearables/status").json() == {
+            "status": "disconnected",
+            "google_health": True,
+            "granted": [],
+        }
     os.environ["FITBIT_CLIENT_ID"] = "synthetic-private"
     with owner_client(app) as client:
-        assert client.get("/wearables/status").json() == {"status": "migration_required"}
+        assert client.get("/wearables/status").json() == {
+            "status": "migration_required",
+            "google_health": True,
+            "granted": [],
+        }
     assert worker.main() == 0
     assert not caplog.records
 

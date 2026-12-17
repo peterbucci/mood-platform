@@ -135,9 +135,9 @@ database, Google Health checks and worker limits. No mode starts live sync in th
    **Setup needed** means Google Health was selected but its server configuration needs
    attention. Check the API startup log for the field names. You can still save check-ins.
 
-Fitbit sync has ended. Keep existing history and the original encryption key. Google Health
-will require fresh consent when it becomes available. No wearable credentials are needed for
-the [synthetic replay tests](backend/README.md#test-with-synthetic-data).
+Fitbit sync has ended. Keep existing history and the original encryption key. To try
+[Google Health consent](backend/google-health.md), use a separate test setup. No wearable
+credentials are needed for the [synthetic replay tests](backend/README.md#test-with-synthetic-data).
 
 ## Test the start screen
 

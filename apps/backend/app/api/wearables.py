@@ -15,7 +15,7 @@ from app.settings import get_settings
 router = APIRouter(tags=["wearables"])
 
 
-@router.get("/wearables/status")
+@router.get("/wearables/status", response_model_exclude_none=True)
 def get_wearable_status(
     request: Request,
     repository: Annotated[

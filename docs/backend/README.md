@@ -43,17 +43,16 @@ mode stops startup. Retired Fitbit settings never enable a provider.
 | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `diary` (default when unset) | Save check-ins and read history without Google, Fitbit or a new encryption key. Ignore unused provider settings.                                                                                                                    |
 | `demo`                       | Use a [separate synthetic database](owner-access.md#isolate-demonstrations) named `mood_demo` or `mood_demo_<suffix>`. Startup rejects this mode on an ordinary database. A demo database always disables Google, even if selected. |
-| `google_health`              | Validate Google configuration locally. A valid setup still needs future owner consent. No live authorization or sync runs yet.                                                                                                      |
+| `google_health`              | Enable [Google Health consent](google-health.md) after local configuration checks pass. Connecting does not start data import.                                                                                                      |
 
 For Google Health, set these fields only in the private server environment.
 
 - `GOOGLE_HEALTH_CLIENT_ID` and `GOOGLE_HEALTH_CLIENT_SECRET` are the web OAuth credentials.
   Use nonempty printable ASCII values without spaces. Fitbit credentials cannot substitute.
-- `GOOGLE_HEALTH_REDIRECT_URI` must match the [registered callback](https://developers.google.com/identity/protocols/oauth2/web-server#uri-validation).
-  Use HTTPS with a DNS hostname and a plain callback path. Local development can use HTTP on
-  `localhost`, `127.0.0.1` or `[::1]`, for example `http://localhost:8000/google-health/oauth/callback`.
-  Omit user information, query strings and fragments. The retired Fitbit callback is unavailable.
-  Startup checks syntax only. The example route is for the upcoming authorization story.
+- `GOOGLE_HEALTH_REDIRECT_URI` must match the [registered callback](google-health.md#prepare-the-server)
+  exactly. Use HTTPS with a DNS hostname and the path `/google-health/oauth/callback`.
+  Omit user information, trailing slash, query strings and fragments. Same-device development
+  can use HTTP on `localhost`, `127.0.0.1` or `[::1]`. Startup checks syntax only.
 - `APP_SECRET_ENCRYPTION_KEY` must contain only a URL-safe Fernet key, including the final `=`.
   For new encrypted storage generate one privately
   with `cryptography.fernet.Fernet.generate_key()`. Preserve the original key on upgrades.
@@ -79,17 +78,23 @@ worker. The maximum idle interval must be at least the base interval.
 
 ## Wearable status
 
-After [owner enrollment](owner-access.md#enroll-a-device), `GET /wearables/status` returns a
-single field such as `{"status":"disconnected"}`. The server reads the database name and checks
-for legacy settings or tokens locally. No credential values are returned and no provider is called.
+After [owner enrollment](owner-access.md#enroll-a-device), `GET /wearables/status` checks the
+server's local configuration and stored connection. It never contacts Google or returns credentials.
+Normally the response has one field, for example `{"status":"disconnected"}`. An enabled Google
+Health setup adds `google_health: true` and `granted`, a list drawn from `steps`, `heart_rate` and
+`sleep`. For example, `{"status":"partial","google_health":true,"granted":["steps"]}` means the
+owner allowed activity access. It says nothing about whether the watch recorded any steps.
 
 | Status               | Meaning                                                                                                                                         |
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
 | `disconnected`       | No consented connection. Valid Google settings alone do not authorize access.                                                                   |
 | `invalid_settings`   | Google Health was selected and its configuration is invalid. Fix the fields named in the startup log. This takes precedence over legacy setup.  |
-| `migration_required` | The server detected previous Fitbit setup in storage or the environment. History stays accessible. Google Health will require fresh consent.    |
+| `migration_required` | The server detected an earlier Fitbit setup. History stays accessible. Google Health requires fresh consent.                                    |
 | `demo`               | The API is using a dedicated `mood_demo` or `mood_demo_<suffix>` database. This takes precedence over legacy setup. Owner access still applies. |
-| `connected`          | Reserved for a future consented connection. This release performs no live sync.                                                                 |
+| `connected`          | The owner granted all three read permissions. This release performs no live sync.                                                               |
+| `partial`            | The owner granted a subset. Use **Review permissions** to change the selection.                                                                 |
+| `denied`             | Access was declined. The owner can retry when ready.                                                                                            |
+| `reconnect_required` | The saved connection is no longer usable. Start fresh consent with **Reconnect Google Health**.                                                 |
 
 A failed status lookup returns 503. It does not establish that the owner is disconnected.
 The [retired routes](owner-access.md#retired-routes) return 410 after authentication.

@@ -1,5 +1,6 @@
 """Owner access boundary. All credentials and service results are synthetic."""
 
+import asyncio
 import secrets
 from unittest.mock import MagicMock, Mock, call
 from uuid import uuid4
@@ -7,7 +8,9 @@ from uuid import uuid4
 import pytest
 from app.dependencies import get_diary_service, get_health_service
 from app.main import app
+from app.middleware.owner import GOOGLE_CALLBACK_PATH, OwnerAccessMiddleware
 from fastapi.testclient import TestClient
+from uvicorn.protocols.utils import get_path_with_query_string
 
 from scripts import seed_recent_requests_features_labels as seeder
 
@@ -23,10 +26,38 @@ def _bearer(key: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {key}"}
 
 
+def test_google_callback_query_is_removed_from_uvicorn_access_log() -> None:
+    query = b"code=synthetic-code&state=synthetic-state"
+    original = {
+        "type": "http",
+        "method": "GET",
+        "path": GOOGLE_CALLBACK_PATH,
+        "raw_path": GOOGLE_CALLBACK_PATH.encode("ascii"),
+        "query_string": query,
+    }
+    logged = []
+
+    async def callback(scope, receive, send):
+        assert scope["google_health_query"] == query
+        assert scope["query_string"] == b""
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+
+    async def send(message):
+        logged.append(get_path_with_query_string(original))
+
+    asyncio.run(OwnerAccessMiddleware(callback)(original, pytest.fail, send))
+    assert logged == [GOOGLE_CALLBACK_PATH]
+    assert query not in original.values()
+
+
 def test_all_private_operations_require_a_single_bearer(monkeypatch) -> None:
     key = secrets.token_urlsafe(32)
     monkeypatch.setenv("OWNER_API_KEY", key)
-    public = {("get", "/health/live"), ("get", "/health/ready")}
+    public = {
+        ("get", "/health/live"),
+        ("get", "/health/ready"),
+        ("get", "/google-health/oauth/callback"),
+    }
     operations = {
         (verb, path)
         for path, methods in app.openapi()["paths"].items()
@@ -49,6 +80,9 @@ def test_all_private_operations_require_a_single_bearer(monkeypatch) -> None:
         ("get", "/fitbit/webhook"),
         ("post", "/fitbit/webhook"),
         ("get", "/fitbit/oauth/callback"),
+        ("get", "/google-health/oauth/callback/"),
+        ("post", "/google-health/oauth/callback"),
+        ("head", "/google-health/oauth/callback"),
     }
     with TestClient(app) as client:
         for verb, path in sorted((operations - public) | extra):

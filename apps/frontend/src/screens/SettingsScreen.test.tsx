@@ -37,7 +37,7 @@ describe("SettingsScreen", () => {
     jest.mocked(readOwnerKey).mockResolvedValue("t".repeat(32));
     jest.mocked(readStart).mockResolvedValue("Dashboard");
     jest.mocked(currentPilot).mockResolvedValue(null);
-    mockedStatus.mockResolvedValue("disconnected");
+    mockedStatus.mockResolvedValue({ status: "disconnected" });
   });
 
   it("enrolls before loading protected settings and forgets the local key", async () => {
@@ -141,7 +141,7 @@ describe("SettingsScreen", () => {
   ] as const)(
     "explains %s without presenting retired setup controls",
     async (status, title, message) => {
-      mockedStatus.mockResolvedValue(status);
+      mockedStatus.mockResolvedValue({ status });
       const { findByText, getByText, queryByText } = await render(<SettingsScreen />);
 
       expect(await findByText(title)).toBeTruthy();
@@ -149,7 +149,9 @@ describe("SettingsScreen", () => {
       await fireEvent.press(getByText("Watch connection"));
       expect(getByText(message)).toBeTruthy();
       expect(
-        queryByText(/Connect Fitbit|OAuth Configuration|Fitbit Client Secret|startup logs/)
+        queryByText(
+          /Connect Fitbit|Connect Google Health|Reconnect Google Health|Disconnect Google Health|OAuth Configuration|Fitbit Client Secret|startup logs/
+        )
       ).toBeNull();
       expect(mockedStatus).toHaveBeenCalledTimes(1);
     }
@@ -176,7 +178,7 @@ describe("SettingsScreen", () => {
 
   it("clears a stale connected status if access is revoked", async () => {
     mockedStatus
-      .mockResolvedValueOnce("connected")
+      .mockResolvedValueOnce({ status: "connected" })
       .mockRejectedValueOnce(createApiError({ status: 401, message: "Owner key rejected." }));
     const { findByText, getByText, queryByText } = await render(<SettingsScreen />);
     expect(await findByText("Connected")).toBeTruthy();
@@ -191,7 +193,7 @@ describe("SettingsScreen", () => {
     mockedStatus.mockImplementationOnce(
       () =>
         new Promise((resolve) => {
-          finish = () => resolve("connected");
+          finish = () => resolve({ status: "connected" });
         })
     );
     const { findByText, getByLabelText, getByText, queryByText } = await render(<SettingsScreen />);
