@@ -212,17 +212,22 @@ class GoogleHealthReader:
                 pass
             raise httpx.ProtocolError("Invalid Health response.")
 
+        retry_after = None
         for attempt in range(3):
             if self._cancelled():
+                # An interrupted wait cannot release a provider's throttle on restart.
+                if retry_after:
+                    raise ReadFailure(retry_after=retry_after)
                 raise ReadFailure("cancelled")
+            retry_after = None
             delay = 0.25 * 2**attempt
             try:
-                result = self._auth.run_read(signal, fetch)
+                result = self._auth.run_read(signal, fetch, cancelled=self._cancelled)
             except (ProviderError, httpx.HTTPError):
                 pass
             else:
                 if result is None:
-                    raise ReadFailure("denied")
+                    raise ReadFailure("cancelled" if self._cancelled() else "denied")
                 if result.status_code not in _RETRYABLE:
                     _check_status(result)
                     page = result.json()
@@ -233,10 +238,10 @@ class GoogleHealthReader:
                     return page
                 # Return longer waits to the worker so the import lock can be released.
                 if retry := result.headers.get("Retry-After"):
-                    remaining = _retry_delay(retry, self._clock())
-                    if remaining is None or remaining > timedelta(seconds=2) or attempt == 2:
-                        raise ReadFailure(retry_after=remaining)
-                    delay = max(delay, remaining.total_seconds())
+                    retry_after = _retry_delay(retry, self._clock())
+                    if retry_after is None or retry_after > timedelta(seconds=2) or attempt == 2:
+                        raise ReadFailure(retry_after=retry_after)
+                    delay = max(delay, retry_after.total_seconds())
             if attempt < 2 and not self._cancelled():
                 self._sleep(delay)
         raise ReadFailure()

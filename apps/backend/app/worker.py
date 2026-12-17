@@ -274,11 +274,15 @@ def run_worker(
             diary_extractor = None
             return 0
 
+    # The shutdown handler must also interrupt an idle diary loop before
+    # it can wake and join the background importer.
+    stop = Event()
     runtime = WorkerRuntime(
         run_once_fn=run_once,
         base_idle_sleep_seconds=base_idle_sleep_seconds,
         max_idle_sleep_seconds=max_idle_sleep_seconds,
         backoff_multiplier=backoff_multiplier,
+        sleep_fn=stop.wait,
     )
     health_server = WorkerHealthServer(
         runtime=runtime,
@@ -286,7 +290,6 @@ def run_worker(
         port=health_port,
     )
 
-    stop = Event()
     sync_thread = (
         Thread(target=sync.run_forever, args=(stop,), name="wearable-sync") if sync else None
     )

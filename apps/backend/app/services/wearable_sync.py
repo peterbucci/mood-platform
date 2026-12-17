@@ -162,18 +162,20 @@ class WearableSync:
                 try:
                     readings = reader.read(query)
                 except ReadFailure as exc:
-                    if exc.reason != "cancelled" and not cancelled():
-                        if GoogleHealthRepository(session, self._owner).still_granted(
-                            grant, signal, self._clock()
-                        ):
-                            attempted = self._clock()
-                            try:
-                                retry = attempted + exc.retry_after if exc.retry_after else None
-                            except OverflowError:
-                                retry = datetime.max.replace(tzinfo=UTC)
-                            store.fail(
-                                signal, exc.reason, attempted_at=attempted, retry_after=retry
-                            )
+                    # The provider's cooldown applies to the shared import even if the
+                    # triggering check-in disappeared or shutdown interrupted a retry.
+                    if not exc.retry_after and (exc.reason == "cancelled" or cancelled()):
+                        return
+                    if not GoogleHealthRepository(session, self._owner).still_granted(
+                        grant, signal, self._clock()
+                    ):
+                        return
+                    attempted = self._clock()
+                    try:
+                        retry = attempted + exc.retry_after if exc.retry_after else None
+                    except OverflowError:
+                        retry = datetime.max.replace(tzinfo=UTC)
+                    store.fail(signal, exc.reason, attempted_at=attempted, retry_after=retry)
                     return
 
             if cancelled():

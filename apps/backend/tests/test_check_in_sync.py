@@ -1,14 +1,16 @@
 """Exercise check-in-triggered imports using a private test DB and fake Google pages."""
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from threading import Event
-from unittest.mock import Mock
+from unittest.mock import Mock, call
 from uuid import uuid4
 
 import httpx
 import pytest
+import sqlalchemy as sa
 from app import worker
-from app.db.models import MoodSnapshot, WearableSyncState
+from app.db.models import MoodCompletion, MoodSnapshot, WearableRevision, WearableSyncState
 from app.db.session import _session_factory
 from app.repositories.completion_repository import CompletionRepository, SyncDemand
 from app.repositories.diary_repository import DiaryRepository
@@ -19,7 +21,7 @@ from app.schemas.predictors import VERSION
 from app.services.diary_service import DiaryService, MissingEntry
 from app.services.encryption_service import EncryptionService
 from app.services.features.snapshot import predictors_for_entry
-from app.services.google_health_provider import GoogleHealthProvider, TokenGrant
+from app.services.google_health_provider import GoogleHealthProvider, ProviderError, TokenGrant
 from app.services.google_health_service import GoogleHealthService
 from app.services.snapshot_completion import finalize_due_once, refresh_previews_once
 from app.services.wearable_sync import INTERVAL, WearableSync, next_window
@@ -151,6 +153,18 @@ class Harness:
     def demand(self):
         with self.factory() as session:
             return CompletionRepository(session, self.owner).demand("steps", self.clock())
+
+    def checkpoint(self):
+        with self.factory() as session:
+            return WearableSyncRepository(session, self.owner).get("steps")
+
+    def stored_counts(self):
+        # Every test has a fresh database, so stray writes to another key also fail.
+        with self.factory() as session:
+            return tuple(
+                session.scalar(sa.select(sa.func.count()).select_from(model))
+                for model in (MoodSnapshot, MoodCompletion, WearableRevision)
+            )
 
 
 @pytest.fixture
@@ -290,10 +304,7 @@ def test_scheduled_page_in_flight_reuses_the_request_without_blocking_the_save(l
         # The provider holds its auth row until this page returns. A diary save
         # must still commit, even with the importer paused in the same process.
         with h.factory() as session:
-            import sqlalchemy as sa
-            from sqlalchemy import event as sql_event
-
-            sql_event.listen(
+            sa.event.listen(
                 session,
                 "after_begin",
                 lambda s, t, conn: conn.execute(sa.text("SET LOCAL lock_timeout = '2s'")),
@@ -378,3 +389,159 @@ def test_offline_upload_covers_original_window_and_cancels_if_deleted_during_rea
         state = WearableSyncRepository(session, h.owner).get("steps")
         assert state.through == START - MINUTE
         assert not CompletionRepository(session, h.owner).intent(entry.id)
+
+
+@pytest.mark.parametrize("failure", ["timeout", "throttle"])
+def test_restart_retries_the_whole_window_once_and_preserves_eligibility(live, failure):
+    h = live
+    payload = event()
+    entry = h.submit(payload)
+    assert h.prepare() == 1
+    with h.factory() as session:
+        original = session.get(MoodSnapshot, (entry.id, VERSION))
+        assert original.fulfilled_at is not None
+        assert predictors_for_entry(DiaryRepository(session, h.owner), entry.id).empty
+
+    # Drop page two. The first page is never a successful import on its own.
+    first = httpx.Response(200, json={"dataPoints": minutes()[:12], "nextPageToken": "more"})
+    if failure == "timeout":
+        failed = [httpx.ReadTimeout("synthetic") for _ in range(3)]
+        delay = INTERVAL
+    else:
+        failed = [httpx.Response(429, headers={"Retry-After": "1800"})]
+        delay = 30 * MINUTE
+    h.handler.side_effect = [first, *failed]
+    stop = Mock(spec=Event)
+    stop.is_set.return_value = False
+    stop.wait.return_value = False
+    h.worker.run_once(stop)
+    assert stop.wait.call_args_list == ([call(0.25), call(0.5)] if failure == "timeout" else [])
+    assert h.handler.call_count == 1 + len(failed)
+    assert h.stored_counts() == (1, 1, 0)
+    state = h.checkpoint()
+    assert state.status == "error" and state.through == state.last_success_at == START - MINUTE
+    assert h.demand().requested
+    assert h.display(entry).watch_status["steps"].state == "temporary_error"
+
+    # Reconstruct the worker. Neither waking it nor uploading a duplicate can
+    # bypass a committed delay, even a microsecond before the next attempt.
+    retry_at = h.now + delay
+    h.now = retry_at - timedelta(microseconds=1)
+    h.worker = h.new_worker()
+    assert h.submit(payload).id == entry.id
+    h.handler.reset_mock(side_effect=True)
+    h.handler.return_value = httpx.Response(200, json={"dataPoints": minutes()})
+    h.worker.run_once(Event())
+    h.handler.assert_not_called()
+    h.now = retry_at
+    h.worker.run_once(Event())
+    h.handler.assert_called_once()
+    assert "pageToken" not in h.handler.call_args.args[0].url.params
+    assert h.prepare() == 1
+    assert h.display(entry).watch_status["steps"].received_later
+    assert h.checkpoint().retry_after is None
+    assert not h.demand()
+
+    # A second successful poll of the same readings preserves first receipt.
+    h.now += INTERVAL
+    h.new_worker().run_once(Event())
+    assert h.handler.call_count == 2
+    h.prepare()
+    assert h.display(entry).signals.steps.available_at == retry_at
+    h.now = START + DAY
+    assert finalize_due_once(h.factory, h.owner, clock=h.clock) == 1
+    assert finalize_due_once(h.factory, h.owner, clock=h.clock) == 0
+    assert h.stored_counts() == (1, 1, 30)
+    with h.factory() as session:
+        frozen = session.get(MoodSnapshot, (entry.id, VERSION))
+        assert (frozen.fulfilled_at, frozen.data) == (original.fulfilled_at, original.data)
+        pair = h.service(session).export_snapshots([entry.id]).rows[0]
+        assert pair.real_time.predictors.empty
+        assert pair.completed.predictors.steps_per_observed_minute == 0
+
+
+@pytest.mark.parametrize("action", ["shutdown", "delete"])
+@pytest.mark.parametrize("throttled", [False, True])
+def test_cancellation_during_slow_fetch_discards_data_but_honors_provider_limits(
+    live, action, throttled
+):
+    h = live
+    entry = h.submit(event())
+    assert h.prepare() == 1
+    started, release, stop = Event(), Event(), Event()
+
+    def slow_page(request):
+        started.set()
+        if not release.wait(15):
+            pytest.fail("The check-in operation waited for the provider")
+        if throttled:
+            return httpx.Response(429, headers={"Retry-After": "1800"})
+        return httpx.Response(200, json={"dataPoints": minutes(), "nextPageToken": "unused"})
+
+    h.handler.side_effect = slow_page
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        pending = pool.submit(h.worker.run_once, stop)
+        try:
+            assert started.wait(10)
+            if action == "delete":
+                with h.factory() as session:
+                    h.service(session).delete(entry.id)
+            else:
+                stop.set()
+        finally:
+            release.set()
+        pending.result(timeout=10)
+
+    h.handler.assert_called_once()
+    state = h.checkpoint()
+    assert state.through == state.last_success_at == START - MINUTE
+    assert state.retry_after == (h.now + 30 * MINUTE if throttled else None)
+    remaining = 0 if action == "delete" else 1
+    assert h.stored_counts() == (remaining, remaining, 0)
+    if action == "delete":
+        with pytest.raises(MissingEntry):
+            h.display(entry)
+
+    # Scheduled sync can resume regardless of whether the original job survived.
+    h.handler.side_effect = None
+    h.handler.return_value = httpx.Response(200, json={"dataPoints": minutes()})
+    h.worker = h.new_worker()
+    if throttled:
+        h.now += INTERVAL
+        h.worker.run_once(Event())
+        h.handler.assert_called_once()
+    h.now += INTERVAL
+    h.worker.run_once(Event())
+    assert h.handler.call_count == 2
+    assert h.prepare() == remaining
+    assert h.stored_counts() == (remaining, remaining, 30)
+    if action == "shutdown":
+        assert h.display(entry).watch_status["steps"].state == "ready"
+
+
+def test_permanent_auth_loss_stops_requests_across_restart_and_keeps_diary(live):
+    h = live
+    entry = h.submit(event())
+    assert h.prepare() == 1
+    h.handler.return_value = httpx.Response(401)
+    h.provider.refresh.side_effect = ProviderError(permanent=True)
+    h.worker.run_once(Event())
+    assert h.display(entry).watch_status["steps"].state == "reconnect_required"
+    assert not h.demand()
+    h.now += INTERVAL
+    with h.factory() as session:
+        h.service(session).correct(entry.id, Correction(expected_revision=1, energy=3))
+    other = h.submit(event(h.now - MINUTE))
+    h.prepare()
+    h.new_worker().run_once(Event())
+    h.handler.assert_called_once()
+    h.provider.refresh.assert_called_once()
+    assert h.checkpoint().through == START - MINUTE
+    assert h.stored_counts() == (2, 2, 0)
+    assert h.display(other).watch_status["steps"].state == "reconnect_required"
+    h.now = START + DAY
+    assert finalize_due_once(h.factory, h.owner, clock=h.clock) == 1
+    with h.factory() as session:
+        pair = h.service(session).export_snapshots([entry.id]).rows[0]
+        assert pair.revision == 2 and pair.completed.finalized_at == h.now
+        assert pair.completed.status == "missing" and pair.completed.predictors.empty

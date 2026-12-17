@@ -76,6 +76,23 @@ def test_partial_grant_retries_401_once_and_preserves_refresh_lifetime(connected
     provider.refresh.assert_called_once_with("renew")
 
 
+@pytest.mark.parametrize("expired", [False, True])
+def test_cancellation_while_waiting_for_grant_lock_skips_provider(connected, provider, expired):
+    service, row, repo = connected
+    if expired:
+        row.expires_at = PAST
+    stop = Event()
+
+    def acquire():
+        stop.set()
+        return nullcontext(row)
+
+    repo.locked.side_effect = acquire
+    assert service.run_read("steps", pytest.fail, cancelled=stop.is_set) is None
+    provider.refresh.assert_not_called()
+    assert row.status == "connected"
+
+
 @pytest.mark.parametrize("reason", ["invalid_grant", "second_401", "expired", "corrupt"])
 def test_unusable_grant_requires_reconnect_across_restarts(connected, provider, encryption, reason):
     service, row, repository = connected
@@ -196,6 +213,39 @@ def expired_owner(migrated_diary_database, provider, encryption) -> UUID:
         with repo.locked() as row:
             row.expires_at = PAST
     return owner
+
+
+@pytest.mark.parametrize("challenge", [False, True])
+def test_cancel_during_refresh_commits_rotation_without_another_request(
+    expired_owner, provider, encryption, challenge
+):
+    factory = _session_factory()
+    stop = Event()
+
+    def rotate(token):
+        stop.set()
+        return TokenGrant("new", "rotated", 3600, None)
+
+    provider.refresh.side_effect = rotate
+    read = Mock(return_value=httpx.Response(401))
+    with factory() as session:
+        repo = GoogleHealthRepository(session, expired_owner)
+        if challenge:
+            with repo.locked() as row:
+                row.expires_at = datetime.now(UTC) + timedelta(hours=1)
+        service = GoogleHealthService(repo, provider, encryption, mode="google_health")
+        assert service.run_read("steps", read, cancelled=stop.is_set) is None
+        assert read.call_count == int(challenge)
+
+    with factory() as session:
+        repo = GoogleHealthRepository(session, expired_owner)
+        restarted = GoogleHealthService(repo, provider, encryption, mode="google_health")
+        resumed = Mock(return_value=httpx.Response(200))
+        assert restarted.run_read("steps", resumed).status_code == 200
+        resumed.assert_called_once_with("new")
+        assert restarted.unlink() == "confirmed"
+    provider.refresh.assert_called_once_with("renew")
+    provider.revoke.assert_called_once_with("rotated")
 
 
 def test_separate_workers_refresh_only_once_and_observe_revocation(
