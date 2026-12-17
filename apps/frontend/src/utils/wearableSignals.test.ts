@@ -54,6 +54,16 @@ it.each(["stale", "insufficient_coverage"])("retains a measured value marked %s"
   ]);
 });
 
+it.each([{ coverage: 0 }, { observed_minutes: 0 }])(
+  "does not display a zero when the watch observed no time (%j)",
+  (empty) => {
+    const signals = { steps: { ...steps, ...empty } };
+    expect(snapshotReadings({ ...current, signals })).toMatchObject([
+      { value: null, missingReason: "malformed" }
+    ]);
+  }
+);
+
 it("never uses research eligibility, predictors or private fields to fill readings", () => {
   const snapshot = {
     ...missing,

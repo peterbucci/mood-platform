@@ -133,8 +133,7 @@ are read-only. A request with a saved reading opens that reading. Historical moo
 remain unscored and stay out of Trends.
 
 Planned work covers [diary summaries](https://github.com/peterbucci/mood-platform/issues/133),
-[date-range trends](https://github.com/peterbucci/mood-platform/issues/134),
-[reading formats](https://github.com/peterbucci/mood-platform/issues/103) and
+[date-range trends](https://github.com/peterbucci/mood-platform/issues/134) and
 [check-in details](https://github.com/peterbucci/mood-platform/issues/148).
 
 ### Wearable signal definitions
@@ -144,8 +143,19 @@ Diary, Health and **Past readings** use
 **Heart rate and recovery** and **Sleep** first. Tap a group to see its measurements.
 **Source and coverage** shows where readings came from and how much of the recording window
 was observed, when known. For check-ins, the window applies to steps and heart rate. Sleep
-uses the last completed main sleep session. A recorded step count of zero stays zero.
-Missing readings and denied access never imply zero steps.
+uses the last completed main sleep session. A recorded session says nothing about the
+percentage of the night tracked.
+
+The [display formatter](../../apps/frontend/src/utils/readingValue.ts) rounds steps to the
+nearest step, heart rate to at most one decimal place in beats per minute and sleep to the
+nearest minute. Screen readers announce these units in full. These rules apply to current
+and archived readings. The stored values keep their original precision.
+
+For example, **0 steps** with **24 of 30 minutes** means the watch recorded no steps in
+those 24 minutes. The remaining six minutes are unknown. A positive value too small to
+round to one step appears as **<1 step**. Missing readings and denied access have separate
+labels. Older readings can still show a value marked **Out of date**. Open a group for
+the explanation.
 
 Older records can also include **About the day** and **Your usual levels**. **Other readings**
 uses generic labels for displayable measurements the app does not recognize. Internal field

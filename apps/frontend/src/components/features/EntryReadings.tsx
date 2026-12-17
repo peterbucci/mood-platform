@@ -5,7 +5,7 @@ import { getEntrySnapshot } from "../../api/diary";
 import { useDiaryResource } from "../../hooks/useDiaryResource";
 import { spacing } from "../../theme";
 import type { DiaryEntry } from "../../types/diary";
-import { formatTimestamp } from "../../utils/featureFormatting";
+import { formatTimestamp, windowLengthMinutes } from "../../utils/featureFormatting";
 import AppButton from "../ui/AppButton";
 import AppCard from "../ui/AppCard";
 import { IconBadge } from "../ui/Icon";
@@ -48,20 +48,16 @@ function SavedReadings({ entry, latest }: Target) {
       ) : (
         <>
           {data.status === "missing" && (
-            <InfoText tone="muted">No watch readings were recorded for this check-in.</InfoText>
-          )}
-          {data.status === "partial" && (
-            <InfoText tone="muted">
-              Some readings are missing or cover only part of the time.
-            </InfoText>
+            <InfoText tone="muted">No watch readings were available at check-in.</InfoText>
           )}
           <ReadingGroups
             readings={data.readings}
+            windowMinutes={windowLengthMinutes(data.windowStart, data.windowEnd)}
             details={
               <>
                 <InfoText tone="helper">
-                  Times are shown in your local time. Activity and heart rate cover the period
-                  below. Sleep is the last main sleep before check-in.
+                  The times below are local. Steps and average heart rate use only the minutes with
+                  readings. Sleep comes from the last main sleep before check-in.
                 </InfoText>
                 <FeatureValueRow label="Start time" value={formatTimestamp(data.windowStart)} />
                 <FeatureValueRow label="End time" value={formatTimestamp(data.windowEnd)} />
