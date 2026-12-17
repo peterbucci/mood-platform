@@ -62,7 +62,7 @@ def test_google_and_replay_agree_at_window_edges_and_late_receipt(
 ) -> None:
     auth = Mock(spec=GoogleHealthService)
     auth.owner = uuid4()
-    auth.run_read.side_effect = lambda name, operation: operation("synthetic")
+    auth.run_read.side_effect = lambda name, operation, *, cancelled: operation("synthetic")
     # Points at the upper edge and intervals just outside the window must be excluded.
     shift = timedelta(minutes=30 if signal == "heart_rate" else -30)
     outside = point(signal, start + shift, end + shift if end else None)

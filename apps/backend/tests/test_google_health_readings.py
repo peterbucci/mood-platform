@@ -43,7 +43,7 @@ def query(signal="steps"):
 def auth():
     service = Mock(spec=GoogleHealthService)
     service.owner = OWNER
-    service.run_read.side_effect = lambda signal, fetch: fetch("synthetic-secret")
+    service.run_read.side_effect = lambda signal, fetch, *, cancelled: fetch("synthetic-secret")
     return service
 
 
@@ -178,7 +178,8 @@ def test_sleep_wake_boundary_and_manually_edited_sessions(auth):
     assert "private" not in row.record_id
 
 
-def test_partial_consent_and_reauthorization_with_real_grant_checks():
+@pytest.fixture
+def granted_steps():
     repository = Mock(spec=GoogleHealthRepository)
     repository.owner = OWNER
     repository.is_demo.return_value = False
@@ -191,6 +192,11 @@ def test_partial_consent_and_reauthorization_with_real_grant_checks():
     encryption = EncryptionService(encryption_key=Fernet.generate_key().decode())
     service = GoogleHealthService(repository, provider, encryption, mode="google_health")
     assert service.finish(service.start(), "code", None) == "partial"
+    return service, provider
+
+
+def test_partial_consent_and_reauthorization_with_real_grant_checks(granted_steps):
+    service, provider = granted_steps
     respond = Mock(
         side_effect=[httpx.Response(401), httpx.Response(200, json={"dataPoints": [STEPS]})]
     )
@@ -205,6 +211,19 @@ def test_partial_consent_and_reauthorization_with_real_grant_checks():
         "Bearer first",
         "Bearer second",
     ]
+
+
+def test_cancellation_on_first_401_skips_refresh_and_repeat_get(granted_steps):
+    service, provider = granted_steps
+    respond = Mock(return_value=httpx.Response(401))
+    reader = GoogleHealthReader(
+        service, transport=httpx.MockTransport(respond), cancelled=lambda: respond.called
+    )
+    with pytest.raises(ReadFailure) as failure:
+        reader.read(query())
+    assert failure.value.reason == "cancelled"
+    respond.assert_called_once()
+    provider.refresh.assert_not_called()
 
 
 def test_transient_failure_then_throttling_retries_same_page_outside_auth(auth):
@@ -268,7 +287,9 @@ def test_consent_withdrawn_after_first_page_discards_window(auth):
     respond = Mock(
         return_value=httpx.Response(200, json={"dataPoints": [STEPS], "nextPageToken": "a"})
     )
-    auth.run_read.side_effect = lambda signal, fetch: None if respond.called else fetch("token")
+    auth.run_read.side_effect = lambda signal, fetch, *, cancelled: (
+        None if respond.called else fetch("token")
+    )
     reader = GoogleHealthReader(auth, transport=httpx.MockTransport(respond))
     with pytest.raises(ReadFailure) as failure:
         reader.read(query())
@@ -315,13 +336,34 @@ def test_retry_date_uses_response_clock_and_preserves_final_delay(auth):
     assert respond.call_count == 3 and failure.value.retry_after == timedelta(seconds=1)
 
 
-def test_cancellation_during_retry_does_not_fetch_another_page(auth):
+@pytest.mark.parametrize("delay", [2, 1800])
+def test_cancellation_during_request_preserves_retry_after(auth, delay):
+    respond = Mock(return_value=httpx.Response(429, headers={"Retry-After": str(delay)}))
+    reader = GoogleHealthReader(
+        auth,
+        transport=httpx.MockTransport(respond),
+        cancelled=lambda: respond.called,
+        sleep=pytest.fail,
+    )
+    with pytest.raises(ReadFailure) as failure:
+        reader.read(query())
+    assert failure.value.reason == "error"
+    assert failure.value.retry_after == timedelta(seconds=delay)
+    respond.assert_called_once()
+
+
+@pytest.mark.parametrize("throttled", [False, True])
+def test_cancellation_during_retry_does_not_fetch_another_page(auth, throttled):
     pause = Mock()
-    respond = Mock(return_value=httpx.Response(429, headers={"Retry-After": "2"}))
+    headers = {"Retry-After": "2"} if throttled else {}
+    respond = Mock(return_value=httpx.Response(429, headers=headers))
     reader = GoogleHealthReader(
         auth, transport=httpx.MockTransport(respond), sleep=pause, cancelled=lambda: pause.called
     )
     with pytest.raises(ReadFailure) as failure:
         reader.read(query())
-    assert failure.value.reason == "cancelled" and failure.value.retry_after is None
+    if throttled:
+        assert failure.value.reason == "error" and failure.value.retry_after == timedelta(seconds=2)
+    else:
+        assert failure.value.reason == "cancelled" and failure.value.retry_after is None
     assert respond.call_count == 1

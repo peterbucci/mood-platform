@@ -194,6 +194,21 @@ cancelled window cannot advance a successful checkpoint. Gaps remain missing. An
 on-wrist step interval with an omitted count represents [zero steps](https://developers.google.com/health/data-types/steps).
 The sync status is separate from data eligibility for an individual check-in.
 
+### Recovery after interruption
+
+On shutdown the worker wakes from idle and retry waits. A request already on the wire can
+finish, but a cancelled import discards its pages. The worker commits any rotated credentials
+and honors a positive `Retry-After` for the current grant even if the requesting entry was
+deleted. After restart, it checks the stored delay and starts again from the last successful
+window. Repeated readings keep their first arrival time. Permanent authorization loss stops
+further requests until the owner reconnects. The diary remains available.
+
+The [worker recovery tests](../../apps/backend/tests/test_check_in_sync.py) use a disposable
+PostgreSQL database, a controlled clock and simulated Google responses. They check both the
+number of stored records and which measurements a prediction may use. A finished snapshot
+can still have no eligible readings. A later import can fill the diary without changing
+the original prediction inputs.
+
 ### Test a delayed watch reading
 
 Use the private phone setup above with `WEARABLE_MODE=google_health`, `GOOGLE_HEALTH_SYNC=true`

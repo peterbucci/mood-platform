@@ -169,12 +169,16 @@ class GoogleHealthService:
         self._save(row, grant, granted)
 
     def run_read(
-        self, signal: str, operation: Callable[[str], httpx.Response]
+        self,
+        signal: str,
+        operation: Callable[[str], httpx.Response],
+        *,
+        cancelled: Callable[[], bool] = lambda: False,
     ) -> httpx.Response | None:
         """Run a bounded server-side read under the same lock as unlink and refresh.
 
-        None means this signal is unavailable. Transient failures are retryable by the
-        caller. Commit rotated credentials even if the subsequent network read fails.
+        Return None on cancellation or unavailable consent. Exit the lock normally to
+        commit rotated credentials even if the next network read is cancelled or fails.
         """
         self._require_enabled()
         with self._repository.locked() as row:
@@ -190,13 +194,17 @@ class GoogleHealthService:
             try:
                 renewed = not row.expires_at or row.expires_at <= now + timedelta(seconds=60)
                 if renewed:
+                    if cancelled():
+                        return None
                     self._renew(row)
-                if signal not in row.granted:
+                if signal not in row.granted or cancelled():
                     return None
                 result = operation(self._open("access", row.access_encrypted))
                 if result.status_code == 401 and not renewed:
+                    if cancelled():
+                        return None
                     self._renew(row)
-                    if signal not in row.granted:
+                    if signal not in row.granted or cancelled():
                         return None
                     result = operation(self._open("access", row.access_encrypted))
                 if result.status_code != 401:

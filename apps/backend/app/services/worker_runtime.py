@@ -13,7 +13,7 @@ class WorkerRuntime:
         base_idle_sleep_seconds: float = 1.0,
         max_idle_sleep_seconds: float = 5.0,
         backoff_multiplier: float = 2.0,
-        sleep_fn: Callable[[float], None] = sleep,
+        sleep_fn: Callable[[float], bool | None] = sleep,
     ) -> None:
         self._run_once_fn = run_once_fn
         self._base_idle_sleep_seconds = base_idle_sleep_seconds
