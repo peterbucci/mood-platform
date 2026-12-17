@@ -54,12 +54,14 @@ function SavedReadings({ entry, latest }: Target) {
         </>
       )}
       {latest && <InfoText>{formatTimestamp(data.cutoff)}</InfoText>}
+      {DIARY_DEMO && data.status === "pending" && data.configured && (
+        <InfoText tone="helper">Sample readings will appear here automatically.</InfoText>
+      )}
       {data.status === "pending" && !data.readings.length ? (
         <InfoText tone="muted">
           {data.configured
             ? "Watch readings are still pending for this check-in."
             : "Watch readings weren’t set up for this check-in."}
-          {DIARY_DEMO && data.configured && " Sample readings will appear here automatically."}
         </InfoText>
       ) : data.status === "unavailable" ? (
         <InfoText tone="muted">Watch readings aren’t available for this check-in.</InfoText>

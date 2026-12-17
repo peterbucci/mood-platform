@@ -4,6 +4,20 @@ A self-hosted diary for recording how you feel and studying what a wearable can 
 about those ratings. The Expo app saves check-ins through FastAPI and PostgreSQL. It works
 without a watch, a provider account or a running background worker.
 
+## Try a sample diary
+
+With Docker Compose v2 running, start the [local web demo](demo/README.md) from the
+repository root. It needs no phone, account, API keys or local configuration.
+
+```sh
+docker compose -p mood-walkthrough -f demo/compose.yml up --build --wait
+```
+
+Open [the sample diary](http://127.0.0.1:8095/diary). Look for the **Demo** banner and
+use fictional entries only. Try **Trends** to compare 7, 14 and 30 days, then save a
+check-in and watch a simulated reading arrive. The 32 days of history are synthetic.
+The [walkthrough and reset instructions](demo/README.md) cover the complete flow.
+
 ## Try the diary
 
 1. Follow [setup](docs/getting-started.md) with an isolated database and synthetic data.

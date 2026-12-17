@@ -67,6 +67,9 @@ def check_history(page: Page) -> None:
         expect(page.get_by_text(f"{name} by day", exact=True)).to_be_visible()
     expect(page.get_by_text("Very little energy", exact=True)).to_be_visible()
     screenshot(page, "trends")
+    page.get_by_role("tab", name="Settings").click()
+    expect(page.get_by_text(re.compile(r"^Skipped · "))).to_have_count(2)
+    page.get_by_role("tab", name="Diary").click()
 
 
 def rate(page: Page, label: str, value: int) -> None:
@@ -86,7 +89,11 @@ def check_capture(page: Page, seeded: set[str]) -> None:
     ):
         rate(page, label, value)
     expect(page.get_by_text("4 of 4 answered", exact=True)).to_be_visible()
+    # Include the save control in the screenshot, even when the form scrolls.
+    page.set_viewport_size({"width": 412, "height": 990})
+    expect(page.get_by_role("button", name="Save check-in")).to_be_in_viewport(ratio=1)
     screenshot(page, "capture")
+    page.set_viewport_size({"width": 412, "height": 915})
     with page.expect_response(DIARY) as submission:
         click("Save check-in")
     assert submission.value.status == 201

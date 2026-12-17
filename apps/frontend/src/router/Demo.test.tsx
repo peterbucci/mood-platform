@@ -81,8 +81,10 @@ it("keeps the demo visible across screens and refreshes the pending sample", asy
   expect(screen.getByText("Simulated watch readings")).toBeTruthy();
   await fireEvent.press(screen.getByText("Latest check-in"));
   expect(await screen.findByText(/still pending/)).toBeTruthy();
+  expect(screen.getByText(/Sample readings will appear/)).toBeTruthy();
   await act(async () => jest.advanceTimersByTime(2_000));
   expect(await screen.findByText("72.5 bpm")).toBeTruthy();
+  expect(screen.queryByText(/Sample readings will appear/)).toBeNull();
   await act(async () => jest.advanceTimersByTime(4_000));
   expect(request).toHaveBeenCalledTimes(4);
   expect(readOwnerKey).not.toHaveBeenCalled();
