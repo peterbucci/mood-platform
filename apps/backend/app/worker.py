@@ -19,6 +19,7 @@ from app.db.session import get_database_url_from_env
 from app.repositories.completion_repository import CompletionRepository
 from app.repositories.diary_repository import DiaryRepository
 from app.repositories.wearable_repository import WearableRepository
+from app.repositories.wearable_sync_repository import WearableSyncRepository
 from app.schemas.predictors import VERSION, PredictorSnapshot
 from app.services.encryption_service import build_encryption_service
 from app.services.features.snapshot import SUPPORTED_VERSIONS, build_snapshot
@@ -149,7 +150,11 @@ class StoredWindowExtractor:
             )
         repo = CompletionRepository(session, owner)
         intent = repo.intent(entry_id) if entry_id else None
-        google, allowed = repo.access(intent, datetime.now(UTC))
+        google, allowed = repo.access(
+            intent,
+            datetime.now(UTC),
+            live_without_intent=os.getenv("WEARABLE_MODE", "diary").strip() == "google_health",
+        )
         return build_snapshot(
             WearableRepository(session, owner, google_only=google),
             subject_id=str(owner),
@@ -186,6 +191,10 @@ def process_pending_once(
             with session_factory.begin() as session:
                 observed_at = cutoff.astimezone(UTC)
                 if isinstance(diary_extractor, StoredWindowExtractor):
+                    # A staged import may already have a pre-cutoff receipt time.
+                    # Wait for its commit or rollback before freezing the original.
+                    if version == VERSION and not WearableSyncRepository(session, owner).try_lock():
+                        break
                     # The scope check and conditional write share a transaction.
                     # Only the reader, owner and time reach the feature functions.
                     snapshot = diary_extractor.extract(session, owner, observed_at, entry_id)

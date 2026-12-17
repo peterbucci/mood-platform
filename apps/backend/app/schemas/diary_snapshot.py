@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_valid
 
 from app.schemas.predictors import Omission, SensorPredictors
 from app.schemas.prompts import Instant
+from app.schemas.wearable import GOOGLE_WEARABLES_SOURCE
 
 
 class DisplayReading(BaseModel):
@@ -23,6 +24,8 @@ class DisplayReading(BaseModel):
     @field_validator("source", mode="before")
     @classmethod
     def display_source(cls, source: str | None) -> str | None:
+        if source == GOOGLE_WEARABLES_SOURCE:
+            return "google_health"
         return source if source in (None, "fitbit", "google_health", "demo") else "wearable"
 
 

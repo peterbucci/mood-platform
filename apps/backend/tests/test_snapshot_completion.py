@@ -1,9 +1,11 @@
 """End-to-end follow-up with a synthetic diary and a disposable PostgreSQL database."""
 
 from datetime import UTC, datetime, timedelta
+from unittest.mock import Mock
 from uuid import UUID, uuid4
 
 import pytest
+from app import worker
 from app.db.models import GoogleHealthConnection, MoodCompletion, MoodSnapshot, User
 from app.db.session import _session_factory
 from app.repositories.completion_repository import CompletionRepository
@@ -65,6 +67,26 @@ def run_original(factory):
     )
 
 
+def test_active_worker_finalizes_when_no_new_diary_jobs_arrive(monkeypatch):
+    owner, factory = uuid4(), Mock()
+    monkeypatch.setenv("FEATURE_EXTRACTOR_VERSION", VERSION)
+    monkeypatch.setenv("OWNER_USER_ID", str(owner))
+    monkeypatch.setattr(worker, "WorkerHealthServer", Mock())
+    monkeypatch.setattr(worker.signal, "signal", Mock())
+    monkeypatch.setattr(worker, "process_pending_once", Mock(return_value=0))
+    finalize = Mock(return_value=1)
+    monkeypatch.setattr(worker, "finalize_due_once", finalize)
+    monkeypatch.setattr(worker.WorkerRuntime, "run_forever", lambda runtime: runtime.run_once())
+    worker.run_worker(session_factory=factory, diary_extractor=None)
+    finalize.assert_not_called()
+    worker.run_worker(
+        session_factory=factory,
+        diary_extractor=stored_window_extractor(factory, version=VERSION),
+        request_batch_size=3,
+    )
+    finalize.assert_called_once_with(factory, owner, limit=3)
+
+
 def test_delayed_upload_edits_and_restarts_preserve_original_and_seal_once(diary):
     factory, owner = diary
     upload = DEADLINE + timedelta(hours=3)
@@ -89,6 +111,9 @@ def test_delayed_upload_edits_and_restarts_preserve_original_and_seal_once(diary
         store.add(pulse(owner, -2, DEADLINE + MINUTE, 120, revision=3))
         store.add(pulse(owner, 1, START + 4 * MINUTE, 110))
     assert finalize_due_once(factory, owner, clock=lambda: upload) == 0
+    with factory.begin() as session:
+        assert WearableSyncRepository(session, owner).try_lock()
+        assert run_original(factory) == 0
     assert run_original(factory) == 2
     with factory() as session:
         repo = DiaryRepository(session, owner)
@@ -170,7 +195,7 @@ def test_failure_rollback_and_deletion_after_scan_cannot_restore_an_entry(
     assert finalize_due_once(factory, owner, clock=lambda: DEADLINE) == 0
 
 
-@pytest.mark.parametrize("change", ["none", "new_grant", "disconnected", "missing"])
+@pytest.mark.parametrize("change", ["none", "new_grant", "disconnected", "missing", "local"])
 def test_authorization_is_bounded_by_the_saved_and_current_grants(diary, change):
     factory, owner = diary
     with factory.begin() as session:
@@ -194,7 +219,7 @@ def test_authorization_is_bounded_by_the_saved_and_current_grants(diary, change)
         repo.add(pulse(owner, -3, START + MINUTE, 85, live=True))
     with factory() as session:
         entry = DiaryService(
-            DiaryRepository(session, owner, require_grant=True),
+            DiaryRepository(session, owner, require_grant=change != "local"),
             VERSION,
             clock=lambda: START + MINUTE,
         ).submit(check_in())
@@ -211,12 +236,18 @@ def test_authorization_is_bounded_by_the_saved_and_current_grants(diary, change)
     assert finalize_due_once(factory, owner, clock=lambda: DEADLINE) == 1
     with factory() as session:
         views = DiaryService(DiaryRepository(session, owner), VERSION).snapshots(entry.id)
+        if change == "local":
+            for view in (views.real_time, views.completed):
+                assert view.signals.heart_rate.value == 100
+                assert view.signals.heart_rate.source == "wearable"
+            return
         for view in (views.real_time, views.completed):
             assert (
                 view.signals.steps.missing_reason == view.signals.sleep.missing_reason == "denied"
             )
         assert views.real_time.signals.heart_rate.value == (None if change == "missing" else 75)
         if change == "none":
+            assert views.completed.signals.heart_rate.source == "google_health"
             assert views.completed.signals.heart_rate.value == 80
         else:
             assert views.completed.signals.heart_rate.missing_reason == "denied"

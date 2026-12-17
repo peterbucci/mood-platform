@@ -16,9 +16,7 @@ class CompletionRepository:
         self.session = session
         self.owner = owner
 
-    def _consent(
-        self, now: datetime, *, lock: bool, require_grant: bool = False
-    ) -> tuple[UUID | None, frozenset[Signal]]:
+    def _consent(self, now: datetime, *, lock: bool) -> tuple[UUID | None, frozenset[Signal]]:
         # No credentials or provider requests. Snapshot creation only reads committed
         # state. Workers recheck the grant under a shared lock through the write.
         g = GoogleHealthConnection
@@ -28,9 +26,6 @@ class CompletionRepository:
         if lock:
             query = query.with_for_update(read=True, nowait=True)
         grant = self.session.execute(query).one_or_none()
-        if grant is None and not require_grant:
-            # Local replay can read only non-Google sources.
-            return None, frozenset(UNITS)
         if (
             grant is None
             or grant.status != "connected"
@@ -48,7 +43,12 @@ class CompletionRepository:
         except OverflowError:
             # An out-of-range device clock must not prevent a diary save.
             return
-        grant_id, allowed = self._consent(entry.created_at, lock=False, require_grant=require_grant)
+        # A local replay stays local even if this owner previously used Google.
+        grant_id, allowed = (
+            self._consent(entry.created_at, lock=False)
+            if require_grant
+            else (None, frozenset(UNITS))
+        )
         self.session.add(
             MoodCompletion(
                 entry_id=entry.id,
@@ -109,7 +109,14 @@ class CompletionRepository:
     def intent(self, entry_id: UUID) -> MoodCompletion | None:
         return self.session.scalar(self._jobs().where(MoodCompletion.entry_id == entry_id))
 
-    def access(self, job: MoodCompletion | None, now: datetime) -> tuple[bool, frozenset[Signal]]:
+    def access(
+        self, job: MoodCompletion | None, now: datetime, *, live_without_intent: bool = False
+    ) -> tuple[bool, frozenset[Signal]]:
+        if job is not None and job.grant_id is None:
+            # No grant at submission means either synthetic sources only or no scopes.
+            return False, frozenset(job.granted)
+        if job is None and not live_without_intent:
+            return False, frozenset(UNITS)
         grant_id, allowed = self._consent(now, lock=True)
         if job is not None:
             # Reconnecting or granting another scope cannot expand a saved job.
