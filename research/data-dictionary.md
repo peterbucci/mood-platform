@@ -106,6 +106,41 @@ sensor records, coverage, view labels, prompt delivery and sync metadata from mo
 contribute only to `completed`, subject to the same coverage and freshness checks. A 10:01
 measurement and a correction first received after 10:00 the next day are excluded from both.
 
+## Offline personal features
+
+For H6, use [`baseline_export`](../apps/backend/app/services/features/baseline_export.py)
+against the owner's stored readings. Supply the prespecified eligible IDs in analysis order,
+the aware study start, the fixed IANA study zone and an explicit live or synthetic source
+selection. The caller remains responsible for prospective eligibility. The join rejects
+missing, duplicate, pilot, legacy, retrospective, unfinished and incompatible selections.
+It retains observations without usable sensor data for coverage and fallback accounting.
+It never loads the participant's answers or queries the provider.
+
+```python
+from app.services.features.baseline_export import baseline_export
+
+rows = baseline_export(
+    repo, eligible_ids, study_start=start, study_zone=zone, google_only=True
+)
+for row in rows:
+    groups = row.features.groups()
+    raw = groups["raw"]
+    seven_day_inputs = raw | groups["deviations_7d"]
+```
+
+Each row carries the entry ID and revision. Keep these and the feature cutoff, zones, study
+start, extractor version and feature version in the private manifest. Under
+`features.signals[signal]`, `seven` and `thirty` report valid and minimum days, counts of
+omitted days by reason, the mean, deviation and any missing reason. A missing current value
+prevents a comparison. The raw vector stays available independently of reference support.
+
+Only the named numeric groups enter offline comparisons. `raw` uses the three original
+predictor names. `means_7d`, `means_30d`, `deviations_7d` and `deviations_30d` add the
+corresponding suffix to each supported column, for example `mean_heart_rate_bpm_deviation_7d`.
+`groups(include_rates=True)` also returns `change_per_day`. Keep omitted columns missing,
+never substitute zero. Apply the [paired support rules](evaluation.md#personal-baselines-for-h6)
+before fitting or scoring. The study-wide split and model pipeline are separate work.
+
 ## Private run manifest
 
 Record the protocol, questionnaire, schema, export, view, extractor and code versions.

@@ -154,6 +154,11 @@ semantics and provenance. Export a private, versioned dataset keyed by stable ev
 outcomes separate from allowlisted predictors. Use only prior answers and revisions available
 at the cutoff for history features.
 
+The [offline H6 export](../research/data-dictionary.md#offline-personal-features) pairs
+each frozen real-time vector with earlier readings from the same owner and source. It
+computes personal means and deviations without changing the stored snapshot, the
+check-in path or the inputs to the primary comparison.
+
 The excluded two-week feasibility pilot tests burden and interpretation. Freeze the protocol after
 feasibility and before the separate prospective study. For the proposed eight weeks, develop on
 weeks 1–3, validate forward on weeks 4–6 and reserve weeks 7–8. Keep local days intact. Freeze
