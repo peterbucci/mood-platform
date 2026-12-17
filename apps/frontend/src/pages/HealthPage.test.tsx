@@ -85,7 +85,7 @@ it("directs a rejected key to diary access without retrying", async () => {
 it("shows the allowed and missing readings without starting consent from Health", async () => {
   get.mockResolvedValue({ google_health: true, status: "partial", granted: ["heart_rate"] });
   const screen = await openHealth();
-  expect(await screen.findByText("Some permissions granted")).toBeTruthy();
+  expect(await screen.findByText("Some permissions granted · Sync off")).toBeTruthy();
   expect(
     screen.getByText(
       /allowed access to heart rate.*haven’t allowed access to steps and sleep.*Automatic sync is off/
@@ -113,6 +113,6 @@ it("distinguishes empty, unsupported and unapproved readings on Health", async (
   await fireEvent.press(screen.getByText("Sync details"));
   expect(screen.getByLabelText(/Steps, No new readings.*Last successful sync/)).toBeTruthy();
   expect(screen.getByLabelText("Heart rate, No permission")).toBeTruthy();
-  expect(screen.getByLabelText("Sleep, Not supported")).toBeTruthy();
+  expect(screen.getByLabelText("Sleep, Not supported. No successful sync yet")).toBeTruthy();
   expect(get).toHaveBeenCalledTimes(1);
 });

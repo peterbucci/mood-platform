@@ -3,7 +3,7 @@
 import logging
 import os
 import re
-from typing import Literal
+from typing import Literal, NamedTuple
 from urllib.parse import urlsplit
 
 from sqlalchemy.engine import make_url
@@ -13,11 +13,17 @@ from app.db.demo import is_demo_database
 from app.db.session import get_database_url_from_env
 from app.middleware.owner import GOOGLE_CALLBACK_PATH, valid_owner_key
 from app.schemas.diary import CheckIn
+from app.schemas.wearables import SetupIssue
 from app.services.encryption_service import EncryptionService, EncryptionServiceConfigurationError
 from app.services.mood_entry_service import get_owner_user_id
 
 logger = logging.getLogger(__name__)
 WearableMode = Literal["diary", "demo", "google_health", "invalid_settings"]
+
+
+class StartupStatus(NamedTuple):
+    mode: WearableMode
+    setup_issues: tuple[SetupIssue, ...] = ()
 
 
 def _database_name() -> str:
@@ -66,11 +72,12 @@ def _valid_redirect(uri: str) -> bool:
     )
 
 
-def _google_errors() -> list[str]:
-    errors = []
+def _google_errors() -> dict[SetupIssue, str]:
+    # Only the allowlisted codes leave startup. Keep diagnostic text in the server log.
+    errors: dict[SetupIssue, str] = {}
     sync = os.getenv("GOOGLE_HEALTH_SYNC", "false").strip().lower()
     if sync not in {"true", "false"}:
-        errors.append("Set GOOGLE_HEALTH_SYNC to true or false.")
+        errors["sync"] = "Set GOOGLE_HEALTH_SYNC to true or false."
     if sync == "true":
         try:
             zone = os.getenv("GOOGLE_HEALTH_TIME_ZONE", "UTC").strip()
@@ -78,12 +85,15 @@ def _google_errors() -> list[str]:
                 raise ValueError()
             CheckIn.valid_zone(zone)
         except (ValueError, OSError):
-            errors.append("Set GOOGLE_HEALTH_TIME_ZONE to a valid IANA time zone.")
-    for name in ("GOOGLE_HEALTH_CLIENT_ID", "GOOGLE_HEALTH_CLIENT_SECRET"):
+            errors["time_zone"] = "Set GOOGLE_HEALTH_TIME_ZONE to a valid IANA time zone."
+    for issue, name in (
+        ("client_id", "GOOGLE_HEALTH_CLIENT_ID"),
+        ("client_secret", "GOOGLE_HEALTH_CLIENT_SECRET"),
+    ):
         if not re.fullmatch(r"[!-~]+", os.getenv(name, "")):
-            errors.append(f"Set {name} to a nonempty OAuth credential without whitespace.")
+            errors[issue] = f"Set {name} to a nonempty OAuth credential without whitespace."
     if not _valid_redirect(os.getenv("GOOGLE_HEALTH_REDIRECT_URI", "")):
-        errors.append(
+        errors["redirect_uri"] = (
             f"Set GOOGLE_HEALTH_REDIRECT_URI to the registered HTTPS {GOOGLE_CALLBACK_PATH} "
             "(HTTP only on loopback)."
         )
@@ -91,15 +101,17 @@ def _google_errors() -> list[str]:
     try:
         EncryptionService(encryption_key=key)
     except EncryptionServiceConfigurationError:
-        errors.append("Set APP_SECRET_ENCRYPTION_KEY to a valid Fernet key.")
+        errors["encryption_key"] = "Set APP_SECRET_ENCRYPTION_KEY to a valid Fernet key."
     else:
         # Fernet's decoder can silently ignore extra bytes after the padding.
         if not re.fullmatch(r"[A-Za-z0-9_-]{43}=", key):
-            errors.append("Use only the URL-safe Fernet key in APP_SECRET_ENCRYPTION_KEY.")
+            errors["encryption_key"] = (
+                "Use only the URL-safe Fernet key in APP_SECRET_ENCRYPTION_KEY."
+            )
     return errors
 
 
-def validate_startup(*, require_owner_key: bool) -> WearableMode:
+def validate_startup(*, require_owner_key: bool) -> StartupStatus:
     """Reject unsafe core settings. Isolate optional provider failures from diary access."""
     if require_owner_key and not valid_owner_key(os.getenv("OWNER_API_KEY", "")):
         raise RuntimeError(
@@ -121,10 +133,12 @@ def validate_startup(*, require_owner_key: bool) -> WearableMode:
     if demo:
         if mode == "google_health":
             logger.error("Google Health disabled on a demo database. Set WEARABLE_MODE=demo.")
-        return "demo"
+        return StartupStatus("demo")
     if mode == "diary":
-        return "diary"
+        return StartupStatus("diary")
     if errors := _google_errors():
-        logger.error("Google Health disabled. %s Fix settings and restart.", " ".join(errors))
-        return "invalid_settings"
-    return "google_health"
+        logger.error(
+            "Google Health disabled. %s Fix settings and restart.", " ".join(errors.values())
+        )
+        return StartupStatus("invalid_settings", tuple(errors))
+    return StartupStatus("google_health")

@@ -117,17 +117,23 @@ Google account you use with your watch and select the permissions you want in yo
 Return to the app after Google's consent screen. **Refresh status** checks the server's
 [saved permissions](../backend/README.md#wearable-status) without contacting Google.
 
-**Review permissions** lets you revisit a partial choice. If you declined, use **Try again**.
+**Review permissions** lets you revisit a partial choice or check a blocked import.
+If you declined, use **Try again**.
 To stop access, choose **Disconnect Google Health** and confirm **Disconnect**. Your diary
 and earlier readings stay in place. Fitbit sync has ended. Check-ins work without a watch.
 
 When the server has [scheduled imports](../backend/google-health.md#try-a-live-sync)
 enabled, expand **Sync details** in **Health** or **Watch connection**. Each permitted
 reading has separate times for the latest successful sync and the latest measurement.
-A successful sync may find no eligible data. **Refresh status** shows saved results
-without requesting a new sync.
+A recorded zero counts as a reading. A successful sync can also find no eligible data.
 
-For **Setup needed**, check the server startup log for the
+**Sync overdue** means the diary has no successful import in the last hour. Check the server
+and worker. **Readings out of date** means the diary checked recently but the measurement
+is old. Sync your watch in its companion app and allow time for the next import. Returning
+to Watch connection on your phone or tapping **Refresh status** checks the diary's saved
+results without starting a new import.
+
+For **Setup needed**, expand **Setup details** or check the server startup log for the
 [Google Health fields](../backend/README.md#startup-configuration) to fix. Keep provider
 secrets on the server. If the lookup fails, use **Try again** or verify the owner key.
 

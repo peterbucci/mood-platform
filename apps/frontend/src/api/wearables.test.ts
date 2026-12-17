@@ -52,6 +52,39 @@ describe("wearable status", () => {
     latest_reading_at: "2026-12-16T12:59:00-05:00"
   };
 
+  it("keeps only known setup codes, without credentials or raw diagnostics", async () => {
+    const setup_issues = [
+      "client_id",
+      "client_secret",
+      "redirect_uri",
+      "encryption_key",
+      "sync",
+      "time_zone"
+    ];
+    const status = "invalid_settings";
+    fetchMock.mockResolvedValue({
+      ok: true,
+      status: 200,
+      text: async () =>
+        JSON.stringify({ status, setup_issues, client_secret: "private", message: "private" })
+    });
+    expect(await getWearableStatus(new AbortController().signal)).toEqual({ status, setup_issues });
+  });
+
+  it.each(["reading", "sync", undefined])(
+    "reads stale status with the optional cause %s",
+    async (stale_reason) => {
+      const steps = { ...synced, status: "stale", stale_reason };
+      const payload = { ...partial, sync: { steps, heart_rate: denied, sleep: denied } };
+      fetchMock.mockResolvedValue({
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify(payload)
+      });
+      expect(await getWearableStatus(new AbortController().signal)).toEqual(payload);
+    }
+  );
+
   it("keeps only sync times for allowed readings and no raw provider fields", async () => {
     const sync = {
       steps: { ...synced, payload: "private" },
@@ -72,6 +105,20 @@ describe("wearable status", () => {
 
   it.each([
     null,
+    { status: "invalid_settings", setup_issues: "sync" },
+    { status: "invalid_settings", setup_issues: [] },
+    { status: "invalid_settings", setup_issues: ["client_id", "client_id"] },
+    { status: "invalid_settings", setup_issues: ["sync", "private diagnostic"] },
+    { status: "invalid_settings", setup_issues: ["time_zone"], google_health: true },
+    { ...partial, setup_issues: ["client_secret"] },
+    { status: "demo", setup_issues: ["sync"] },
+    ...[
+      { ...synced, status: "stale", stale_reason: "private diagnostic" },
+      { ...synced, stale_reason: "sync" },
+      { ...synced, last_success_at: null },
+      { ...synced, latest_reading_at: null },
+      { ...synced, latest_reading_at: "2026-12-16T13:01:00-05:00" }
+    ].map((steps) => ({ ...partial, sync: { steps, heart_rate: denied, sleep: denied } })),
     { ...partial, sync: {} },
     { ...partial, sync: { steps: synced, heart_rate: synced, sleep: denied } },
     { ...partial, sync: { steps: { status: "unknown" }, heart_rate: denied, sleep: denied } },

@@ -6,6 +6,9 @@ from pydantic import BaseModel
 from app.schemas.wearable import Signal
 
 Revocation = Literal["confirmed", "unconfirmed", "not_needed"]
+SetupIssue = Literal[
+    "client_id", "client_secret", "redirect_uri", "encryption_key", "sync", "time_zone"
+]
 
 
 class GoogleAuthorization(BaseModel):
@@ -18,6 +21,7 @@ class GoogleDisconnect(BaseModel):
 
 class ReadingSync(BaseModel):
     status: Literal["ok", "absent", "denied", "unsupported", "error", "pending", "stale"]
+    stale_reason: Literal["sync", "reading"] | None = None
     last_success_at: datetime | None = None
     latest_reading_at: datetime | None = None
 
@@ -33,6 +37,7 @@ class WearableStatus(BaseModel):
         "denied",
         "reconnect_required",
     ]
+    setup_issues: tuple[SetupIssue, ...] | None = None
     google_health: Literal[True] | None = None
     granted: list[Signal] | None = None
     sync: dict[Signal, ReadingSync] | None = None
