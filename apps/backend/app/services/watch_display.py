@@ -73,7 +73,12 @@ def _state(
     sync_status: str | None,
     expired: bool,
 ) -> WatchState:
-    if reading is not None and reading.value is not None and reading.missing_reason is None:
+    if (
+        reading is not None
+        and reading.value is not None
+        and reading.missing_reason is None
+        and reading.coverage == 1
+    ):
         return "ready"
     if blocked:
         return blocked

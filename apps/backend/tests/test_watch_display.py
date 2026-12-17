@@ -29,6 +29,7 @@ SIGNALS = ["steps", "heart_rate", "sleep"]
 def row() -> dict:
     examples = json.loads(FIXTURE.read_text(encoding="utf-8"))
     original = examples["current"]
+    original["signals"]["steps"].update(observed_minutes=30, coverage=1.0)
     original["signals"]["heart_rate"] = examples["missing"]["signals"]["heart_rate"] | {
         "source": None,
         "available_at": None,
@@ -58,7 +59,10 @@ def row() -> dict:
 
 def late() -> dict:
     data = json.loads(FIXTURE.read_text(encoding="utf-8"))["current"]
-    data["signals"]["heart_rate"]["available_at"] = SYNCED.isoformat()
+    data["signals"]["steps"].update(observed_minutes=30, coverage=1.0)
+    data["signals"]["heart_rate"].update(
+        observed_minutes=30, coverage=1.0, available_at=SYNCED.isoformat()
+    )
     return data | {
         "completion_version": COMPLETION_VERSION,
         "availability_cutoff": SYNCED.isoformat(),
@@ -204,11 +208,12 @@ def test_a_partial_but_eligible_late_reading_remains_visible(display, row):
     client, repo, _ = display
     row["preview"] = late()
     row["preview"]["signals"]["heart_rate"].update(observed_minutes=24, coverage=0.8)
-    repo.sync_enabled = False
-    data = client.get("/diary/readings/latest").json()
-    assert data["signals"]["heart_rate"]["value"] == 72.5
-    assert data["watch_status"]["heart_rate"] == {"state": "ready", "received_later": True}
-    assert data["status"] == "partial"
+    for enabled, expected in [(True, "waiting"), (False, "disabled")]:
+        repo.sync_enabled = enabled
+        data = client.get("/diary/readings/latest").json()
+        assert data["signals"]["heart_rate"]["value"] == 72.5
+        assert data["watch_status"]["heart_rate"] == {"state": expected, "received_later": True}
+        assert data["status"] == "partial"
 
 
 def test_stale_data_and_unfinished_jobs_stop_waiting_at_the_observation_deadline(display, row):

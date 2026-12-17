@@ -147,6 +147,7 @@ class CompletionRepository:
         """
         c, g, e = MoodCompletion, GoogleHealthConnection, MoodEntry
         requested = sa.and_(c.preview.is_not(None), c.request_signals.any(signal))
+        reading = c.preview["signals"][signal]
         query = (
             self._active(signal, now)
             .join(g, sa.and_(g.user_id == e.user_id, g.grant_id == c.grant_id))
@@ -157,7 +158,10 @@ class CompletionRepository:
                 sa.or_(
                     requested,
                     c.preview.is_(None),
-                    c.preview["signals"][signal]["missing_reason"].astext.is_not(None),
+                    reading["missing_reason"].astext.is_not(None),
+                    # A usable average can still be missing minutes. Keep its
+                    # window in scheduled imports even after the early request.
+                    reading["observed_minutes"].as_integer() < WINDOW_MINUTES,
                 ),
             )
             .with_only_columns(c.grant_id, sa.func.min(e.entry_at), sa.func.bool_or(requested))

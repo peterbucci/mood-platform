@@ -249,6 +249,38 @@ def test_first_attempt_empty_then_normal_sync_resolves_the_gap(live):
     assert h.display(entry).signals.steps.value == 0
 
 
+def test_usable_partial_window_keeps_its_offline_lookback_until_complete(live):
+    h = live
+    old = START - timedelta(hours=12)
+    entry = h.submit(event(old))
+    assert h.prepare() == 1
+    buckets = [steps(old + i * MINUTE, 1) for i in range(-30, 0)]
+    h.handler.return_value = httpx.Response(200, json={"dataPoints": buckets[6:]})
+    h.run()
+    assert h.prepare() == 1
+    partial = h.display(entry)
+    assert partial.signals.steps.value == 24
+    assert partial.signals.steps.missing_reason is None
+    assert partial.watch_status["steps"].state == "waiting"
+    assert h.demand().earliest == old and not h.demand().requested
+
+    h.now += INTERVAL
+    h.handler.return_value = httpx.Response(200, json={"dataPoints": buckets})
+    h.run()
+    assert h.prepare() == 1
+    assert h.display(entry).signals.steps.value == 30
+    assert h.display(entry).watch_status["steps"].state == "ready"
+    assert not h.demand()
+
+    # A new check-in with a complete window can reuse those same stored records.
+    other = h.submit(event(old))
+    assert h.prepare() == 1
+    assert h.display(other).watch_status["steps"].state == "ready"
+    h.now += 2 * MINUTE
+    h.run()
+    assert h.handler.call_count == 2
+
+
 def test_scheduled_page_in_flight_reuses_the_request_without_blocking_the_save(live):
     h = live
     h.now += INTERVAL
