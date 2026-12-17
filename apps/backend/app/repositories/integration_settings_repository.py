@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime
 from uuid import UUID
 
 import sqlalchemy as sa
@@ -7,7 +8,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.db.models import FitbitToken, IntegrationSettings
+from app.db.models import FitbitToken, GoogleHealthConnection, IntegrationSettings
 
 SINGLETON_SETTINGS_ID = 1
 
@@ -30,6 +31,19 @@ class IntegrationSettingsRepository:
                 sa.select(sa.func.current_database(), legacy)
             ).one()
             return database, configured
+        except SQLAlchemyError as exc:
+            raise IntegrationSettingsRepositoryError("Could not read wearable status.") from exc
+
+    def google_health_status(self, owner_id: UUID) -> tuple[str, list[str], datetime | None] | None:
+        """Only return permission metadata. Never load secrets for a status request."""
+        connection = GoogleHealthConnection
+        try:
+            result = self._session.execute(
+                sa.select(
+                    connection.status, connection.granted, connection.refresh_expires_at
+                ).where(connection.user_id == owner_id)
+            ).one_or_none()
+            return tuple(result) if result else None
         except SQLAlchemyError as exc:
             raise IntegrationSettingsRepositoryError("Could not read wearable status.") from exc
 

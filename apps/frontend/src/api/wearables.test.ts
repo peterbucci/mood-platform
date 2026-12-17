@@ -1,6 +1,6 @@
 import { API_BASE_URL } from "../config/env";
 import { readOwnerKey } from "./ownerKey";
-import { getWearableStatus } from "./wearables";
+import { getWearableStatus, startGoogleHealth, unlinkGoogleHealth } from "./wearables";
 
 jest.mock("./ownerKey", () => ({ readOwnerKey: jest.fn() }));
 
@@ -26,7 +26,7 @@ describe("wearable status", () => {
         status: 200,
         text: async () => JSON.stringify({ status })
       });
-      expect(await getWearableStatus(signal)).toBe(status);
+      expect(await getWearableStatus(signal)).toEqual({ status });
       expect(fetchMock).toHaveBeenCalledTimes(1);
       const [url, init] = fetchMock.mock.calls[0];
       expect(url).toBe(API_BASE_URL + "/wearables/status");
@@ -44,17 +44,75 @@ describe("wearable status", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it.each([null, { connected: true }, { status: "unrecognized" }])(
-    "rejects invalid payload %j",
-    async (payload) => {
+  it.each([
+    null,
+    { connected: true },
+    { status: "unrecognized" },
+    { status: "disconnected", google_health: "true", granted: [] },
+    { status: "partial", granted: ["sleep"] },
+    { status: "connected", google_health: true, granted: ["steps"] },
+    { status: "partial", google_health: true, granted: ["steps", "steps"] },
+    { status: "partial", google_health: true, granted: ["other"] },
+    { status: "partial", google_health: true, granted: [] },
+    { status: "demo", google_health: true, granted: [] },
+    { status: "denied", google_health: true, granted: ["sleep"] }
+  ])("rejects invalid payload %j", async (payload) => {
+    fetchMock.mockResolvedValue({
+      ok: true,
+      status: 200,
+      text: async () => JSON.stringify(payload)
+    });
+    await expect(getWearableStatus(new AbortController().signal)).rejects.toThrow(
+      "Invalid wearable status."
+    );
+  });
+
+  const url =
+    "https://accounts.google.com/o/oauth2/v2/auth?scope=read%3Asteps+read%3Asleep&state=example";
+  it.each([
+    ["start", startGoogleHealth, { authorization_url: url }, url],
+    ["unlink", unlinkGoogleHealth, { revocation: "confirmed" }, "confirmed"]
+  ] as const)(
+    "posts %s only to the diary server with owner access and no payload",
+    async (path, action, payload, result) => {
+      const { signal } = new AbortController();
       fetchMock.mockResolvedValue({
         ok: true,
         status: 200,
         text: async () => JSON.stringify(payload)
       });
-      await expect(getWearableStatus(new AbortController().signal)).rejects.toThrow(
-        "Invalid wearable status."
-      );
+      expect(await action(signal)).toBe(result);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      const [target, init] = fetchMock.mock.calls[0];
+      expect(target).toBe(API_BASE_URL + "/google-health/oauth/" + path);
+      expect(init.headers.get("Authorization")).toBe("Bearer " + "t".repeat(32));
+      expect(init).toMatchObject({ method: "POST", body: undefined, signal, redirect: "error" });
     }
   );
+
+  it.each([
+    null,
+    url.replace("https:", "http:"),
+    url.replace("google.com", "google.com.example.org"),
+    url.replace("google.com", "google.com@example.org"),
+    url.replace("/auth?", "/auth/../another?"),
+    url + "#fragment",
+    url + "\nprivate"
+  ])("rejects unsafe browser destination %#", async (authorization_url) => {
+    fetchMock.mockResolvedValue({
+      ok: true,
+      status: 200,
+      text: async () => JSON.stringify({ authorization_url })
+    });
+    await expect(startGoogleHealth(new AbortController().signal)).rejects.toThrow(
+      "Invalid Google sign-in link."
+    );
+  });
+
+  it("requires an explicit revocation result", async () => {
+    fetchMock.mockResolvedValue({ ok: true, status: 200, text: async () => "{}" });
+    await expect(unlinkGoogleHealth(new AbortController().signal)).rejects.toThrow(
+      "Invalid Google disconnect response."
+    );
+  });
 });

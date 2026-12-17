@@ -5,6 +5,7 @@ Use this folder for the technical documentation behind the product.
 ## Start Here
 
 - [Owner access and key rotation](backend/owner-access.md)
+- [Google Health consent and renewal rehearsal](backend/google-health.md)
 - [Diary API and migration](../apps/backend/diary.md)
 - [Questionnaire and draft study](../research/README.md)
 - [V2 architecture and cleanup priorities](architecture.md)

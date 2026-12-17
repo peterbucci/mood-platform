@@ -44,9 +44,11 @@ The API refuses to start with a missing or invalid server key, including in demo
 If the key becomes unavailable after startup, private calls return 503. The middleware runs before body parsing and
 database access. A healthy probe alone does not establish that owner credentials work.
 
-Only the exact `GET /health/live` and `GET /health/ready` probes are public on the API.
-They return process status or coarse dependency health without driver errors. Keep the
-[worker listener](README.md#diary-worker) internal.
+The API has three exceptions to owner authentication. The exact `GET /health/live` and
+`GET /health/ready` probes return process status or coarse dependency health without
+driver errors. The browser returns to `GET /google-health/oauth/callback` without an owner
+key. Completing [Google Health consent](google-health.md) requires a valid, single-use state
+from an owner-authorized start. Keep the [worker listener](README.md#diary-worker) internal.
 
 | Private operations                                                                                                 | Scope                                                                                |
 | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------ |
@@ -57,6 +59,7 @@ They return process status or coarse dependency health without driver errors. Ke
 | POST `/diary/ratings/export`                                                                                       | Selected owner ratings and questionnaire definitions, excluding pilot data           |
 | GET `/diary/pilot/current`, POST `/diary/pilot/start` and `/diary/pilot/{id}/stop`, GET `/diary/pilot/{id}/export` | [Private pilot enrollment and review](../../apps/backend/diary.md#measurement-pilot) |
 | GET `/wearables/status`                                                                                            | [Local connection status](README.md#wearable-status)                                 |
+| POST `/google-health/oauth/start` and `/google-health/oauth/unlink`                                                | [Begin consent or disconnect Google Health](google-health.md)                        |
 | POST `/moods` and `/labels`                                                                                        | Legacy writes                                                                        |
 | GET `/features` and `/features/latest`, GET and DELETE `/features/{id}`                                            | Historical snapshots                                                                 |
 | GET `/requests` and `/requests/pending/count`, GET and DELETE `/requests/{id}`                                     | Owner request history. A caller-supplied `userId` cannot select another owner.       |
@@ -77,7 +80,7 @@ The former callback and webhook have no public exception.
 - GET and PUT `/settings/fitbit`
 - POST `/features/request`
 
-Existing credentials cannot authorize Google Health. A future connection will require fresh
+Existing Fitbit credentials cannot authorize Google Health. Connecting requires fresh
 consent. Use [the diary API](../../apps/backend/diary.md) for new check-ins.
 
 ## Isolate demonstrations

@@ -81,3 +81,17 @@ it("directs a rejected key to diary access without retrying", async () => {
   expect(navigate).toHaveBeenCalledWith("Settings", { access: true });
   expect(get).toHaveBeenCalledTimes(1);
 });
+
+it("shows the allowed and missing readings without starting consent from Health", async () => {
+  get.mockResolvedValue({ google_health: true, status: "partial", granted: ["heart_rate"] });
+  const screen = await openHealth();
+  expect(await screen.findByText("Some permissions granted")).toBeTruthy();
+  expect(
+    screen.getByText(
+      /allowed access to heart rate.*haven’t allowed access to steps and sleep.*can’t import/
+    )
+  ).toBeTruthy();
+  expect(screen.queryByText("Review permissions")).toBeNull();
+  await fireEvent.press(screen.getByRole("button", { name: "Watch settings" }));
+  expect(navigate).toHaveBeenCalledWith("Settings", { watch: true });
+});

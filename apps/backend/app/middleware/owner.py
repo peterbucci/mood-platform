@@ -9,7 +9,10 @@ from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 # Retired provider callbacks and webhooks no longer accept unauthenticated requests.
-PUBLIC_ROUTES = frozenset({("GET", "/health/live"), ("GET", "/health/ready")})
+GOOGLE_CALLBACK_PATH = "/google-health/oauth/callback"
+PUBLIC_ROUTES = frozenset(
+    {("GET", "/health/live"), ("GET", "/health/ready"), ("GET", GOOGLE_CALLBACK_PATH)}
+)
 
 
 def valid_owner_key(value: str) -> bool:
@@ -47,6 +50,13 @@ class OwnerAccessMiddleware:
         if scope["type"] != "http":
             await self._app(scope, receive, send)
             return
+
+        if scope["path"].rstrip("/") == GOOGLE_CALLBACK_PATH:
+            # Uvicorn logs the original ASGI scope when the response starts. Keep
+            # the code/state out of both that scope and generic request URLs.
+            query = scope["query_string"]
+            scope["query_string"] = b""
+            scope = {**scope, "google_health_query": query}
 
         async def send_private(message: Message) -> None:
             if message["type"] == "http.response.start":

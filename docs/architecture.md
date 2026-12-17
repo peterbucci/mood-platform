@@ -11,14 +11,14 @@ The live sensor pipeline and evaluation remain planned.
 
 ## Ownership and dependencies
 
-| Boundary                  | Owns                                                                                   | Hands off                                                   |
-| ------------------------- | -------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
-| Expo client               | Explicit ratings, local draft, prompt identity, device time and zone, retry UI         | A versioned submission with a stable client event ID        |
-| FastAPI and diary service | Owner authorization, validation, revision and deletion rules                           | A durable diary entry and an optional enrichment request    |
-| PostgreSQL repositories   | Transactions, uniqueness, owner isolation, event and revision links                    | Bounded history queries and point-in-time reads             |
-| Ingestion job             | Consent, provider exchange, pagination, units, source IDs, revisions, sync checkpoints | Normalized readings with observation and availability times |
-| Snapshot job              | Cutoff, allowed inputs, coverage, missing reasons and extractor version                | An auditable predictor snapshot for an observation          |
-| Offline research          | Eligibility, local-day splits, model fitting, scoring and reproducibility              | Aggregate results and synthetic examples                    |
+| Boundary                  | Owns                                                                           | Hands off                                                   |
+| ------------------------- | ------------------------------------------------------------------------------ | ----------------------------------------------------------- |
+| Expo client               | Explicit ratings, local draft, prompt identity, device time and zone, retry UI | A versioned submission with a stable client event ID        |
+| FastAPI and diary service | Owner authorization, wearable consent, validation, revision and deletion rules | A durable diary entry and an optional enrichment request    |
+| PostgreSQL repositories   | Transactions, uniqueness, owner isolation, event and revision links            | Bounded history queries and point-in-time reads             |
+| Ingestion job             | Permission checks, pagination, units, source IDs, revisions, sync checkpoints  | Normalized readings with observation and availability times |
+| Snapshot job              | Cutoff, allowed inputs, coverage, missing reasons and extractor version        | An auditable predictor snapshot for an observation          |
+| Offline research          | Eligibility, local-day splits, model fitting, scoring and reproducibility      | Aggregate results and synthetic examples                    |
 
 The API and jobs share domain services and repositories. Put ingestion scheduling in the worker, provider
 protocols in adapters, and deterministic window calculations in feature functions. Keep SQL in
@@ -63,10 +63,13 @@ Diary snapshot jobs wait by default. The [stored-reading extractor](backend/READ
 receives just the owner and observation cutoff. Job completion alone cannot establish model
 eligibility.
 
-The owner-only [wearable status endpoint](backend/README.md#wearable-status) uses local
-configuration and database metadata. Fitbit credentials cannot authorize a new connection.
-Google Health access will require fresh consent in
-[#131](https://github.com/peterbucci/mood-platform/issues/131).
+The API starts [Google Health consent](backend/google-health.md) for the authenticated owner.
+The system browser returns to a single callback. Short-lived, single-use state binds the
+response to the owner and PKCE binds the code to the server's request. The server encrypts
+access and refresh tokens at rest and serializes refreshes. The client reads only local
+[connection status and permissions](backend/README.md#wearable-status). Disconnecting
+removes local access while preserving diary and Fitbit history. Reading data from Google
+is separate work in [#132](https://github.com/peterbucci/mood-platform/issues/132).
 
 The [offline replay](backend/README.md#replay-synthetic-wearable-readings) for
 [#126](https://github.com/peterbucci/mood-platform/issues/126) uses a dated read interface for

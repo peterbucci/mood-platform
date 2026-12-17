@@ -111,15 +111,20 @@ The web client, corrections to sent entries and prompt skips require a connectio
 
 ## Wearable sync and history
 
-**Health** and **Settings → Watch connection** use the authenticated
-[wearable status](../backend/README.md#wearable-status). **Refresh status** checks local setup.
-For **Setup needed**, check the server startup log for the
-[Google Health fields](../backend/README.md#startup-configuration) to fix. Keep provider secrets
-on the server. If the lookup fails, use **Try again** or verify the owner key.
+Open **Health → Watch settings** or **Settings → Watch connection**. On a
+[configured server](../backend/google-health.md), tap **Connect Google Health**. Choose the
+Google account you use with your watch and select the permissions you want in your browser.
+Return to the app after Google's consent screen. **Refresh status** checks the server's
+[saved permissions](../backend/README.md#wearable-status) without contacting Google.
 
-**Reconnect later** means the server detected an earlier Fitbit setup. Fitbit sync has ended.
-[Google Health access](https://github.com/peterbucci/mood-platform/issues/131) will require
-fresh consent. Live sync is unavailable. Check-ins work without a watch.
+**Review permissions** lets you revisit a partial choice. If you declined, use **Try again**.
+To stop access, choose **Disconnect Google Health** and confirm **Disconnect**. Your diary
+and earlier readings stay in place. Fitbit sync has ended. Connecting Google Health doesn't
+import readings yet. You can always check in without a watch.
+
+For **Setup needed**, check the server startup log for the
+[Google Health fields](../backend/README.md#startup-configuration) to fix. Keep provider
+secrets on the server. If the lookup fails, use **Try again** or verify the owner key.
 
 Open a synced check-in in **Diary** and expand **Watch readings**, or expand **Latest check-in**
 in **Health**. Both load [saved readings](../../apps/backend/diary.md#saved-watch-readings)
