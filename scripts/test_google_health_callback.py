@@ -105,6 +105,14 @@ class TunnelTests(unittest.TestCase):
             "",
             "http://example.ngrok.app" + PATH,
             "https://example.ngrok.app.other.test" + PATH,
+            "https://example.ngrok-free.dev.other.test" + PATH,
+            "https://example.ngrok-free.app@other.test" + PATH,
+            "https://name.example.ngrok-free.dev" + PATH,
+            "https://-example.ngrok-free.app" + PATH,
+            "https://example.ngrok-free.dev:443" + PATH,
+            "http://example.ngrok-free.app" + PATH,
+            "https://example.ngrok-free.dev" + PATH + "/",
+            "https://example.ngrok-free.app" + PATH + "#fragment",
             ORIGIN + ":8443" + PATH,
             ORIGIN + PATH + "?private",
             ORIGIN + PATH + "\n" + FIELD + ORIGIN + PATH,
@@ -113,6 +121,18 @@ class TunnelTests(unittest.TestCase):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 callback.main()
         self.launch.assert_not_called()
+
+    def test_free_domains_pin_the_exact_registered_origin(self) -> None:
+        for suffix in ("ngrok-free.dev", "ngrok-free.app"):
+            origin = f"https://assigned-test.{suffix}"
+            self.file.open = mock_open(read_data=f'{FIELD}"{origin}{PATH}"\n')
+            self.launch.side_effect = KeyboardInterrupt
+            with self.subTest(suffix=suffix), self.assertRaises(KeyboardInterrupt):
+                callback.main()
+            command = self.launch.call_args.args[0]
+            self.assertIn(f"--url={origin}", command)
+            self.assertIn("--inspect=false", command)
+            self.assertIn("--log=false", command)
 
     def test_disabled_or_unrecognized_server_prevents_tunnel_startup(self) -> None:
         self.file.open = mock_open(read_data=FIELD + ORIGIN + PATH)
@@ -133,6 +153,8 @@ class TunnelTests(unittest.TestCase):
             ("ERR_NGROK_334", "already online"),
             ("ERR_NGROK_107", "authtoken"),
             ("ERR_NGROK_320", "different account"),
+            ("ERR_NGROK_313", "assigned dev domain"),
+            ("ERR_NGROK_314", "assigned dev domain"),
             ("ERR_NGROK_99999", "errors/reference"),
         ):
             with self.subTest(code=code):

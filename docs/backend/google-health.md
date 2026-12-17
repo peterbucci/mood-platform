@@ -46,10 +46,16 @@ the contents of `.env` or expanded Compose configuration into a ticket.
 
 ### Optional phone callback through an existing ngrok hostname
 
-Use this only if you trust ngrok to handle the browser response. Register
-`https://<name>.ngrok.app/google-health/oauth/callback` with Google and set the same
-`GOOGLE_HEALTH_REDIRECT_URI` in the private root `.env`. Use your reserved hostname and
-an authenticated ngrok CLI. Never point a tunnel at port 8000 or use a saved whole-API tunnel.
+Use this only if you trust ngrok to handle the browser response. On the free plan, use the
+exact **Dev Domain** from [ngrok Domains](https://dashboard.ngrok.com/domains) for the account
+used by your ngrok CLI. It ends in `.ngrok-free.dev` or `.ngrok-free.app`. A custom name
+ending in `.ngrok.app` requires a suitable plan and reservation. A hostname saved in an
+old configuration can still be rejected with [ERR_NGROK_313](https://ngrok.com/docs/errors/err_ngrok_313).
+
+In the Google web client, register `https://<your-ngrok-host>/google-health/oauth/callback`.
+Set the identical `GOOGLE_HEALTH_REDIRECT_URI` in the private root `.env`. When switching
+hosts, remove the old redirect and rerun the server check above to reload the containers.
+Never point a tunnel at port 8000 or use a saved whole-API tunnel.
 
 1. Confirm **Full Capture** is off in [ngrok Traffic Inspector](https://ngrok.com/docs/obs/traffic-inspection/http-requests).
    Check that no log exports, policies or other monitoring record query values, headers or
@@ -65,10 +71,11 @@ an authenticated ngrok CLI. Never point a tunnel at port 8000 or use a saved who
    exact callback path and sends fixed replies. The phone still uses its private connection
    for the diary.
 
-3. On the phone, open the registered HTTPS callback with the harmless test query
+3. On the phone, open `https://<your-ngrok-host>/health/live`. If ngrok shows a **Visit Site**
+   page, verify the hostname first. Expect **Not found** (HTTP 404). In the same browser,
+   open the registered HTTPS callback with the harmless test query
    `?state=invalid-probe&error=access_denied`. Expect **No new permissions saved** (HTTP 400)
-   with no echoed parameters. Opening `/health/live` on the same hostname should show
-   **Not found** (HTTP 404). Stop on a certificate warning, an unexpected response or any
+   with no echoed parameters. Stop on a certificate warning, an unexpected response or any
    captured query values. Verify the phone offers a connection under **Settings → Watch
    connection** before starting consent. Record only the build and pass/fail results.
 4. Press Ctrl+C in the relay window when finished. Start it again only when connecting or

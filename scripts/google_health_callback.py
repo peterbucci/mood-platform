@@ -33,6 +33,11 @@ def ngrok_failure(code: str | None, exit_status: int) -> str:
         hint = "Check the agent authtoken in the ngrok dashboard. Never share the token."
     elif code == "ERR_NGROK_108":
         hint = "The account has reached its agent session limit. Check active ngrok agents."
+    elif code in {"ERR_NGROK_313", "ERR_NGROK_314"}:
+        hint = (
+            "Use the assigned dev domain from https://dashboard.ngrok.com/domains in both "
+            "Google's redirect URI and GOOGLE_HEALTH_REDIRECT_URI. Restart the diary server."
+        )
     elif code == "ERR_NGROK_334":
         hint = "This endpoint is already online. Check the existing tunnel before retrying."
     elif code == "ERR_NGROK_320":
@@ -60,14 +65,16 @@ def ngrok_origin() -> str:
                 values.append(value.strip())
     if len(values) == 1:
         match = re.fullmatch(
-            r"""(['"]?)(https://[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.ngrok\.app)"""
-            + re.escape(CALLBACK)
-            + r"\1",
+            r"""(['"]?)(https://[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"""
+            r"\.(?:ngrok\.app|ngrok-free\.(?:app|dev)))" + re.escape(CALLBACK) + r"\1",
             values[0],
         )
         if match:
             return match[2]
-    raise ValueError(f"Set GOOGLE_HEALTH_REDIRECT_URI to https://<name>.ngrok.app{CALLBACK}.")
+    raise ValueError(
+        f"Set GOOGLE_HEALTH_REDIRECT_URI to https://<your-ngrok-host>{CALLBACK}. "
+        "Use your assigned ngrok-free.app or ngrok-free.dev domain, or a reserved ngrok.app name."
+    )
 
 
 def callback_status(path: str) -> int:
