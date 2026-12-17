@@ -10,6 +10,7 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import AppLayout from "../components/layout/AppLayout";
 import DiaryAccess from "../components/layout/DiaryAccess";
+import DashboardPage from "../pages/DashboardPage";
 import DiaryEntryPage from "../pages/DiaryEntryPage";
 import DiaryPage from "../pages/DiaryPage";
 import FeatureDetailPage from "../pages/FeatureDetailPage";
@@ -19,7 +20,6 @@ import NotFoundPage from "../pages/NotFoundPage";
 import QuickCapturePage from "../pages/QuickCapturePage";
 import RequestsPage from "../pages/RequestsPage";
 import SettingsPage from "../pages/SettingsPage";
-import TrendsPage from "../pages/TrendsPage";
 import ReminderProvider from "../reminders/ReminderProvider";
 import type { ReminderParams } from "../reminders/model";
 import { defaultStart } from "./destinations";
@@ -69,7 +69,7 @@ function withAppLayout<P extends object>(PageComponent: ComponentType<P>) {
   };
 }
 
-const DashboardScreen = withAppLayout(TrendsPage);
+const DashboardScreen = withAppLayout(DashboardPage);
 const HealthScreen = withAppLayout(HealthPage);
 const DiaryScreen = withAppLayout(DiaryPage);
 const DiaryEntryScreen = withAppLayout(DiaryEntryPage);

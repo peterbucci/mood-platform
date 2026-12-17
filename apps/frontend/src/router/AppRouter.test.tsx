@@ -37,7 +37,7 @@ jest.mock(
 );
 // Leave the real stack, layout, tabs and back action in place. Pages have their own API tests.
 jest.mock("../pages/DiaryPage", () => () => null);
-jest.mock("../pages/TrendsPage", () => () => null);
+jest.mock("../pages/DashboardPage", () => () => null);
 jest.mock("../pages/SettingsPage", () => () => null);
 const mockHealth = jest.fn(() => null);
 jest.mock("../pages/HealthPage", () => () => mockHealth());

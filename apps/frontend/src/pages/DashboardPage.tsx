@@ -1,239 +1,275 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
+import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
-import { getFeatures } from "../api/features";
-import CategoryDistributionChart from "../components/dashboard/CategoryDistributionChart";
-import InsightCard from "../components/dashboard/InsightCard";
-import MetricCard from "../components/dashboard/MetricCard";
-import MoodSummaryCard from "../components/dashboard/MoodSummaryCard";
-import MoodTrendChart from "../components/dashboard/MoodTrendChart";
-import EmptyState from "../components/states/EmptyState";
-import ErrorState from "../components/states/ErrorState";
+import { getDiarySummary, type SummaryDays, type SummaryEntry } from "../api/diarySummary";
+import RatingPlot, { describe } from "../components/diary/RatingPlot";
 import LoadingState from "../components/states/LoadingState";
 import AppButton from "../components/ui/AppButton";
+import AppCard from "../components/ui/AppCard";
+import Icon, { IconBadge } from "../components/ui/Icon";
+import InfoText from "../components/ui/InfoText";
+import { useDiaryResource } from "../hooks/useDiaryResource";
+import { usePendingCheckIns } from "../hooks/usePendingCheckIns";
+import type { RootStackParamList } from "../router/AppRouter";
 import { colors, radius, spacing, typography } from "../theme";
-import type { FeatureRecord } from "../types/features";
-import type { DashboardChartMode, DashboardTimeframe } from "../utils/dashboardAnalytics";
-import {
-  buildCategoryDistribution,
-  buildDashboardInsights,
-  buildDashboardMetrics,
-  buildDashboardSummary,
-  buildMoodTrendChart,
-  filterEntriesByTimeframe,
-  getDashboardEntries
-} from "../utils/dashboardAnalytics";
+import { currentQuestionnaire } from "../utils/questionnaire";
 
-type DashboardViewState = "loading" | "ready" | "empty" | "error";
+type Props = NativeStackScreenProps<RootStackParamList, "Dashboard">;
+const questionnaire = currentQuestionnaire();
+const listSize = 20;
 
-const MAX_DASHBOARD_FEATURES = 100;
+function current(entry: SummaryEntry) {
+  return entry.schema_version === 1 && entry.questionnaire_version === questionnaire.version;
+}
 
-export default function DashboardPage() {
-  const [viewState, setViewState] = useState<DashboardViewState>("loading");
-  const [chartMode, setChartMode] = useState<DashboardChartMode>("category");
-  const [timeframe, setTimeframe] = useState<DashboardTimeframe>(7);
-  const [features, setFeatures] = useState<FeatureRecord[]>([]);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [isRefreshing, setIsRefreshing] = useState(false);
-
-  const loadDashboard = useCallback(async (mode: "initial" | "refresh" = "initial") => {
-    if (mode === "initial") {
-      setViewState("loading");
-    } else {
-      setIsRefreshing(true);
-    }
-
-    setErrorMessage(null);
-
-    try {
-      const records = await getFeatures(MAX_DASHBOARD_FEATURES, 0);
-      if (records.length === 0) {
-        setFeatures([]);
-        setViewState("empty");
-        return;
-      }
-
-      const sorted = [...records].sort((a, b) => b.createdAt - a.createdAt);
-      setFeatures(sorted);
-      setViewState("ready");
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "Failed to load dashboard data.";
-      setErrorMessage(message);
-      setViewState("error");
-    } finally {
-      setIsRefreshing(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void loadDashboard("initial");
-  }, [loadDashboard]);
-
-  const entries = useMemo(() => getDashboardEntries(features), [features]);
-  const summary = useMemo(() => buildDashboardSummary(entries, Date.now()), [entries]);
-  const metrics = useMemo(() => buildDashboardMetrics(entries, Date.now()), [entries]);
-  const timeframeEntries = useMemo(
-    () => filterEntriesByTimeframe(entries, timeframe, Date.now()),
-    [entries, timeframe]
-  );
-  const chartData = useMemo(
-    () => buildMoodTrendChart(timeframeEntries, chartMode, timeframe, Date.now()),
-    [chartMode, timeframe, timeframeEntries]
-  );
-  const distribution = useMemo(() => buildCategoryDistribution(timeframeEntries), [timeframeEntries]);
-  const insights = useMemo(() => buildDashboardInsights(entries, Date.now()), [entries]);
-
-  const hasChartData = chartData.series.length > 0 && chartData.points.some((point) => point.total > 0);
-  const hasTimeframeData = timeframeEntries.length > 0;
-
-  const refreshMode = features.length > 0 ? "refresh" : "initial";
-
-  if (viewState === "loading") {
-    return <LoadingState message="Loading dashboard overview..." />;
-  }
-
+function RangePicker({ days, select }: { days: SummaryDays; select: (days: SummaryDays) => void }) {
   return (
-    <View style={styles.container}>
-      <View style={styles.pageHeader}>
-        <View style={styles.pageHeaderCopy}>
-          <Text style={styles.pageTitle}>Dashboard</Text>
-          <Text style={styles.pageSubtitle}>This overview uses past snapshot labels. New check-ins appear in Diary.</Text>
-        </View>
+    <View style={styles.ranges}>
+      {([7, 14, 30] as const).map((length) => (
         <Pressable
+          key={length}
           accessibilityRole="button"
-          disabled={isRefreshing}
-          onPress={() => void loadDashboard(refreshMode)}
-          style={[styles.refreshButton, isRefreshing ? styles.refreshButtonDisabled : null]}
-          testID="dashboard-refresh-button"
+          accessibilityLabel={`Last ${length} days`}
+          accessibilityState={{ selected: days === length }}
+          onPress={() => select(length)}
+          style={[styles.range, days === length && styles.selected]}
         >
-          <Text style={styles.refreshButtonText}>{isRefreshing ? "Refreshing..." : "Refresh"}</Text>
+          <Text style={[styles.rangeLabel, days === length && styles.selectedLabel]}>
+            {length} days
+          </Text>
         </Pressable>
-      </View>
-
-      {viewState === "empty" ? (
-        <EmptyState message="No previous snapshots to summarize." />
-      ) : null}
-
-      {viewState === "error" ? (
-        <>
-          <ErrorState message={errorMessage ?? "Failed to load dashboard data."} />
-          <AppButton
-            label="Try Again"
-            onPress={() => void loadDashboard(refreshMode)}
-            style={styles.inlineButton}
-            variant="neutral"
-          />
-        </>
-      ) : null}
-
-      {viewState === "ready" ? (
-        <>
-          <MoodSummaryCard
-            category={summary.primaryEntry?.category ?? null}
-            emotion={summary.primaryEntry?.emotionLabel ?? null}
-            entriesToday={summary.entriesToday}
-            isToday={summary.isToday}
-            lastLogged={summary.lastLogged}
-            message={summary.message}
-          />
-
-          {entries.length > 0 ? (
-            <View style={styles.metricsGrid}>
-              {metrics.map((metric) => (
-                <View key={metric.key} style={styles.metricCell}>
-                  <MetricCard
-                    detail={metric.detail}
-                    icon={metric.icon}
-                    label={metric.label}
-                    tone={metric.tone}
-                    value={metric.value}
-                  />
-                </View>
-              ))}
-            </View>
-          ) : null}
-
-          {entries.length === 0 ? (
-            <EmptyState message="No mood labels yet. Add labels on feature detail pages to populate this dashboard." />
-          ) : (
-            <>
-              {hasChartData ? (
-                <MoodTrendChart
-                  mode={chartMode}
-                  onChangeMode={setChartMode}
-                  onChangeTimeframe={setTimeframe}
-                  points={chartData.points}
-                  series={chartData.series}
-                  timeframe={timeframe}
-                />
-              ) : (
-                <EmptyState message="No snapshot labels in this period. Try a wider date range." />
-              )}
-
-              {hasTimeframeData ? (
-                <CategoryDistributionChart distribution={distribution} timeframe={timeframe} />
-              ) : null}
-
-              <InsightCard insights={insights} />
-            </>
-          )}
-        </>
-      ) : null}
+      ))}
     </View>
   );
 }
 
+export default function DashboardPage({ navigation }: Props) {
+  const { syncVersion, entries: pending } = usePendingCheckIns();
+  const [days, setDays] = useState<SummaryDays>(7);
+  const [question, setQuestion] = useState(questionnaire.questions[0]);
+  const [choosing, setChoosing] = useState(false);
+  const [visible, setVisible] = useState(0);
+  const [showHelp, setShowHelp] = useState(false);
+  const { data, failed, needsAccess, retry } = useDiaryResource(
+    useCallback((signal: AbortSignal) => getDiarySummary(days, signal), [days, syncVersion]),
+    "onResume"
+  );
+  const recent = useMemo(() => data?.filter(current) ?? [], [data]);
+  const picker = (
+    <RangePicker
+      days={days}
+      select={(next) => {
+        if (next === days) return;
+        setChoosing(false);
+        setVisible(0);
+        setDays(next);
+      }}
+    />
+  );
+
+  if (failed)
+    return (
+      <>
+        {picker}
+        <AppCard>
+          <InfoText>
+            {needsAccess
+              ? "Set up diary access to see your ratings."
+              : "We couldn't load your ratings. You can still check in."}
+          </InfoText>
+          <AppButton
+            label={needsAccess ? "Open diary access" : "Try again"}
+            onPress={needsAccess ? () => navigation.navigate("Settings", { access: true }) : retry}
+          />
+        </AppCard>
+      </>
+    );
+  if (!data)
+    return (
+      <>
+        {picker}
+        <LoadingState message="Loading your ratings." />
+      </>
+    );
+
+  if (!recent.length)
+    return (
+      <>
+        {picker}
+        <AppCard>
+          <IconBadge name="trends" />
+          <Text style={styles.title}>No ratings in the last {days} days</Text>
+          <InfoText>
+            {pending.length
+              ? "Your ratings will appear here once your check-ins sync."
+              : data.length
+                ? "Older entries use different questions. You can still find them in Diary."
+                : "Use Check in to record how you feel. Your ratings will appear here once they sync."}
+          </InfoText>
+        </AppCard>
+      </>
+    );
+  const hasRating = recent.some((entry) => entry[question.key] !== null);
+  return (
+    <>
+      {picker}
+      <Text style={styles.label}>What would you like to see?</Text>
+      <AppCard style={styles.menu}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Rating to show, ${question.title}`}
+          accessibilityState={{ expanded: choosing }}
+          onPress={() => setChoosing(!choosing)}
+          style={styles.row}
+        >
+          <Text style={styles.title}>{question.title}</Text>
+          <View style={choosing && styles.open}>
+            <Icon name="chevron-down" />
+          </View>
+        </Pressable>
+        {choosing &&
+          questionnaire.questions.map((item) => (
+            <Pressable
+              key={item.key}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: item === question }}
+              onPress={() => {
+                setQuestion(item);
+                setChoosing(false);
+              }}
+              style={[styles.row, styles.border]}
+            >
+              <Text style={styles.choice}>{item.title}</Text>
+              {item === question && <Icon name="check" />}
+            </Pressable>
+          ))}
+      </AppCard>
+      <AppCard>
+        <Text accessibilityRole="header" style={styles.title}>
+          {data.length} synced {data.length === 1 ? "check-in" : "check-ins"}
+        </Text>
+        {hasRating ? (
+          <>
+            <RatingPlot entries={recent} metric={question.key} />
+            <InfoText tone="helper">
+              Each dot is one rating.
+              {recent.some((entry) => entry[question.key] === null)
+                ? " A dash means you skipped this question."
+                : ""}
+            </InfoText>
+          </>
+        ) : (
+          <InfoText>
+            You skipped this question in these check-ins. Choose another rating above.
+          </InfoText>
+        )}
+        {recent.length !== data.length && (
+          <InfoText tone="helper">
+            Check-ins with older questions are listed below and left off the chart.
+          </InfoText>
+        )}
+        <Pressable
+          style={[styles.row, styles.border]}
+          accessibilityRole="button"
+          accessibilityState={{ expanded: visible > 0 }}
+          onPress={() => setVisible(visible ? 0 : listSize)}
+        >
+          <Text style={styles.action}>View check-ins</Text>
+          <View style={visible > 0 && styles.open}>
+            <Icon name="chevron-down" />
+          </View>
+        </Pressable>
+        {data.slice(0, visible).map((entry) => (
+          <Pressable
+            key={entry.id}
+            accessibilityRole="button"
+            onPress={() => navigation.navigate("DiaryEntry", { id: entry.id })}
+            style={[styles.row, styles.border]}
+          >
+            <Text style={styles.choice}>
+              {current(entry)
+                ? describe(entry, question.key)
+                : new Date(entry.observed_at).toLocaleString() + " · Older questions"}
+            </Text>
+            <Icon name="chevron-right" size={18} />
+          </Pressable>
+        ))}
+        {visible > 0 && visible < data.length && (
+          <AppButton
+            label="Show more check-ins"
+            variant="outline"
+            onPress={() => setVisible(visible + listSize)}
+          />
+        )}
+      </AppCard>
+      <AppCard style={styles.menu}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded: showHelp }}
+          onPress={() => setShowHelp(!showHelp)}
+          style={styles.row}
+        >
+          <Icon name="help" />
+          <Text style={[styles.label, styles.helpTitle]}>About this rating</Text>
+          <View style={showHelp && styles.open}>
+            <Icon name="chevron-down" />
+          </View>
+        </Pressable>
+        {showHelp && (
+          <View style={styles.help}>
+            <InfoText>{question.question}</InfoText>
+            <InfoText>{question.hint}</InfoText>
+            {[1, 4, 7].map((level) => (
+              <InfoText key={level}>
+                {level} · {question.anchors[level - 1]}
+              </InfoText>
+            ))}
+            <InfoText tone="helper">
+              The chart shows synced check-ins that used the current questions. Dates follow your
+              device's time zone and include today. Check-ins run from left to right, earliest
+              first. Tap "View check-ins" for exact times.
+            </InfoText>
+          </View>
+        )}
+      </AppCard>
+    </>
+  );
+}
+
 const styles = StyleSheet.create({
-  container: {
-    gap: spacing.lg
-  },
-  inlineButton: {
-    alignSelf: "flex-start",
-    minWidth: 164
-  },
-  metricCell: {
-    width: "48%"
-  },
-  metricsGrid: {
+  label: { ...typography.cardTitle, flexShrink: 1, color: colors.textPrimary },
+  title: { ...typography.sectionTitle, flexShrink: 1, color: colors.textPrimary },
+  choice: { ...typography.body, flexShrink: 1, color: colors.textSecondary },
+  action: { ...typography.bodyStrong, flexShrink: 1, color: colors.primary },
+  menu: { paddingVertical: 0, gap: 0 },
+  row: {
     flexDirection: "row",
-    flexWrap: "wrap",
-    gap: spacing.md,
-    justifyContent: "space-between"
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: spacing.sm,
+    minHeight: 52,
+    paddingVertical: spacing.sm
   },
-  pageHeader: {
-    alignItems: "flex-start",
+  border: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+  helpTitle: { flex: 1 },
+  help: { gap: spacing.sm, paddingBottom: spacing.lg },
+  open: { transform: [{ rotate: "180deg" }] },
+  ranges: {
     flexDirection: "row",
-    gap: spacing.md,
-    justifyContent: "space-between"
-  },
-  pageHeaderCopy: {
-    flex: 1,
-    gap: spacing.xxs
-  },
-  pageSubtitle: {
-    ...typography.body,
-    color: colors.textSecondary
-  },
-  pageTitle: {
-    ...typography.title,
-    color: colors.textPrimary
-  },
-  refreshButton: {
     backgroundColor: colors.surface,
+    borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
-    borderRadius: radius.pill,
-    borderWidth: 1,
+    padding: spacing.xxs,
+    borderRadius: radius.md
+  },
+  range: {
+    flex: 1,
+    minHeight: 44,
     justifyContent: "center",
-    minHeight: 34,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xs
+    borderRadius: radius.md - spacing.xxs
   },
-  refreshButtonDisabled: {
-    opacity: 0.6
-  },
-  refreshButtonText: {
-    ...typography.helper,
-    color: colors.textPrimary,
-    fontWeight: "700"
-  }
+  selected: { backgroundColor: colors.primary },
+  rangeLabel: { ...typography.bodyStrong, textAlign: "center", color: colors.textSecondary },
+  selectedLabel: { color: colors.inverseText }
 });

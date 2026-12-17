@@ -7,7 +7,7 @@ import { isApiError } from "../api/errors";
 // Reload when returning from capture, an edit or a deletion. Cancel stale requests on blur.
 export function useDiaryResource<T>(
   read: (signal: AbortSignal) => Promise<T>,
-  refresh?: { intervalMs: number; while: (value: T) => boolean }
+  refresh?: "onResume" | { intervalMs: number; while: (value: T) => boolean }
 ) {
   const [data, setData] = useState<T>();
   const [failure, setFailure] = useState<"access" | "load" | null>(null);
@@ -35,7 +35,8 @@ export function useDiaryResource<T>(
           setData(value);
           setFailure(null);
           // Schedule only after the previous read completes, while this screen is visible.
-          if (refresh?.while(value)) timer = setTimeout(load, refresh.intervalMs);
+          if (refresh && refresh !== "onResume" && refresh.while(value))
+            timer = setTimeout(load, refresh.intervalMs);
         } catch (error: unknown) {
           if (signal.aborted) return;
           const status = isApiError(error) ? error.status : undefined;

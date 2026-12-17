@@ -1,11 +1,12 @@
 """Version-aware diary contract. Keep the original /moods payload separately compatible."""
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Annotated, Literal, Self
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import (
+    AfterValidator,
     AwareDatetime,
     BaseModel,
     ConfigDict,
@@ -127,6 +128,31 @@ class Correction(Answers):
         if not self.model_fields_set.intersection(Answers.model_fields):
             raise ValueError("Supply at least one field to correct.")
         return self
+
+
+class DiarySummaryRow(BaseModel):
+    """A current observation without notes, context, prompt identifiers or sensor payloads."""
+
+    id: UUID
+    observed_at: Annotated[AwareDatetime, AfterValidator(CheckIn.utc_instant)]
+    local_date: date
+    revision: int
+    schema_version: Literal[0, 1]
+    questionnaire_version: str | None
+    source: Source | Literal["legacy"]
+    pleasantness: Rating | None
+    activation: Rating | None
+    energy: Rating | None
+    stress: Rating | None
+    label_category_key: str | None
+    label_emotion: str | None
+
+
+class DiarySummary(BaseModel):
+    start_date: date
+    end_date: date
+    time_zone: str
+    rows: list[DiarySummaryRow]
 
 
 class DiaryEntry(BaseModel):
