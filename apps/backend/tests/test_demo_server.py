@@ -44,6 +44,13 @@ def test_local_walkthrough_limits_origins_and_methods(
     api.dependency_overrides[get_diary_service] = lambda: diary
     client = TestClient(app, base_url=server.ORIGIN)
     assert client.get("/trends").text == "Synthetic diary"
+    navigation = {
+        "Sec-Fetch-Site": "cross-site",
+        "Sec-Fetch-Mode": "navigate",
+        "Sec-Fetch-Dest": "document",
+    }
+    assert client.get("/diary", headers=navigation).text == "Synthetic diary"
+    assert client.get("/api/diary", headers=navigation).status_code == 403
     assert client.get("/demo-ready").json() == {"demo": True}
     response = client.get("/api/diary")
     assert response.json() == [] and response.headers["cache-control"] == "no-store"

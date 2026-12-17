@@ -120,14 +120,22 @@ def create_app(web: Path = ROOT / "web") -> FastAPI:
     @app.middleware("http")
     async def local_only(request: Request, call_next) -> Response:
         headers = request.headers
+        path = request.scope["path"]
+        # A link from the GitHub guide opens the public shell. Its subsequent
+        # data requests must originate from the local page itself.
+        opening_guide_link = (
+            request.method == "GET"
+            and path in ("/", "/diary")
+            and headers.get("sec-fetch-mode") == "navigate"
+            and headers.get("sec-fetch-dest") == "document"
+        )
         if (
             headers.getlist("host") != [HOST]
             or "authorization" in headers
-            or headers.get("sec-fetch-site") == "cross-site"
+            or (headers.get("sec-fetch-site") == "cross-site" and not opening_guide_link)
             or ("origin" in headers and headers.getlist("origin") != [ORIGIN])
         ):
             return Response(status_code=403)
-        path = request.scope["path"]
         if path.startswith("/api"):
             if not permitted(request.method, path):
                 return Response(status_code=404)
