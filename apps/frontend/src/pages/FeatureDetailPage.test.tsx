@@ -94,22 +94,25 @@ describe("FeatureDetailPage", () => {
     expect(screen.getByText(/without a score/)).toBeTruthy();
     expect(mockedGetFeatureById).toHaveBeenCalledWith(DETAIL_FEATURE.id, expect.anything());
     expect(screen.getByText("Saved from Fitbit")).toBeTruthy();
-    expect(screen.getByText("7h 03m")).toBeTruthy();
+    expect(screen.getByText("7 hr 3 min")).toBeTruthy();
     expect(screen.getByText("4,567 steps")).toBeTruthy();
     expect(screen.getByText("62 bpm resting")).toBeTruthy();
     expect(screen.queryByText("906 kcal")).toBeNull();
-    expect(screen.queryByText("Sleep Efficiency")).toBeNull();
+    expect(screen.queryByText("Sleep efficiency")).toBeNull();
     expect(screen.queryByText("America/New_York")).toBeNull();
 
     await fireEvent.press(screen.getByRole("button", { name: "Sleep", expanded: false }));
-    expect(screen.getByText("Sleep Efficiency")).toBeTruthy();
+    expect(screen.getByText("Sleep efficiency")).toBeTruthy();
     expect(screen.getByText("91%")).toBeTruthy();
     await fireEvent.press(screen.getByRole("button", { name: "Sleep", expanded: true }));
-    expect(screen.queryByText("Sleep Efficiency")).toBeNull();
+    expect(screen.queryByText("Sleep efficiency")).toBeNull();
 
     await fireEvent.press(screen.getByRole("button", { name: "Activity" }));
     expect(screen.getByText("906 kcal")).toBeTruthy();
 
+    await fireEvent.press(screen.getByRole("button", { name: "About the day" }));
+    expect(screen.getByLabelText("Weekday, No")).toBeTruthy();
+    expect(screen.getByLabelText("Day of week, Saturday")).toBeTruthy();
     await fireEvent.press(screen.getByRole("button", { name: "Source and coverage" }));
     expect(screen.getByText("America/New_York")).toBeTruthy();
     expect(screen.getByText("v3.2.1")).toBeTruthy();
@@ -126,7 +129,7 @@ describe("FeatureDetailPage", () => {
     const screen = await render(<FeatureDetailPage {...makeProps(examples.legacy.id)} />);
     expect(await screen.findByText("1,234 steps")).toBeTruthy();
     expect(screen.getByText("72.5 bpm")).toBeTruthy();
-    expect(screen.getByText("7h 08m")).toBeTruthy();
+    expect(screen.getByText("7 hr 8 min")).toBeTruthy();
     await fireEvent.press(screen.getByRole("button", { name: "Heart rate and recovery" }));
     expect(screen.getByText("Average heart rate")).toBeTruthy();
     expect(screen.queryByText(/experimental/i)).toBeNull();

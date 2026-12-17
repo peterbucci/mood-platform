@@ -135,7 +135,7 @@ export const signalDefinitions: readonly Definition[] = [
   {
     key: "sleep-efficiency",
     group: "sleep",
-    label: "Sleep Efficiency",
+    label: "Sleep efficiency",
     ...percent,
     legacy: [
       "sleep.sleep_efficiency_pct",
@@ -372,6 +372,8 @@ function readSignal(definition: SignalDefinition, raw: unknown): SignalReading {
     typeof value === "number" &&
     Number.isFinite(value) &&
     value >= 0 &&
+    observed !== 0 &&
+    field(raw, "coverage") !== 0 &&
     (definition.signal !== "sleep" || value > 0) &&
     (missingReason === null ||
       missingReason === "stale" ||
@@ -434,12 +436,7 @@ function otherReadings(signals: object, reportUnsupported: boolean): SignalReadi
       unit === "%" ? percent : { ...numeric, unit }
     );
     const reading = readSignal(definition, raw);
-    if (
-      typeof reading.value !== "number" ||
-      (unit === "%" && reading.value > 100) ||
-      reading.coverage?.fraction === 0 ||
-      reading.coverage?.observedMinutes === 0
-    ) {
+    if (typeof reading.value !== "number" || (unit === "%" && reading.value > 100)) {
       unsupported = true;
       continue;
     }
@@ -475,6 +472,8 @@ function legacyValue(raw: unknown, definition: Definition, scale: number) {
   if (typeof value !== "number" || !Number.isFinite(value * scale)) return null;
   if (value < 0 && !definition.signed) return null;
   if (definition.format === "percent" && value > 100) return null;
+  if (definition.format === "hour" && (!Number.isInteger(value) || value > 23)) return null;
+  if (definition.format === "weekday" && (!Number.isInteger(value) || value > 7)) return null;
   return value * scale;
 }
 

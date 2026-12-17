@@ -1,5 +1,5 @@
 import { fireEvent, render } from "@testing-library/react-native";
-import { Dimensions } from "react-native";
+import { Dimensions, Platform } from "react-native";
 
 import { apiGet } from "../api/client";
 import { createApiError } from "../api/errors";
@@ -27,6 +27,8 @@ const entry = {
   source: "personal"
 };
 const snapshot = { ...examples.current, entry_id: entry.id, status: "partial" };
+const stepCoverage = "Recorded for 24 of 30 minutes. Activity in the other 6 minutes is unknown.";
+const spokenSteps = `0 steps. ${stepCoverage}`;
 const navigation = { navigate: jest.fn() } as never;
 const route = { key: "detail", name: "DiaryEntry" as const, params: { id: entry.id } };
 const windowSize = Dimensions.get("window");
@@ -66,27 +68,121 @@ function checkOrder(view: Awaited<ReturnType<typeof render>>) {
 it("keeps partial readings separate from answers and shows coverage on demand", async () => {
   get.mockResolvedValueOnce(entry).mockResolvedValueOnce(snapshot);
   const view = await openEntry();
-  expect(await view.findByText(/Some readings are missing/)).toBeTruthy();
+  expect(await view.findAllByText("24 of 30 minutes")).toHaveLength(2);
   checkOrder(view);
   expect(view.getByText("6 / 7")).toBeTruthy();
   expect(view.getByText("0 steps")).toBeTruthy();
   expect(view.getByText("72.5 bpm")).toBeTruthy();
-  expect(view.getByText("7h 08m")).toBeTruthy();
-  expect(view.queryByText(/24 min/)).toBeNull();
+  expect(view.getByText("7 hr 8 min")).toBeTruthy();
+  expect(view.queryByText("Start time")).toBeNull();
   const activity = view.getByRole("button", { name: "Activity", expanded: false });
-  expect(activity.props.accessibilityValue).toEqual({ text: "0 steps" });
+  expect(activity.props.accessibilityValue).toEqual({
+    text: spokenSteps
+  });
+  expect(
+    view.getByRole("button", { name: "Heart rate and recovery" }).props.accessibilityValue.text
+  ).toBe("72.5 beats per minute. Average based on 24 of 30 minutes.");
+  expect(view.getByRole("button", { name: "Sleep" }).props.accessibilityValue.text).toBe(
+    "7 hours 8 minutes"
+  );
   await fireEvent.press(activity);
-  expect(view.getByLabelText("Steps, 0")).toBeTruthy();
-  expect(view.getByText(/Based on 24 minutes/)).toBeTruthy();
+  expect(view.getByLabelText(spokenSteps)).toBeTruthy();
+  expect(view.getByText(stepCoverage)).toBeTruthy();
   await fireEvent.press(view.getByRole("button", { name: "Sleep" }));
   expect(view.getByText(/Last main sleep ended/)).toBeTruthy();
   expect(view.getByRole("button", { name: "Activity", expanded: true })).toBeTruthy();
   await fireEvent.press(view.getByRole("button", { name: "Source and coverage" }));
-  expect(view.getByLabelText("Average heart rate, Wearable · 24 min (80%)")).toBeTruthy();
-  expect(view.getByLabelText("Sleep duration, Wearable · 100%")).toBeTruthy();
+  expect(view.getByLabelText("Average heart rate, Wearable · 24 of 30 minutes")).toBeTruthy();
+  expect(view.getByLabelText("Sleep duration, Wearable · Main sleep recorded")).toBeTruthy();
   expect(view.getByText("Start time")).toBeTruthy();
   expect(view.queryByText(/test-watch|steps_per_observed|predictors|bedtime/)).toBeNull();
   expect(get).toHaveBeenCalledTimes(2);
+});
+
+it("includes the value and incomplete coverage in the accessible name on web", async () => {
+  const platform = jest.replaceProperty(Platform, "OS", "web");
+  try {
+    get.mockResolvedValueOnce(entry).mockResolvedValueOnce(snapshot);
+    const view = await openEntry();
+    const button = await view.findByRole("button", {
+      name: `Activity, ${spokenSteps}`,
+      expanded: false
+    });
+    await fireEvent.press(button);
+    expect(view.getByRole("button", { name: "Activity", expanded: true })).toBeTruthy();
+    expect(view.getByLabelText(spokenSteps)).toBeTruthy();
+  } finally {
+    platform.restore();
+  }
+});
+
+it("keeps old and sparse values visible with the same warning in the summary and details", async () => {
+  get.mockResolvedValueOnce(entry).mockResolvedValueOnce({
+    ...snapshot,
+    signals: {
+      ...snapshot.signals,
+      steps: {
+        ...snapshot.signals.steps,
+        value: 12.7,
+        coverage: 0.1,
+        observed_minutes: 3,
+        missing_reason: "insufficient_coverage"
+      },
+      heart_rate: {
+        ...snapshot.signals.heart_rate,
+        value: 83.219,
+        latest_at: "2026-01-15T09:53:00Z",
+        missing_reason: "stale"
+      }
+    }
+  });
+  const view = await openEntry();
+  expect(await view.findByText("Out of date")).toBeTruthy();
+  expect(view.getByText("83.2 bpm")).toBeTruthy();
+  expect(view.getByText("13 steps")).toBeTruthy();
+  expect(view.getByText("Limited data")).toBeTruthy();
+  const heart = view.getByRole("button", { name: "Heart rate and recovery" });
+  expect(heart.props.accessibilityValue.text).toMatch(
+    /83.2 beats per minute.*24 of 30 minutes.*out of date/
+  );
+  const activity = view.getByRole("button", { name: "Activity" });
+  expect(activity.props.accessibilityValue.text).toMatch(
+    /13 steps.*3 of 30 minutes.*Too few minutes/
+  );
+  await fireEvent.press(heart);
+  await fireEvent.press(activity);
+  expect(
+    view.getByLabelText(/Average heart rate, 83.2 beats per minute.*out of date/)
+  ).toBeTruthy();
+  expect(view.getByLabelText(/13 steps.*3 of 30 minutes.*Too few minutes/)).toBeTruthy();
+  expect(view.queryByText(/insufficient_coverage|stale|missing_reason/)).toBeNull();
+});
+
+it("does not substitute a full period when Health has only a few minutes of data", async () => {
+  get.mockResolvedValueOnce({ status: "demo" }).mockResolvedValueOnce({
+    ...snapshot,
+    signals: {
+      ...snapshot.signals,
+      steps: { ...snapshot.signals.steps, value: 0.25 },
+      heart_rate: { ...snapshot.signals.heart_rate, value: 76.357, source: "private-source" },
+      secret: { unit: "steps", value: 8109 },
+      unknown_reading: { value: 329, unit: "private-unit" }
+    },
+    note: "private note",
+    debug: { key: "raw key" }
+  });
+  const view = await openHealth();
+  await fireEvent.press(await view.findByText("Latest check-in"));
+  expect(await view.findByText("<1 step")).toBeTruthy();
+  expect(view.getByText("76.4 bpm")).toBeTruthy();
+  expect(view.getByRole("button", { name: "Activity" }).props.accessibilityValue.text).toMatch(
+    /less than 1 step.*24 of 30 minutes/
+  );
+  await fireEvent.press(view.getByRole("button", { name: "Other readings" }));
+  await fireEvent.press(view.getByRole("button", { name: "Source and coverage" }));
+  expect(view.getByText("This reading isn’t supported.")).toBeTruthy();
+  expect(view.queryByText(/private|unknown_reading|secret|8109|329|raw key/)).toBeNull();
+  expect(view.queryByLabelText(/private|unknown_reading|secret|8109|329|raw key/)).toBeNull();
 });
 
 it("selects only the latest saved entry on Health and never shows its answers", async () => {
@@ -103,9 +199,14 @@ it("selects only the latest saved entry on Health and never shows its answers", 
   await fireEvent.press(await view.findByRole("button", { name: "Latest check-in" }));
   expect(await view.findByText("0 steps")).toBeTruthy();
   checkOrder(view);
+  expect(view.queryByText(/synthetic note|6 \/ 7|pleasantness|24 of 30 minutes/i)).toBeNull();
+  expect(view.getByRole("button", { name: "Activity" }).props.accessibilityValue.text).toBe(
+    "0 steps"
+  );
+  await fireEvent.press(view.getByRole("button", { name: "Heart rate and recovery" }));
   expect(
-    view.queryByText(/synthetic note|6 \/ 7|pleasantness|Some readings are missing/i)
-  ).toBeNull();
+    view.getByLabelText(/Average heart rate, 72.5 beats per minute.*30 of 30 minutes/)
+  ).toBeTruthy();
   expect(get.mock.calls.map(([path]) => path)).toEqual([
     "/wearables/status",
     "/diary/snapshots/latest"
@@ -139,10 +240,16 @@ it("distinguishes permission gaps and empty readings from zero", async () => {
     entry_id: entry.id
   });
   const view = await openEntry();
-  expect(await view.findByText(/No watch readings were recorded/)).toBeTruthy();
-  expect(view.getAllByText("No reading")).toHaveLength(3);
+  expect(await view.findByText(/No watch readings were available/)).toBeTruthy();
+  expect(view.getByText("No reading")).toBeTruthy();
+  expect(view.getByText("No permission")).toBeTruthy();
+  expect(view.getByText("Not supported")).toBeTruthy();
   await fireEvent.press(view.getByRole("button", { name: "Heart rate and recovery" }));
-  expect(view.getByText(/Permission/)).toBeTruthy();
+  expect(
+    view.getByLabelText(
+      "Average heart rate, No reading. Permission to read this data wasn’t granted."
+    )
+  ).toBeTruthy();
   expect(view.queryByText(/0 steps|0 bpm|0 min/)).toBeNull();
   expect(view.getByText("Correct entry")).toBeEnabled();
 });
@@ -221,7 +328,7 @@ it("puts only safe additional measurements in Other, after known archive groups"
     "Source and coverage"
   ]);
   await fireEvent.press(view.getByRole("button", { name: "Other readings" }));
-  expect(view.getByLabelText("Other reading 1, 32 min")).toBeTruthy();
+  expect(view.getByLabelText("Other reading 1, 32 minutes")).toBeTruthy();
   await fireEvent.press(view.getByRole("button", { name: "Source and coverage" }));
   expect(view.queryByText(/private|light_movement|device|789|experimental/)).toBeNull();
 });
