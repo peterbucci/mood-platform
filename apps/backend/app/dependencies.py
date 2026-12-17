@@ -50,9 +50,16 @@ def get_health_service(
     )
 
 
-def get_diary_service(db_session: Annotated[Session, Depends(get_db_session)]) -> DiaryService:
+def get_diary_service(
+    request: Request, db_session: Annotated[Session, Depends(get_db_session)]
+) -> DiaryService:
     return DiaryService(
-        DiaryRepository(db_session, get_owner_user_id()),
+        DiaryRepository(
+            db_session,
+            get_owner_user_id(),
+            require_grant=getattr(request.state, "wearable_mode", "diary")
+            in ("google_health", "invalid_settings"),
+        ),
         get_settings().FEATURE_EXTRACTOR_VERSION,
     )
 

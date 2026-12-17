@@ -8,6 +8,7 @@ from app.schemas.diary import CheckIn
 from app.schemas.prompts import Instant
 
 Signal = Literal["steps", "heart_rate", "sleep"]
+GOOGLE_WEARABLES_SOURCE = "google-health:google-wearables"
 MissingReason = Literal["gap", "absent", "denied", "unsupported", "stale", "malformed"]
 Identifier = Annotated[str, Field(min_length=1, pattern=r"^\S+$")]
 UNITS = {"steps": "steps", "heart_rate": "bpm", "sleep": "minutes"}

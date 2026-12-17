@@ -23,13 +23,14 @@ class SleepSession(Generic[T]):
     record_id: str
     detail: T
 
-    def eligible(self, cutoff: datetime) -> bool:
+    def eligible(self, cutoff: datetime, availability_cutoff: datetime) -> bool:
         if any(t.utcoffset() is None for t in (self.start_at, self.end_at, self.available_at)):
             return False
         end = self.end_at.astimezone(UTC)
         elapsed = end - self.start_at.astimezone(UTC)
         return (
-            end <= self.available_at.astimezone(UTC) <= cutoff
+            end <= cutoff
+            and end <= self.available_at.astimezone(UTC) <= availability_cutoff
             and isfinite(self.minutes)
             and 0 < self.minutes * 60 <= elapsed.total_seconds()
         )
@@ -50,14 +51,21 @@ class SleepSelection(Generic[T]):
         )
 
 
-def select_sleep(sessions: Iterable[SleepSession[T]], cutoff: datetime) -> SleepSelection[T]:
+def select_sleep(
+    sessions: Iterable[SleepSession[T]],
+    cutoff: datetime,
+    *,
+    availability_cutoff: datetime | None = None,
+) -> SleepSelection[T]:
     """Use the latest UTC end, breaking ties by ascending source and record ID."""
-    if cutoff.utcoffset() is None:
+    as_of = availability_cutoff or cutoff
+    if cutoff.utcoffset() is None or as_of.utcoffset() is None:
         raise ValueError("Use an offset-aware cutoff.")
     cutoff = cutoff.astimezone(UTC)
+    as_of = as_of.astimezone(UTC)
     by_date: dict[date, SleepSession[T]] = {}
     for session in sorted(
-        (s for s in sessions if s.eligible(cutoff)),
+        (s for s in sessions if s.eligible(cutoff, as_of)),
         key=lambda s: (cutoff - s.end_at.astimezone(UTC), s.source, s.record_id),
     ):
         by_date.setdefault(session.end_at.date(), session)

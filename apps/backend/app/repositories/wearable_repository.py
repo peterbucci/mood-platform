@@ -7,13 +7,14 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, aliased
 
 from app.db.models import WearableRevision
-from app.schemas.wearable import WearableQuery, WearableReading
+from app.schemas.wearable import GOOGLE_WEARABLES_SOURCE, WearableQuery, WearableReading
 
 
 class WearableRepository:
-    def __init__(self, session: Session, owner: UUID) -> None:
+    def __init__(self, session: Session, owner: UUID, *, google_only: bool | None = None) -> None:
         self.session = session
         self.owner = owner
+        self.google_only = google_only
 
     def add(self, reading: WearableReading) -> None:
         """Accept a new revision or an identical retry without moving first receipt."""
@@ -63,6 +64,14 @@ class WearableRepository:
             measured.between(query.start, query.end),
             ~superseded,
         )
+        # Never fill a live gap with a fixture, or read previously imported live
+        # records through a local-only snapshot job after a configuration change.
+        if self.google_only is not None:
+            statement = statement.where(
+                row.source == GOOGLE_WEARABLES_SOURCE
+                if self.google_only
+                else row.source != GOOGLE_WEARABLES_SOURCE
+            )
         readings = (
             WearableReading(subject_id=query.subject_id, **record)
             for record in self.session.execute(statement).mappings()

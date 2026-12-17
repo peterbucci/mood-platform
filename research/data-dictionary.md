@@ -1,9 +1,9 @@
 # Research data dictionary
 
-**Draft 0.1.** The [diary contract](../apps/backend/diary.md) defines persistence. The tables here
+**Draft 0.2.** The [diary contract](../apps/backend/diary.md) defines persistence. The tables here
 define the planned private research export. The [prompt timing report](../apps/backend/diary.md#prompt-timing-report)
-provides operational counts and a provisional timing check. Normalized sensor readings and
-the study export pipeline still require implementation.
+provides operational counts and a provisional timing check. The wearable export supplies
+sensor inputs separately. Building and validating the full study dataset remains planned.
 
 The [private rating export](../apps/backend/diary.md#export-selected-ratings) rejects selections
 containing pilot records. It returns the current revision of each selected entry, including
@@ -70,24 +70,48 @@ and holdout evaluation. Never treat a missing row as evidence of a skipped or di
 
 ## Predictors and provenance
 
-For each signal record its source, unit, interval bounds, first availability of that revision,
-support fraction, latest eligible instant, omission reason and extractor version. `fulfilled_at`
-records when a worker completed its snapshot. It cannot establish when a reading was available.
-Never infer zero from missing, stale, denied or unsupported readings.
+Use the private `POST /diary/snapshots/export` response with `format` set to
+`wearable-snapshots-v1` and `default_view` set to `real_time`. Join its `rows` to original
+outcomes within one owner by `entry_id`. Check `revision` for edits and `retrospective`
+for intentional recall. Count each event once, with two views at the same `observed_at` (`t`).
+Both use the `diary-window-v3` extractor. Record the view alongside each prediction.
 
-The [evaluation plan](evaluation.md) allows only time features, eligible past answers and specific
-wearable summaries. Keep identifiers, current answers and context, arbitrary sensor JSON, timing
-after the cutoff, eligibility flags and outcome revisions out of the predictor matrix. Missing
-history and sensor support determine the stated fallback rules.
+| View                               | Receipt deadline (inclusive) | Research use                                                     |
+| ---------------------------------- | ---------------------------- | ---------------------------------------------------------------- |
+| `real_time`                        | `t`                          | Frozen inputs for primary prospective prediction                 |
+| `completed` (`diary-completed-v1`) | `t` plus 24 elapsed hours    | [Sync delay comparison](evaluation.md#effect-of-sync-delay) only |
 
-**Synthetic example.** A 09:55 reading first available at 10:02 cannot contribute to an
-observation begun at 10:00, even if the snapshot finishes at 10:05.
+Keep `extractor_version`, `window_start` and `window_end` fixed. The completed view has a
+separate `completion_version`. For each source record select the highest revision available
+by that view's `availability_cutoff`, then check its measurement time. An identical retry
+retains first receipt. The worker's `finalized_at` can fall after the receipt deadline.
+Neither processing time nor diary upload time can extend it.
+
+Check `status` before reading `signals` or `predictors`. An unfinished or unavailable view
+has no usable inputs. Never substitute the other view or relabel historical snapshots.
+Keep `ineligibility_reason` for auditing. A populated vector alone cannot establish study
+eligibility.
+
+Keep the source, unit, latest measurement (`latest_at`), latest first receipt among contributing
+revisions (`available_at`), coverage and `missing_reason` for each signal. Minute coverage is
+observed minutes divided by 30. Sleep coverage is one for an eligible main session and zero
+otherwise. A measured zero counts. Leave missing, denied or unsupported inputs absent.
+
+Only `steps_per_observed_minute`, `mean_heart_rate_bpm` and `sleep_minutes` may enter the
+wearable vector. Construct time and eligible prior answers separately under the
+[evaluation plan](evaluation.md). Exclude current answers, notes, context, identifiers, raw
+sensor records, coverage, view labels, prompt delivery and sync metadata from model inputs.
+
+**Synthetic example in UTC.** For a 10:00 start, a 09:58 reading first received at 10:04 can
+contribute only to `completed`, subject to the same coverage and freshness checks. A 10:01
+measurement and a correction first received after 10:00 the next day are excluded from both.
 
 ## Private run manifest
 
-Record the protocol, questionnaire, schema, extractor and code versions, environment, input
-fingerprint, owner-scoped event and revision keys, support and exclusion reasons, day assignments,
-folds, preprocessing, feature lists, seeds and frozen model choices. Reject duplicated or
-misaligned IDs, incompatible instruments, overlapping folds and later data. Repeated synthetic
+Record the protocol, questionnaire, schema, export, view, extractor and code versions.
+Include availability cutoffs, finalization times, environment, input fingerprint, owner-scoped
+event and revision keys, support and exclusion reasons, day assignments, folds, preprocessing,
+feature lists, seeds and frozen model choices. Reject duplicated or misaligned IDs, incompatible
+instruments, overlapping folds and data beyond each view's cutoffs. Repeated synthetic
 runs with the same inputs must reproduce the same manifest and scores. Invalidate old manifests
 and derived files after edits or deletions. Store private artifacts outside the checkout.

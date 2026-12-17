@@ -1,6 +1,6 @@
 # Prospective N-of-1 protocol
 
-**Draft 0.1 · Proposed limits pending feasibility · No study data collected**
+**Draft 0.2 · Proposed limits pending feasibility · No study data collected**
 
 ## Launch decision
 
@@ -8,8 +8,8 @@ Complete the [measurement pilot](measurement-pilot.md) and
 [readiness checks](https://github.com/peterbucci/mood-platform/issues/139). Obtain separate
 opt-in for diary prompts and read-only wearable access. Verify owner isolation, withdrawal,
 backup recovery and deletion. Rehearse missed prompts, delayed upload, credential renewal,
-device restart, reconnect, edits and replay with excluded fixtures. Check that later readings
-and changes to the current answers cannot change the predictor vector.
+device restart, reconnect, edits and replay with excluded fixtures. Check that late readings
+leave the real-time vector unchanged and that editing current answers leaves both views intact.
 
 Before collection, date and freeze the protocol, instrument, accepted clock checks, windows,
 candidate models, supported signals, [evaluation rules](../evaluation.md) and privacy plan.
@@ -54,6 +54,22 @@ eligibility and auditing.
   eligible response that had already reached the server by the cutoff. Exclude later corrections.
   On edits or deletion, invalidate affected exports and rebuild from retained revisions. Exclude
   deleted entries from every analysis and history window.
+
+## Watch data received after the check-in
+
+Freeze two [wearable views](../data-dictionary.md#predictors-and-provenance) for the same
+observation. Use `real_time` for the prospective analysis. A revision must have reached the
+server by `observed_at` to qualify. Keep this snapshot fixed even if extraction runs later.
+
+For the separate [sync delay comparison](../evaluation.md#effect-of-sync-delay), allow
+`completed` to use revisions first received through `observed_at` plus 24 elapsed hours.
+An offline upload or worker restart cannot extend that deadline. Keep the same measurement
+windows, freshness checks and original response. Late watch data does not change how the diary
+response was collected. Exclude intentionally retrospective responses from both analyses.
+
+Use only real-time coverage for sufficiency, stopping, model selection and primary claims.
+Waiting for the final watch data adds no prompts or study days. Report the completed comparison
+separately as a sensitivity analysis.
 
 ## Proposed sufficiency and stopping rules
 

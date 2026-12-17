@@ -1,6 +1,6 @@
 """The stored wearable contract. Only SensorPredictors crosses into a model."""
 
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Literal, Self
 
 from pydantic import (
@@ -19,6 +19,8 @@ from app.schemas.prompts import Instant
 from app.schemas.wearable import Identifier, MissingReason
 
 VERSION = "diary-window-v3"
+COMPLETION_VERSION = "diary-completed-v1"
+COMPLETION_WINDOW = timedelta(hours=24)
 WINDOW_MINUTES = 30
 MIN_OBSERVED = 24
 MAX_AGE = timedelta(minutes=5)
@@ -56,6 +58,16 @@ def minute_omission(count: int, latest: datetime, cutoff: datetime) -> Omission 
     return None
 
 
+def completion_as_of(observed_at: datetime, availability_cutoff: datetime) -> datetime:
+    """Check elapsed time in UTC, including across a change of local offset."""
+    if observed_at.utcoffset() is None or availability_cutoff.utcoffset() is None:
+        raise ValueError("Use offset-aware observation and availability cutoffs.")
+    as_of = availability_cutoff.astimezone(UTC)
+    if not timedelta(0) <= as_of - observed_at.astimezone(UTC) <= COMPLETION_WINDOW:
+        raise ValueError("Availability cutoff outside the completion window.")
+    return as_of
+
+
 class _Signal(_Contract):
     source: Identifier | None
     value: Number | None
@@ -64,9 +76,9 @@ class _Signal(_Contract):
     available_at: Instant | None
     missing_reason: Omission | None
 
-    def check_times(self, cutoff: datetime) -> None:
-        if self.available_at is not None and self.available_at > cutoff:
-            raise ValueError("Signal arrived after observation start.")
+    def check_times(self, availability_cutoff: datetime) -> None:
+        if self.available_at is not None and self.available_at > availability_cutoff:
+            raise ValueError("Signal arrived after the snapshot's availability cutoff.")
         if self.value is None:
             if self.missing_reason is None or self.latest_at is not None or self.coverage:
                 raise ValueError("Missing measurements require a reason and zero coverage.")
@@ -83,8 +95,10 @@ class MinuteSignal(_Signal):
     unit: Literal["bpm", "steps"]
     observed_minutes: Annotated[StrictInt, Field(ge=0, le=WINDOW_MINUTES)]
 
-    def check_window(self, start: datetime, end: datetime, cutoff: datetime) -> None:
-        self.check_times(cutoff)
+    def check_window(
+        self, start: datetime, end: datetime, cutoff: datetime, availability_cutoff: datetime
+    ) -> None:
+        self.check_times(availability_cutoff)
         if self.coverage != self.observed_minutes / WINDOW_MINUTES:
             raise ValueError("Minute coverage does not match the count.")
         if self.latest_at is None:
@@ -109,14 +123,14 @@ class SleepSignal(_Signal):
     time_zone: Annotated[str, AfterValidator(CheckIn.valid_zone)] | None
     bedtime: Bedtime
 
-    def check_window(self, cutoff: datetime) -> None:
-        self.check_times(cutoff)
+    def check_window(self, cutoff: datetime, availability_cutoff: datetime) -> None:
+        self.check_times(availability_cutoff)
         if self.value is not None and (
             self.value <= 0
             or self.coverage != 1
             or self.missing_reason is not None
             or self.latest_at is None
-            or self.latest_at <= cutoff - timedelta(days=1)
+            or not cutoff - timedelta(days=1) < self.latest_at <= cutoff
             or self.time_zone is None
             or self.wake_date is None
         ):
@@ -145,7 +159,7 @@ class Signals(_Contract):
         )
 
 
-class PredictorSnapshot(_Contract):
+class _Snapshot(_Contract):
     extractor_version: Literal["diary-window-v3"]
     cutoff: Instant
     window_start: Instant
@@ -161,8 +175,7 @@ class PredictorSnapshot(_Contract):
     def _numeric_only(self, value: SensorPredictors) -> dict[str, float]:
         return value.model_dump(exclude_none=True)
 
-    @model_validator(mode="after")
-    def consistent(self) -> Self:
+    def _consistent(self, availability_cutoff: datetime) -> Self:
         end = self.cutoff.replace(second=0, microsecond=0)
         if self.window_end != end or self.window_start != end - timedelta(minutes=WINDOW_MINUTES):
             raise ValueError("Unexpected observation window.")
@@ -170,8 +183,10 @@ class PredictorSnapshot(_Contract):
         if s.steps.unit != "steps" or s.heart_rate.unit != "bpm":
             raise ValueError("Signal units do not match the definition.")
         for signal in (s.steps, s.heart_rate):
-            signal.check_window(self.window_start, self.window_end, self.cutoff)
-        s.sleep.check_window(self.cutoff)
+            signal.check_window(
+                self.window_start, self.window_end, self.cutoff, availability_cutoff
+            )
+        s.sleep.check_window(self.cutoff, availability_cutoff)
         empty = all(item.value is None for item in (s.steps, s.heart_rate, s.sleep))
         if empty != (self.missing_reason == "no_measurements"):
             raise ValueError("Inconsistent missing-data status.")
@@ -189,3 +204,22 @@ class PredictorSnapshot(_Contract):
     def check_observation(self, cutoff: datetime, retrospective: bool) -> None:
         if self.cutoff != cutoff or retrospective != (self.ineligibility_reason == "retrospective"):
             raise ValueError("Snapshot does not match this observation.")
+
+
+class PredictorSnapshot(_Snapshot):
+    """The prospective vector is restricted to knowledge at observation start."""
+
+    @model_validator(mode="after")
+    def consistent(self) -> Self:
+        return self._consistent(self.cutoff)
+
+
+class CompletedPredictorSnapshot(_Snapshot):
+    """A distinct contract so a later view cannot validate as a prospective one."""
+
+    completion_version: Literal["diary-completed-v1"]
+    availability_cutoff: Instant
+
+    @model_validator(mode="after")
+    def consistent(self) -> Self:
+        return self._consistent(completion_as_of(self.cutoff, self.availability_cutoff))

@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from app.dependencies import get_diary_service
 from app.schemas.diary import CheckIn, Correction, DiaryEntry
-from app.schemas.diary_snapshot import DiarySnapshot
+from app.schemas.diary_snapshot import DiarySnapshot, SnapshotExport, SnapshotPair
 from app.schemas.pilot import PilotExport, PilotStatus, StartPilot
 from app.schemas.prompts import PromptReceipt, PromptReport, PromptSync
 from app.schemas.rating_export import RatingExport, RatingSelection
@@ -63,6 +63,12 @@ def latest_snapshot(diary: Diary) -> DiarySnapshot | None:
     return diary.latest_snapshot()
 
 
+@router.post("/snapshots/export")
+def export_snapshots(selection: RatingSelection, diary: Diary) -> SnapshotExport:
+    """Export selected sensor views separately from ratings, notes and provider identifiers."""
+    return diary.export_snapshots(selection.entry_ids)
+
+
 @router.get("/{entry_id}")
 def detail(entry_id: UUID, diary: Diary) -> DiaryEntry:
     return diary.get(entry_id)
@@ -72,6 +78,12 @@ def detail(entry_id: UUID, diary: Diary) -> DiaryEntry:
 def snapshot(entry_id: UUID, diary: Diary) -> DiarySnapshot:
     """Read the stored wearable measurements for this check-in without triggering a sync."""
     return diary.snapshot(entry_id)
+
+
+@router.get("/{entry_id}/snapshots")
+def snapshots(entry_id: UUID, diary: Diary) -> SnapshotPair:
+    """Compare readings available at check-in with the separately finalized follow-up."""
+    return diary.snapshots(entry_id)
 
 
 @router.patch("/{entry_id}")
