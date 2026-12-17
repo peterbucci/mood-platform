@@ -580,6 +580,8 @@ class GoogleHealthConnection(Base):
         sa.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
     )
     status: Mapped[str] = mapped_column(sa.Text, server_default=sa.text("'disconnected'"))
+    # Identifies the consent, not the access token, so a refresh keeps the same ID.
+    grant_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     granted: Mapped[list[str]] = mapped_column(
         ARRAY(sa.Text), server_default=sa.text("'{}'::text[]")
     )
@@ -590,6 +592,39 @@ class GoogleHealthConnection(Base):
     state_digest: Mapped[str | None] = mapped_column(sa.Text)
     verifier_encrypted: Mapped[str | None] = mapped_column(sa.Text)
     state_expires_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+
+
+class WearableSyncState(Base):
+    """Last attempt and committed high-water mark, independent of diary entries."""
+
+    __tablename__ = "wearable_sync_states"
+    __table_args__ = (
+        sa.CheckConstraint(
+            "signal IN ('steps', 'heart_rate', 'sleep')", name="ck_wearable_sync_signal"
+        ),
+        sa.CheckConstraint(
+            "status IN ('ok', 'absent', 'unsupported', 'denied', 'error')",
+            name="ck_wearable_sync_status",
+        ),
+        sa.CheckConstraint(
+            "(through IS NULL) = (last_success_at IS NULL)"
+            " AND (status NOT IN ('ok', 'absent') OR through IS NOT NULL)"
+            " AND through <= last_success_at AND last_success_at <= last_attempt_at"
+            " AND (latest_reading_at IS NULL OR through IS NOT NULL)"
+            " AND latest_reading_at <= through",
+            name="ck_wearable_sync_times",
+        ),
+    )
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        sa.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    signal: Mapped[str] = mapped_column(sa.Text, primary_key=True)
+    status: Mapped[str] = mapped_column(sa.Text)
+    through: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    last_attempt_at: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True))
+    last_success_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    latest_reading_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
 
 
 class WearableRevision(Base):

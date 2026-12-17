@@ -12,6 +12,7 @@ from sqlalchemy.exc import ArgumentError
 from app.db.demo import is_demo_database
 from app.db.session import get_database_url_from_env
 from app.middleware.owner import GOOGLE_CALLBACK_PATH, valid_owner_key
+from app.schemas.diary import CheckIn
 from app.services.encryption_service import EncryptionService, EncryptionServiceConfigurationError
 from app.services.mood_entry_service import get_owner_user_id
 
@@ -67,6 +68,17 @@ def _valid_redirect(uri: str) -> bool:
 
 def _google_errors() -> list[str]:
     errors = []
+    sync = os.getenv("GOOGLE_HEALTH_SYNC", "false").strip().lower()
+    if sync not in {"true", "false"}:
+        errors.append("Set GOOGLE_HEALTH_SYNC to true or false.")
+    if sync == "true":
+        try:
+            zone = os.getenv("GOOGLE_HEALTH_TIME_ZONE", "UTC").strip()
+            if len(zone) > 100:
+                raise ValueError()
+            CheckIn.valid_zone(zone)
+        except (ValueError, OSError):
+            errors.append("Set GOOGLE_HEALTH_TIME_ZONE to a valid IANA time zone.")
     for name in ("GOOGLE_HEALTH_CLIENT_ID", "GOOGLE_HEALTH_CLIENT_SECRET"):
         if not re.fullmatch(r"[!-~]+", os.getenv(name, "")):
             errors.append(f"Set {name} to a nonempty OAuth credential without whitespace.")

@@ -1,9 +1,8 @@
 # Connect Google Health
 
-This release lets the diary owner grant and remove access. **It doesn't import watch
-readings yet.** [Import work](https://github.com/peterbucci/mood-platform/issues/132)
-is separate. A Fitbit Sense 2 stays paired with its usual phone app. Choose the Google
-account that holds its readings. You don't need to pair the watch with the diary.
+The diary owner can grant and remove access. **Imports are off by default.** Keep
+`GOOGLE_HEALTH_SYNC=false` during setup and consent checks. A Fitbit Sense 2 stays
+paired with its usual phone app. Choose the Google account that holds its readings. You don't need to pair the watch with the diary.
 
 ## Prepare the server
 
@@ -24,7 +23,7 @@ account that holds its readings. You don't need to pair the watch with the diary
    and monitoring layers. Log only method, path and result. Check with a harmless synthetic
    query first. Never save authorization links, callback URLs with parameters, codes,
    tokens or keys in logs, screenshots, tickets or test reports.
-5. Apply [migrations](README.md#database--migrations) through `20261216_000024` on an isolated
+5. Apply [migrations](README.md#database--migrations) through `20261216_000025` on an isolated
    non-demo database. Set `WEARABLE_MODE=google_health` and the [private server fields](README.md#startup-configuration)
    with this client and redirect URI. Preserve existing encryption keys. Restart the API
    and worker. Only the API base URL belongs in Expo. [Enroll the phone](owner-access.md#enroll-a-device).
@@ -140,13 +139,59 @@ doesn't extend that period.
 3. In a separate test cycle, let a grant expire. Confirm **Reconnect needed** when expiry
    is detected, then choose **Reconnect Google Health** and verify recovery. Repeat after
    withdrawing access in Google Account. A local status check cannot prove that Google
-   still accepts the grant. Validate actual refresh and resumed reads once import is available.
+   still accepts the grant. Validate actual refresh and resumed reads in the live sync test below.
 4. Record dates, build, device type and pass/fail outcomes only. **Hold a watch-data pilot**
    until the live checks pass, the owner can handle renewal and gaps, and applicable Google
    verification requirements are met. If renewal fails, continue diary-only and treat
    missing readings as unavailable.
 
+## Try a live sync
+
+This opt-in smoke test stores real measurements in the owner's private diary database.
+Complete the phone consent checks first. Keep previous entries, the owner ID and the encryption
+key. Use the same Google account for this diary. Do not run this against a shared database,
+a public demo or CI. Live verification is still pending.
+
+1. Confirm the intended watch has synced with Google Health recently. In **Settings**
+   open **Watch connection**, tap **Refresh status** and verify the chosen categories.
+   Stop the temporary callback tunnel after consent. Ordinary imports need no public URL.
+2. Set `GOOGLE_HEALTH_TIME_ZONE` to the owner's IANA zone, for example `America/New_York`,
+   in the private root `.env`. Google provides offsets, so the configured zone determines
+   local sleep dates. Keep the zone consistent during the test. Travel across time zones
+   needs separate review. Set `GOOGLE_HEALTH_SYNC=true` and keep `WEARABLE_MODE=google_health`.
+3. From the repository root, run `python scripts/start_local.py --phone` with the enrolled
+   USB phone. This rebuilds the backend, upgrades the schema, starts the worker and opens Expo.
+   For a running phone session use `python scripts/start_local.py --backend-only` and reload
+   the updated app. The pre-consent command expects no grant and is unsuitable here.
+4. Leave the diary idle. After the first worker pass, tap **Refresh status** and expand
+   **Sync details**. Verify each granted category separately against the watch app.
+   Look for both a successful sync and a plausible latest measurement. An empty response
+   alone does not verify import. Denied categories must show no times.
+5. Let a second scheduled pass complete. Reopen the app and verify updated sync times
+   without submitting a check-in. Check that sync continues after an access token refresh.
+   For watch summaries on new check-ins, enable the [stored extractor](README.md#diary-worker)
+   separately. Old snapshots stay fixed. Record only build, device type and pass/fail.
+6. To pause imports, set `GOOGLE_HEALTH_SYNC=false` and restart both services. A pause
+   preserves stored readings and authorization. Use **Disconnect** to withdraw access.
+
+The worker polls for due work every minute. Each signal is due 15 minutes after its last
+attempt. The first request covers 24 hours of steps and heart rate and ten days of sleep.
+Later requests advance by up to a day, overlapping six hours for steps and heart rate
+and two days for sleep. Corrections older than the overlap can be missed. The
+[Google Health v4 reconcile endpoint](https://developers.google.com/health/reference/rest/v4/users.dataTypes.dataPoints/reconcile)
+is restricted to the Google wearables family. Manually edited and unfinished sleep logs
+are excluded. The source identifies the device family only.
+
+Each page gets up to three attempts for transient errors, with bounded backoff. A failed or
+cancelled window cannot advance a successful checkpoint. Gaps remain missing. An explicit
+on-wrist step interval with an omitted count represents [zero steps](https://developers.google.com/health/data-types/steps).
+The sync status is separate from data eligibility for an individual check-in.
+
 ## Roll back
+
+To roll back the software, pause imports first. Keep the upgraded schema when restoring
+the previous application build. Revision `20261216_000025` refuses a downgrade that would
+discard a checkpoint or a grant ID. Preserve the database and its history.
 
 Before the first grant, stop the relay with Ctrl+C, set `WEARABLE_MODE=diary` in the
 private root `.env` and run `python scripts/start_local.py --backend-only`. Keep the

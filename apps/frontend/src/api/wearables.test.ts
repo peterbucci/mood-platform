@@ -44,8 +44,54 @@ describe("wearable status", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  const partial = { google_health: true, status: "partial", granted: ["steps"] };
+  const denied = { status: "denied" };
+  const synced = {
+    status: "ok",
+    last_success_at: "2026-12-16T18:00:00.123456Z",
+    latest_reading_at: "2026-12-16T12:59:00-05:00"
+  };
+
+  it("keeps only sync times for allowed readings and no raw provider fields", async () => {
+    const sync = {
+      steps: { ...synced, payload: "private" },
+      heart_rate: { ...denied, latest_reading_at: synced.latest_reading_at },
+      sleep: denied,
+      other: { status: "private" }
+    };
+    fetchMock.mockResolvedValue({
+      ok: true,
+      status: 200,
+      text: async () => JSON.stringify({ ...partial, sync })
+    });
+    expect(await getWearableStatus(new AbortController().signal)).toEqual({
+      ...partial,
+      sync: { steps: synced, heart_rate: denied, sleep: denied }
+    });
+  });
+
   it.each([
     null,
+    { ...partial, sync: {} },
+    { ...partial, sync: { steps: synced, heart_rate: synced, sleep: denied } },
+    { ...partial, sync: { steps: { status: "unknown" }, heart_rate: denied, sleep: denied } },
+    {
+      ...partial,
+      sync: {
+        steps: { ...synced, last_success_at: "yesterday" },
+        heart_rate: denied,
+        sleep: denied
+      }
+    },
+    {
+      ...partial,
+      sync: {
+        steps: { ...synced, latest_reading_at: "2026-12-16T17:00:00" },
+        heart_rate: denied,
+        sleep: denied
+      }
+    },
+    { status: "demo", sync: { steps: synced, heart_rate: denied, sleep: denied } },
     { connected: true },
     { status: "unrecognized" },
     { status: "disconnected", google_health: "true", granted: [] },

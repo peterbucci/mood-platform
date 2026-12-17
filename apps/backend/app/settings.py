@@ -28,6 +28,8 @@ class ProviderConfigurationError(RuntimeError):
 @dataclass(frozen=True)
 class Settings:
     FEATURE_EXTRACTOR_VERSION: str = DEFAULT_FEATURE_EXTRACTOR_VERSION
+    GOOGLE_HEALTH_SYNC: bool = False
+    GOOGLE_HEALTH_TIME_ZONE: str = "UTC"
     APP_SECRET_ENCRYPTION_KEY: str = ""
     FITBIT_CLIENT_ID: str = ""
     FITBIT_CLIENT_SECRET: str = ""
@@ -164,6 +166,8 @@ def get_settings() -> Settings:
 
     return Settings(
         FEATURE_EXTRACTOR_VERSION=configured_version,
+        GOOGLE_HEALTH_SYNC=os.getenv("GOOGLE_HEALTH_SYNC", "false").strip().lower() == "true",
+        GOOGLE_HEALTH_TIME_ZONE=os.getenv("GOOGLE_HEALTH_TIME_ZONE", "UTC").strip(),
         APP_SECRET_ENCRYPTION_KEY=os.getenv("APP_SECRET_ENCRYPTION_KEY", "").strip(),
         FITBIT_CLIENT_ID=os.getenv("FITBIT_CLIENT_ID", "").strip(),
         FITBIT_CLIENT_SECRET=os.getenv("FITBIT_CLIENT_SECRET", "").strip(),

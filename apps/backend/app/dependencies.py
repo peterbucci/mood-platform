@@ -1,4 +1,3 @@
-import os
 from typing import Annotated
 
 from fastapi import Depends, Request
@@ -95,11 +94,7 @@ def get_request_feature_delete_repository(
 
 
 def get_google_health_provider() -> GoogleHealthProvider:
-    return GoogleHealthProvider(
-        os.environ["GOOGLE_HEALTH_CLIENT_ID"],
-        os.environ["GOOGLE_HEALTH_CLIENT_SECRET"],
-        os.environ["GOOGLE_HEALTH_REDIRECT_URI"],
-    )
+    return GoogleHealthProvider.from_environment()
 
 
 def get_google_health_service(

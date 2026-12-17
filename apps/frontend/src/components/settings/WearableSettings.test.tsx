@@ -3,6 +3,7 @@ import { AppState, Dimensions, Linking, Platform } from "react-native";
 
 import { apiGet, apiPost } from "../../api/client";
 import { createApiError } from "../../api/errors";
+import { formatTimestamp } from "../../utils/featureFormatting";
 import WearableSettings from "./WearableSettings";
 
 jest.mock("@react-navigation/native", () => ({
@@ -33,6 +34,54 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
+it("explains automatic imports before consent without exposing previous sync details", async () => {
+  const denied = { status: "denied" };
+  get.mockResolvedValue({
+    ...disconnected,
+    sync: { steps: denied, heart_rate: denied, sleep: denied }
+  });
+  const screen = await render(<WearableSettings initiallyOpen />);
+  expect(await screen.findByText(/read-only.*will sync automatically/)).toBeTruthy();
+  expect(screen.queryByText(/Sync details|Automatic sync is off/)).toBeNull();
+  expect(post).not.toHaveBeenCalled();
+});
+
+it("shows per-reading times separately from sync times and refreshes only local status", async () => {
+  const pending = { status: "pending" };
+  const last_success_at = "2026-12-16T17:20:00Z";
+  const latest_reading_at = "2026-12-16T17:17:00Z";
+  get
+    .mockResolvedValueOnce({
+      ...connected,
+      sync: { steps: pending, heart_rate: pending, sleep: pending }
+    })
+    .mockResolvedValue({
+      ...connected,
+      sync: {
+        steps: { status: "ok", last_success_at, latest_reading_at },
+        heart_rate: { status: "error", last_success_at: "2026-12-16T17:10:00Z" },
+        sleep: { status: "stale", last_success_at, latest_reading_at: "2026-12-12T07:00:00Z" }
+      }
+    });
+  const screen = await render(<WearableSettings initiallyOpen />);
+  expect(await screen.findByText("Waiting for first sync")).toBeTruthy();
+  expect(screen.queryByText(/Automatic sync is off/)).toBeNull();
+  await fireEvent.press(screen.getByText("Refresh status"));
+  expect(await screen.findByText("1 of 3 up to date")).toBeTruthy();
+  expect(screen.queryByText(/Latest reading/)).toBeNull();
+  await fireEvent.press(screen.getByText("Sync details"));
+  expect(
+    screen.getByLabelText(
+      `Steps, Up to date. Last successful sync ${formatTimestamp(last_success_at)}\nLatest reading ${formatTimestamp(latest_reading_at)}`
+    )
+  ).toBeTruthy();
+  expect(screen.getByLabelText(/Heart rate, Sync failed.*Last successful sync/)).toBeTruthy();
+  expect(screen.getByLabelText(/Sleep, Out of date/)).toBeTruthy();
+  expect(get).toHaveBeenCalledTimes(2);
+  expect(get).toHaveBeenLastCalledWith("/wearables/status", { signal: expect.any(AbortSignal) });
+  expect(post).not.toHaveBeenCalled();
+});
+
 it("explains read access before opening the system browser, then rechecks on return", async () => {
   const events = jest.spyOn(AppState, "addEventListener").mockReturnValue({ remove: jest.fn() });
   const screen = await render(<WearableSettings />);
@@ -41,7 +90,7 @@ it("explains read access before opening the system browser, then rechecks on ret
   await fireEvent.press(screen.getByText("Watch connection"));
   expect(
     screen.getByText(
-      /check-ins.*read-only.*activity and fitness.*steps.*health metrics.*heart rate.*sleep.*Choose.*disconnect.*can’t import/
+      /check-ins.*read-only.*activity and fitness.*steps.*health metrics.*heart rate.*sleep.*Choose.*disconnect.*Automatic sync is off/
     )
   ).toBeTruthy();
   expect(post).not.toHaveBeenCalled();
@@ -83,7 +132,9 @@ it.each([
     expect(Linking.openURL).toHaveBeenCalledWith(url);
     await fireEvent.press(screen.getByText("Refresh status"));
     expect(await screen.findByText("Connected to Google Health")).toBeTruthy();
-    expect(screen.getByText(/read steps, heart rate and sleep.*can’t import/)).toBeTruthy();
+    expect(
+      screen.getByText(/read steps, heart rate and sleep.*Automatic sync is off/)
+    ).toBeTruthy();
     expect(screen.queryByText(action)).toBeNull();
   }
 );

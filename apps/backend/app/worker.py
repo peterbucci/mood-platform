@@ -9,7 +9,7 @@ import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from threading import Thread
+from threading import Event, Thread
 from typing import Any, TypeVar
 
 from sqlalchemy import create_engine
@@ -19,8 +19,11 @@ from app.db.session import get_database_url_from_env
 from app.repositories.diary_repository import DiaryRepository
 from app.repositories.wearable_repository import WearableRepository
 from app.schemas.predictors import VERSION, PredictorSnapshot
+from app.services.encryption_service import build_encryption_service
 from app.services.features.snapshot import SUPPORTED_VERSIONS, build_snapshot
+from app.services.google_health_provider import GoogleHealthProvider
 from app.services.mood_entry_service import get_owner_user_id
+from app.services.wearable_sync import WearableSync
 from app.services.worker_runtime import WorkerRuntime
 from app.settings import ProviderConfigurationError, get_settings
 from app.startup import validate_startup
@@ -200,6 +203,7 @@ def run_worker(
     health_host: str = DEFAULT_WORKER_HEALTH_HOST,
     health_port: int = DEFAULT_WORKER_HEALTH_PORT,
     diary_extractor: DiaryExtractor | None = None,
+    sync: WearableSync | None = None,
 ) -> None:
     def run_once() -> int:
         nonlocal diary_extractor
@@ -228,8 +232,14 @@ def run_worker(
         port=health_port,
     )
 
+    stop = Event()
+    sync_thread = (
+        Thread(target=sync.run_forever, args=(stop,), name="wearable-sync") if sync else None
+    )
+
     def _handle_signal(signum: int, _frame: Any) -> None:
         logger.info("Received signal %s. Worker will shut down after in-flight iteration.", signum)
+        stop.set()
         runtime.request_shutdown()
 
     signal.signal(signal.SIGTERM, _handle_signal)
@@ -238,10 +248,15 @@ def run_worker(
     logger.info("Starting diary worker loop.")
     health_server.start()
     try:
+        if sync_thread:
+            sync_thread.start()
         runtime.run_forever()
-        logger.info("Diary worker exited cleanly.")
     finally:
+        stop.set()
+        if sync_thread and sync_thread.is_alive():
+            sync_thread.join()
         health_server.stop()
+    logger.info("Diary worker exited cleanly.")
 
 
 Number = TypeVar("Number", int, float)
@@ -286,11 +301,25 @@ def main() -> int:
         level=level,
         format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
     )
-    validate_startup(require_owner_key=False)
+    mode = validate_startup(require_owner_key=False)
     session_factory = build_session_factory()
-    version = get_settings().FEATURE_EXTRACTOR_VERSION
+    settings = get_settings()
+    version = settings.FEATURE_EXTRACTOR_VERSION
+    sync = None
+    if mode == "google_health" and settings.GOOGLE_HEALTH_SYNC:
+        # Even DEBUG diagnostics must not include HTTP queries or headers.
+        for name in ("httpx", "httpcore"):
+            logging.getLogger(name).setLevel(logging.WARNING)
+        sync = WearableSync(
+            session_factory,
+            get_owner_user_id(),
+            GoogleHealthProvider.from_environment(),
+            build_encryption_service(settings.APP_SECRET_ENCRYPTION_KEY),
+            time_zone=settings.GOOGLE_HEALTH_TIME_ZONE,
+        )
     run_worker(
         session_factory=session_factory,
+        sync=sync,
         diary_extractor=(
             stored_window_extractor(session_factory, version=version)
             if version in SUPPORTED_VERSIONS
