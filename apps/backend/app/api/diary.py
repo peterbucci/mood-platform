@@ -1,11 +1,12 @@
 from collections.abc import Generator
-from typing import Annotated
+from datetime import date
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from app.dependencies import get_diary_service
-from app.schemas.diary import CheckIn, Correction, DiaryEntry
+from app.schemas.diary import CheckIn, Correction, DiaryEntry, DiarySummary
 from app.schemas.diary_snapshot import DiarySnapshot, SnapshotExport, SnapshotPair, WatchReadings
 from app.schemas.pilot import PilotExport, PilotStatus, StartPilot
 from app.schemas.prompts import PromptReceipt, PromptReport, PromptSync
@@ -14,6 +15,7 @@ from app.services.diary_service import (
     DiaryConflict,
     DiaryService,
     InvalidCorrection,
+    InvalidSummaryRange,
     MissingEntry,
     QuestionnaireUnavailable,
 )
@@ -27,7 +29,7 @@ def diary_errors() -> Generator[None]:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except (DiaryConflict, PilotConflict) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
-    except InvalidCorrection as exc:
+    except (InvalidCorrection, InvalidSummaryRange) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except QuestionnaireUnavailable as exc:
         raise HTTPException(
@@ -49,6 +51,21 @@ def history(
     diary: Diary, limit: int = Query(20, ge=1, le=100), offset: int = Query(0, ge=0)
 ) -> list[DiaryEntry]:
     return diary.history(limit, offset)
+
+
+@router.get("/summary")
+def summary(
+    diary: Diary,
+    end_date: Annotated[str, Query(pattern=r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")],
+    days: Literal["7", "14", "30"],
+    time_zone: Annotated[str, Query(min_length=1, max_length=100)],
+) -> DiarySummary:
+    """Return all synced observations in the requested zone through end_date inclusive."""
+    try:
+        last = date.fromisoformat(end_date)
+    except ValueError as exc:
+        raise InvalidSummaryRange("Use a valid YYYY-MM-DD date.") from exc
+    return diary.summary(end_date=last, days=int(days), time_zone=time_zone)
 
 
 @router.post("/ratings/export")

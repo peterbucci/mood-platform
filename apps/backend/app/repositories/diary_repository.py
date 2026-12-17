@@ -65,6 +65,31 @@ class DiaryRepository:
             .offset(offset)
         ).all()
 
+    def summary_rows(self, start: datetime, end: datetime) -> Sequence[sa.RowMapping]:
+        """Read current revisions in event order using the owner and entry_at index."""
+        e, q = MoodEntry, QuestionnaireVersion
+        query = (
+            sa.select(
+                e.id,
+                e.entry_at.label("observed_at"),
+                e.revision,
+                e.schema_version,
+                e.questionnaire_version,
+                q.definition_sha256,
+                sa.func.coalesce(e.source, "legacy").label("source"),
+                e.pleasantness,
+                e.activation,
+                e.energy,
+                e.stress,
+                e.label_category_key,
+                e.label_emotion,
+            )
+            .outerjoin(q, q.version == e.questionnaire_version)
+            .where(e.user_id == self.owner, e.entry_at >= start, e.entry_at < end)
+            .order_by(e.entry_at, e.id)
+        )
+        return self.session.execute(query).mappings().all()
+
     def latest_diary_entry_id(self) -> UUID | None:
         """Select by check-in time, regardless of snapshot presence or completion."""
         e = MoodEntry

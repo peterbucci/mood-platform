@@ -134,18 +134,20 @@ Old Requests and Features preferences fall back to Diary. Their links still open
 history. When Check in opens first, Diary sits underneath it in the navigation stack.
 Returning from the background keeps the current screen and draft.
 
-Trends reads up to seven of the most recent synced entries and keeps only those using the
-current questionnaire. It shows one rating at a time and computes no aggregates. Diary and Health
+Trends uses the [diary summary](../apps/backend/diary.md#diary-summary) for the last 7, 14 or
+30 local dates. A single query returns all synced entries for the owner in event order.
+The chart shows one rating at a time from the current questionnaire. Other versions remain
+unscored on that chart. A range change or lost focus cancels an outstanding read. Returning
+to the page or app and syncing pending check-ins refresh the selected period. Diary and Health
 load [watch readings](../apps/backend/diary.md#watch-readings-in-the-app) on demand. Diary uses
 the selected entry ID. Health requests the latest check-in without fetching the answers.
 The server checks each result against its receipt cutoff and the original measurement window.
 Opening a reading or checking watch status never starts a provider sync. Health keeps earlier
 Fitbit readings and requests read-only. Historical categories stay unscored.
 
-The planned [diary summaries](https://github.com/peterbucci/mood-platform/issues/133) and
-[date-range trends](https://github.com/peterbucci/mood-platform/issues/134) will use diary events
-over the requested local dates. Use a bounded number of queries. Keep sensor lookups out of
-the history list. Show four independent trends with missingness and counts.
+The planned [coverage view](https://github.com/peterbucci/mood-platform/issues/134) will
+show separate counts and missingness for the four ratings. Keep sensor lookups out of the
+history list.
 
 The [draft research plan](../research/README.md) tracks [#136](https://github.com/peterbucci/mood-platform/issues/136).
 Keep the instrument in `questionnaires/`, the feasibility and prospective plans in `protocols/`,
@@ -181,9 +183,9 @@ They are static findings. Measure runtime effects before claiming improvements.
    different paths. Lock down parity with fixtures, then converge on timestamp-aware helpers.
    Preserve historical extractor versions for replay.
 3. **Reduce repeated work.** The baseline polled the request queue and fetched snapshots
-   to recover labels. The current app loads historical requests without polling. Use compact
-   diary summaries for [#133](https://github.com/peterbucci/mood-platform/issues/133), test query
-   counts against increasing history sizes and check dense months with more than 100 entries.
+   to recover labels. The current app loads historical requests without polling. The
+   [summary regression test](../apps/backend/tests/test_diary_summary.py) checks query
+   counts against increasing history sizes and dense months with more than 100 entries.
 4. **Prune with evidence.** The production import graph from the Expo entry point misses the
    dashboard copies of `FeatureMetadataCard`, `FeatureSectionCard` and `FeatureValueRow`. The detail
    page uses the corresponding files in `components/features/`. Review `mood/MoodLabelCard.tsx`

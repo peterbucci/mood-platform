@@ -1,5 +1,5 @@
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -8,7 +8,14 @@ from pydantic import ValidationError
 from app import questionnaires
 from app.db.models import DiaryPrompt, MoodEntry
 from app.repositories.diary_repository import DiaryRepository
-from app.schemas.diary import Answers, CheckIn, Correction, DiaryEntry
+from app.schemas.diary import (
+    Answers,
+    CheckIn,
+    Correction,
+    DiaryEntry,
+    DiarySummary,
+    DiarySummaryRow,
+)
 from app.schemas.diary_snapshot import (
     DiarySnapshot,
     DisplaySignals,
@@ -35,6 +42,10 @@ class DiaryConflict(Exception):
 
 
 class InvalidCorrection(Exception):
+    pass
+
+
+class InvalidSummaryRange(ValueError):
     pass
 
 
@@ -113,11 +124,14 @@ class DiaryService:
             raise MissingEntry("Diary entry not found.")
         return row
 
-    def _releases(self, versions: set[str]) -> dict[str, questionnaires.Questionnaire]:
+    def _releases(
+        self, versions: set[str], *, hashes: dict[str, str] | None = None
+    ) -> dict[str, questionnaires.Questionnaire]:
         """Verify once per batch, never substitute a different release for a missing one."""
         if not versions:
             return {}
-        hashes = self.repo.questionnaire_hashes(versions)
+        if hashes is None:
+            hashes = self.repo.questionnaire_hashes(versions)
         try:
             releases = {v: questionnaires.registry.resolve(v) for v in versions}
         except ValueError as exc:
@@ -202,6 +216,35 @@ class DiaryService:
         rows = self.repo.history(limit, offset)
         releases = self._releases({v for row in rows if (v := row.questionnaire_version)})
         return [_view(row, releases) for row in rows]
+
+    def summary(self, *, end_date: date, days: int, time_zone: str) -> DiarySummary:
+        if days not in (7, 14, 30):
+            raise InvalidSummaryRange("Choose 7, 14 or 30 days.")
+        try:
+            zone = ZoneInfo(CheckIn.valid_zone(time_zone))
+            start_date = end_date - timedelta(days=days - 1)
+            # Convert both midnights separately. A local day can be 23 or 25 hours.
+            start = datetime.combine(start_date, time.min, zone).astimezone(UTC)
+            end = datetime.combine(end_date + timedelta(days=1), time.min, zone).astimezone(UTC)
+        except (ValueError, OverflowError, OSError) as exc:
+            raise InvalidSummaryRange("Use a valid local date range and IANA time zone.") from exc
+
+        rows = self.repo.summary_rows(start, end)
+        hashes = {
+            row["questionnaire_version"]: row["definition_sha256"]
+            for row in rows
+            if row["questionnaire_version"] is not None
+        }
+        self._releases(set(hashes), hashes=hashes)
+        return DiarySummary(
+            start_date=start_date,
+            end_date=end_date,
+            time_zone=time_zone,
+            rows=[
+                DiarySummaryRow(**row, local_date=row["observed_at"].astimezone(zone).date())
+                for row in rows
+            ],
+        )
 
     def export_ratings(self, entry_ids: list[UUID]) -> RatingExport:
         rows = self.repo.rating_rows(entry_ids)

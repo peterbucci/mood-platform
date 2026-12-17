@@ -10,12 +10,14 @@ screen has **Check in** at the top. Detail screens have a back button.
 
 - **Diary** (`/diary`) groups check-ins by day. Open an entry (`/diary/:id`) for the answers,
   then expand **Entry details** for context and **Technical details** for timing and version.
-- **Trends** (`/trends`) looks at the seven most recent synced entries and shows only those
-  using the current questionnaire. Choose one rating at a time. Each dot is one answer.
-  Read ratings up the left side and dates along the bottom. Check-ins on the same day share
-  a date label and stay in time order. A dash means you skipped the question.
-  Select **View check-ins** for exact times and answers or
-  **About this rating** to see the question and scale.
+- **Trends** (`/trends` or `/dashboard`) opens on the last 7 days. Choose 14 or 30 days to
+  look further back. The period includes today in your device's time zone. The count covers
+  every synced check-in in that [date range](../../apps/backend/diary.md#diary-summary).
+  The chart shows one rating at a time from the current questionnaire. Read the scale
+  on the left and dates along the bottom. A dot is one answer and a dash is a skipped
+  question. Scroll sideways to see earlier check-ins in a busy period. Select **View check-ins**
+  for exact times and entry details or **About this rating** for the question and scale.
+  The summary refreshes when you come back, resume the app or finish syncing a check-in.
 - **Health** (`/health`) shows watch status and links to **Past readings** (`/features`) and
   **Past requests** (`/requests`). Open a saved reading at `/features/:id`.
 - **Settings** (`/settings`) lets you update **Diary access** and manage **Reminders**,

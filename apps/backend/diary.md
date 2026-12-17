@@ -41,6 +41,26 @@ its original completion rules and choices. Reusing an event ID with a different 
 version returns 409. A PATCH cannot change the version. If the API cannot verify a stored
 definition against the database digest, affected reads, edits and exports return 503.
 
+## Diary summary
+
+The owner can request `GET /diary/summary?end_date=2026-03-12&days=7&time_zone=America%2FNew_York`.
+All three parameters are required. Choose 7, 14 or 30 calendar days through the inclusive
+`end_date` in the specified IANA zone. The example covers March 6 through March 12. The UTC
+interval runs from March 6 at 05:00 inclusive to March 13 at 04:00 exclusive because daylight
+saving time starts during that week. The viewing zone leaves the original capture zone intact.
+
+The response contains `start_date`, `end_date`, `time_zone` and `rows`. One owner-scoped query
+selects the current revision of every matching diary entry, ordered by `observed_at` and ID.
+Late receipt, edits and watch uploads never move a check-in into another day. Each row includes
+the ID, UTC observation time, local date, revision, schema and questionnaire versions, source,
+four nullable ratings and the two legacy label fields. Legacy categories stay unscored.
+Notes, context, prompt IDs and sensor data are excluded. Open the individual entry for details.
+
+An empty period returns an empty array. Invalid ranges return 422. An unverifiable questionnaire
+release returns 503. The [regression test](tests/test_diary_summary.py) compares each period
+against local calendar dates, enforces one summary query at both fixture sizes and reports
+warm 30-day request timings under `DIARY_SUMMARY_BENCH`.
+
 ## History, sensors and deletion
 
 Schema 0 rows keep their IDs, times, categories, words and feature foreign keys. The separate

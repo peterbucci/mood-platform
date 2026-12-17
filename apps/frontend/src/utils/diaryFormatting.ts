@@ -31,10 +31,13 @@ export function entryTitle(entry: DiaryEntry, compact = false) {
 }
 
 // Keep list and detail times in the device zone. Calendar arithmetic also handles 23/25-hour days.
-export function diaryDays(entries: DiaryEntry[], now = new Date()) {
+export function diaryDays<T extends Pick<DiaryEntry, "observed_at">>(
+  entries: T[],
+  now = new Date()
+) {
   const today = now.toDateString();
   const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1).toDateString();
-  const groups = new Map<string, DiaryEntry[]>();
+  const groups = new Map<string, T[]>();
   for (const entry of entries) {
     const key = new Date(entry.observed_at).toDateString();
     const group = groups.get(key);
