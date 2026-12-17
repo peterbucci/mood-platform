@@ -1,6 +1,7 @@
 import { Platform } from "react-native";
 
 const API_BASE_URL_ENV_KEY = "EXPO_PUBLIC_API_BASE_URL";
+const DEMO_ENV_KEY = "EXPO_PUBLIC_DIARY_DEMO";
 
 function validateBaseUrl(rawValue: string | undefined): string {
   const value = rawValue?.trim();
@@ -36,3 +37,19 @@ const server =
     ? process.env[API_BASE_URL_ENV_KEY]
     : process.env.EXPO_PUBLIC_API_BASE_URL;
 export const API_BASE_URL = validateBaseUrl(server);
+
+// Only the separate loopback web build can use the synthetic diary proxy.
+export const DIARY_DEMO =
+  (process.env.NODE_ENV === "test"
+    ? process.env[DEMO_ENV_KEY]
+    : process.env.EXPO_PUBLIC_DIARY_DEMO) === "1";
+if (DIARY_DEMO) {
+  const origin = "http://127.0.0.1:8095";
+  if (
+    Platform.OS !== "web" ||
+    globalThis.location?.origin !== origin ||
+    API_BASE_URL !== `${origin}/api`
+  ) {
+    throw new Error(`The diary demo must run at ${origin} with its own local API.`);
+  }
+}

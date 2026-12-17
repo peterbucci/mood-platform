@@ -1,0 +1,52 @@
+name: mood-walkthrough
+
+services:
+  samples:
+    image: postgres:16
+    network_mode: none
+    command: ["postgres", "-c", "listen_addresses="]
+    environment:
+      POSTGRES_PASSWORD_FILE: /proc/sys/kernel/random/uuid
+    tmpfs:
+      - /var/lib/postgresql/data
+    volumes:
+      - ./init.sql:/docker-entrypoint-initdb.d/01-demo.sql:ro
+      - socket:/var/run/postgresql
+    healthcheck:
+      # The temporary server that runs init.sql must have finished first.
+      test:
+        [
+          "CMD-SHELL",
+          'test "$$(head -1 /var/lib/postgresql/data/postmaster.pid)" = 1 && pg_isready -U walkthrough -d mood_demo_walkthrough'
+        ]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  diary:
+    build:
+      context: ..
+      dockerfile: demo/Dockerfile
+    depends_on:
+      samples:
+        condition: service_healthy
+    environment:
+      WEARABLE_MODE: demo
+    ports:
+      - "127.0.0.1:8095:8095"
+    volumes:
+      - socket:/var/run/postgresql:ro
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8095/demo-ready', timeout=3)"
+        ]
+      interval: 3s
+      timeout: 4s
+      retries: 30
+
+volumes:
+  socket:

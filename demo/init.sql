@@ -1,0 +1,2 @@
+CREATE ROLE walkthrough LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE;
+CREATE DATABASE mood_demo_walkthrough OWNER walkthrough;
