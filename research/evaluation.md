@@ -123,10 +123,41 @@ cannot establish that the same gain was available when the participant started a
   current session. Require at least five valid reference days. Preserve raw support counts
   and missing reasons. Exclude ambiguous or missing clock windows around zone changes.
   A separate 30-day deviation requires 20 valid days.
-  Defer that comparison if the first folds cannot support it. Defer rates of change until their
-  windows and coverage are verified.
+  Defer that comparison if the first folds cannot support it. Keep rates of change out of
+  the planned comparison pending a separate coverage review.
 
 Use the same folds, ridge family, day resampling and matched cases for each pair. Apply the
 same M3 fallback to both sides of a pair outside common support. Build references from earlier
 measurements available at the relevant cutoff, never from full-study averages. Mark comparisons
 with inadequate support inconclusive. The study cannot test population-level personalization.
+
+### Personal baselines for H6
+
+The offline [feature extractor](../apps/backend/app/services/features/baselines.py)
+implements `personal-baselines-v1`. For each eligible observation use its frozen
+`diary-window-v3` real-time vector as the raw comparison. Take the mean of valid daily
+values with equal weight per day. Subtract that mean from the current value in the same
+units. For example, a synthetic 85 bpm observation against five valid 70 bpm daily means
+gives a seven-day deviation of +15 bpm. Four valid days yield no seven-day deviation.
+
+- Anchor both lookbacks to the preceding 7 or 30 calendar dates in the fixed study zone.
+  A partial enrollment date and any reference crossing the study start are ineligible.
+  Gaps consume their slots. A 30-day mean has its own 20-day threshold.
+- Match steps and heart rate to the same local clock time on each date. Use the same
+  30 completed minutes, source, minimum 24 observed minutes and five-minute freshness
+  rule as the current value. Preserve seconds at the freshness boundary. Skip missing,
+  repeated or offset-changing windows. A normal window on a 23- or 25-hour day can qualify.
+- Use at most one eligible main sleep per prior wake date, taking the latest end and then
+  the lowest record ID within the same source. Exclude the current sleep's entire wake date
+  even when the person checked in before today's main sleep ended.
+- Use only revisions received by the **current observation start**, including earlier
+  measurements uploaded before that deadline. Resolve corrections before testing membership
+  in a reference window. Never use the later completed view or a mean fitted to the study.
+- Keep the raw vector when the device zone differs from the study zone, suppressing the
+  derived comparison. Exclude mismatched reference zones. For Google imports the configured
+  IANA zone is recorded, so unrecorded travel cannot be inferred from the sensor data.
+
+An optional exploratory rate is the change per local day from the immediately preceding
+matched window or consecutive main-sleep wake date. It requires both values, never crosses
+a missing day and uses calendar days even when elapsed hours change. It is disabled in the
+default [feature groups](data-dictionary.md#offline-personal-features).

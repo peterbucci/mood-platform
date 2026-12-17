@@ -131,6 +131,19 @@ def _window(signal: Signal, rows: list[WearableReading], cutoff: datetime) -> _W
     return _Window(source, minutes, reason)
 
 
+def minute_predictor(
+    signal: Signal, rows: list[WearableReading], cutoff: datetime
+) -> tuple[float | None, str | None]:
+    """Apply the real-time minute rules to a resolved, bounded reference window."""
+    if signal not in {"steps", "heart_rate"}:
+        raise ValueError("Expected a minute signal.")
+    window = _window(signal, rows, cutoff)
+    if window.missing_reason:
+        return None, window.missing_reason
+    values = [m.value for m in window.minutes]
+    return (fsum(values) / len(values) if signal == "steps" else fmean(values)), None
+
+
 def _sleep(
     reader: "WearableReader", subject_id: str, cutoff: datetime, as_of: datetime, allowed: bool
 ) -> tuple[dict[str, object], float | None]:

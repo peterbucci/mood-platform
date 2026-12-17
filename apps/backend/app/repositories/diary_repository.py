@@ -519,10 +519,26 @@ class DiaryRepository:
     def completed_snapshot(
         self, entry_id: UUID, version: str
     ) -> tuple[datetime, bool, dict[str, object]] | None:
-        """Read sensor inputs without ever selecting answers or private details."""
+        rows = self.real_time_snapshots([entry_id], version=version)
+        if not rows:
+            return None
+        (row,) = rows
+        return row["cutoff"], row["retrospective"], row["data"]
+
+    def real_time_snapshots(
+        self, ids: Sequence[UUID], *, version: str = VERSION
+    ) -> Sequence[sa.RowMapping]:
+        """Read frozen inputs and join keys without answers, previews or late completions."""
         e, s = MoodEntry, MoodSnapshot
-        row = self.session.execute(
-            sa.select(e.entry_at, e.source == "retrospective", s.data)
+        query = (
+            sa.select(
+                e.id.label("entry_id"),
+                e.revision,
+                e.time_zone,
+                e.entry_at.label("cutoff"),
+                (e.source == "retrospective").label("retrospective"),
+                s.data,
+            )
             .join(s, e.id == s.entry_id)
             .outerjoin(
                 DiaryPrompt,
@@ -530,14 +546,14 @@ class DiaryRepository:
             )
             .where(
                 e.user_id == self.owner,
-                e.id == entry_id,
+                e.id.in_(ids),
                 e.schema_version == 1,
                 s.extractor_version == version,
                 s.fulfilled_at.is_not(None),
                 ~self._pilot_exclusion(),
             )
-        ).one_or_none()
-        return tuple(row) if row is not None else None
+        )
+        return self.session.execute(query).mappings().all()
 
     def fulfill(self, entry_id: UUID, version: str, data: dict[str, object]) -> bool:
         """The worker commits this conditional update. A late job never inserts a row."""
